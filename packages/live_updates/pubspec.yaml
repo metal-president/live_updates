@@ -36,7 +36,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   ffigen: ^23.0.0
-  jnigen: ^1.1.0
+  jnigen: ^1.1.1
 
 executables:
   create:

@@ -2,6 +2,13 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
+// The layout version of this file: which building blocks it uses.
+// `create ios` records it in Info.plist for LiveUpdates.diagnose() and the
+// building blocks. Raise it only after making the changes that the
+// live_updates README ("Upgrading the layout file") gives for that version,
+// and run `create ios` again after changing the expanded leading region.
+// live_updates layout version: 2
+
 /// Live Activity UI for live_updates. Generated once by
 /// `dart run live_updates:create ios` and yours to edit: running
 /// the command again keeps this file (unless you pass --force).
@@ -44,7 +51,8 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
       let state = context.state.liveUpdatesShown(isStale: context.isStale)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)
+          // IosLiveUpdateOptions.expandedLeading chooses what appears here.
+          LiveUpdatesExpandedLeading(state: state)
         }
         DynamicIslandExpandedRegion(.trailing) {
           LiveUpdatesExpandedTrailing(state: state)

@@ -46,7 +46,8 @@ sensitive content: `{"title": ..., "body": ..., "keepProgress": true,
 "secret"` or `androidLayout` / `androidExpandedLayout` (a custom layout of
 the app, which shows `extra` values; see "Customizing the Android
 notification" in the package README), and the iOS options `layout` /
-`compactLeading` / `compactTrailing` / `minimal` / `expandedTrailing` /
+`compactLeading` / `compactTrailing` / `minimal` / `expandedLeading` /
+`expandedTrailing` /
 `lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /
 `tintArgb` / `backgroundArgb` / `foregroundArgb`. Each platform ignores the keys it does not use. iOS
 requires `title`, and `extra` must map strings to strings, or the activity

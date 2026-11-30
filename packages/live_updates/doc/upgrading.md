@@ -6,6 +6,14 @@ with a new minor version. After every update, also follow
 `dart run live_updates:create ios` again). If you skip versions,
 apply each section from your current version upward, oldest first.
 
+## From 0.5.6 to 0.5.7
+
+- **Not breaking; only for `IosLiveUpdateOptions.expandedLeading`:** the
+  new option needs a change in your iOS layout file, which `create ios`
+  keeps. Without it the option has no effect and `LiveUpdates.diagnose()`
+  warns. See
+  [Upgrading the layout file](../README.md#upgrading-the-layout-file).
+
 ## From 0.4.x to 0.5.0
 
 - **`create_widget` is now `create ios`:** replace

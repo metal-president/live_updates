@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:live_updates/src/widget_template_version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -28,7 +29,8 @@ void main() {
     ]) {
       final expected = File('$templates/$template')
           .readAsStringSync()
-          .replaceAll('{{name}}', 'LiveUpdatesWidget');
+          .replaceAll('{{name}}', 'LiveUpdatesWidget')
+          .replaceAll('{{layoutVersion}}', '$iosWidgetLayoutVersion');
       // The example adds a layout of its own between example-only markers.
       final example = File('example/ios/LiveUpdatesWidget/$name')
           .readAsStringSync()

@@ -2,7 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/src/cli/create.dart';
-import 'package:live_updates/src/cli/create_ios.dart' show enableLiveActivities;
+import 'package:live_updates/src/cli/create_ios.dart'
+    show enableLiveActivities, layoutFileVersion, statedLayoutVersion;
 import 'package:live_updates/src/widget_template_version.dart';
 
 void main() {
@@ -105,7 +106,9 @@ void fileRules() {
       contains(
         '<key>LiveUpdatesWidget</key>\n\t<true/>\n'
         '\t<key>LiveUpdatesTemplateVersion</key>\n'
-        '\t<integer>$iosWidgetTemplateVersion</integer>\n</dict>',
+        '\t<integer>$iosWidgetTemplateVersion</integer>\n'
+        '\t<key>LiveUpdatesLayoutVersion</key>\n'
+        '\t<integer>$iosWidgetLayoutVersion</integer>\n</dict>',
       ),
     );
     expect(text, contains('<key>CFBundleVersion</key>'));
@@ -142,12 +145,96 @@ void fileRules() {
     );
   });
 
+  test('records the version the layout file states on every run', () async {
+    expect(await run(), 0);
+    String version() => RegExp(
+      r'<key>LiveUpdatesLayoutVersion</key>\s*<integer>(\d+)</integer>',
+    ).firstMatch(file('Info.plist').readAsStringSync())!.group(1)!;
+    final layout = file('LiveUpdatesWidgetLiveActivity.swift');
+    expect(
+      layout.readAsStringSync(),
+      contains('$iosWidgetLayoutMarker $iosWidgetLayoutVersion\n'),
+    );
+    expect(layout.readAsStringSync(), contains('LiveUpdatesExpandedLeading('));
+    expect(version(), '$iosWidgetLayoutVersion');
+    // A layout file from before the marker, kept as yours.
+    layout.writeAsStringSync('struct Mine {}\n');
+    expect(await run(), 0);
+    expect(version(), '1');
+    // Upgraded by hand.
+    layout.writeAsStringSync(
+      '  $iosWidgetLayoutMarker 7\nLiveUpdatesExpandedLeading(state: state)\n',
+    );
+    expect(await run(), 0);
+    expect(version(), '7');
+    // A raised version without the leading view counts as version 1.
+    layout.writeAsStringSync(
+      '$iosWidgetLayoutMarker 2\n// LiveUpdatesExpandedLeading(state: state)\n',
+    );
+    expect(await run(), 0);
+    expect(version(), '1');
+    expect(
+      '<key>LiveUpdatesLayoutVersion</key>'.allMatches(
+        file('Info.plist').readAsStringSync(),
+      ),
+      hasLength(1),
+    );
+    // --force writes the current file again.
+    expect(await run(['--force']), 0);
+    expect(version(), '$iosWidgetLayoutVersion');
+  });
+
+  test('layoutFileVersion and statedLayoutVersion', () {
+    final f = File('${root.path}/Layout.swift');
+    expect(layoutFileVersion(f), isNull);
+    expect(statedLayoutVersion(f), isNull);
+    f.writeAsStringSync('// no marker\n');
+    expect(layoutFileVersion(f), 1);
+    const call = 'LiveUpdatesExpandedLeading(state: state)';
+    f.writeAsStringSync('x\n$iosWidgetLayoutMarker   3 \n  $call // ok\n');
+    expect(layoutFileVersion(f), 3);
+    // Only a comment line of its own counts; the call alone is version 2.
+    f.writeAsStringSync('let s = "$iosWidgetLayoutMarker 9"\n$call\n');
+    expect(statedLayoutVersion(f), 1);
+    expect(layoutFileVersion(f), 2);
+    f.writeAsStringSync('$call\n');
+    expect(layoutFileVersion(f), 2);
+    // A number too large to read is stated as 1.
+    f.writeAsStringSync('$iosWidgetLayoutMarker ${'9' * 30}\n');
+    expect(statedLayoutVersion(f), 1);
+    expect(layoutFileVersion(f), 1);
+    // Not in a block comment, nor outside the leading region.
+    f.writeAsStringSync('/*\n$call\n*/\n');
+    expect(layoutFileVersion(f), 1);
+    f.writeAsStringSync(
+      'DynamicIslandExpandedRegion(.leading) {\n  LiveUpdatesIslandIcon()\n}\n'
+      'DynamicIslandExpandedRegion(.trailing) {\n  $call\n}\n',
+    );
+    expect(layoutFileVersion(f), 1);
+    f.writeAsStringSync(
+      'DynamicIslandExpandedRegion(.leading) {\n  $call\n}\n'
+      'DynamicIslandExpandedRegion(.trailing) {}\n',
+    );
+    expect(layoutFileVersion(f), 2);
+    // Version 2 or later needs the leading view outside a comment.
+    f.writeAsStringSync('$iosWidgetLayoutMarker 2\n  // $call\n');
+    expect(statedLayoutVersion(f), 2);
+    expect(layoutFileVersion(f), 1);
+  });
+
   test('the example widget has the current template version', () {
     expect(
       File('example/ios/LiveUpdatesWidget/Info.plist').readAsStringSync(),
       contains(
         '<key>LiveUpdatesTemplateVersion</key>\n'
         '\t<integer>$iosWidgetTemplateVersion</integer>',
+      ),
+    );
+    expect(
+      File('example/ios/LiveUpdatesWidget/Info.plist').readAsStringSync(),
+      contains(
+        '<key>LiveUpdatesLayoutVersion</key>\n'
+        '\t<integer>$iosWidgetLayoutVersion</integer>',
       ),
     );
   });

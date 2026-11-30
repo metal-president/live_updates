@@ -1,3 +1,22 @@
+## Unreleased
+
+- `IosLiveUpdateOptions.expandedLeading`: what the leading side of the
+  expanded Dynamic Island shows (default: the icon), with the same choices
+  and rules as `expandedTrailing`. Pushes accept the same key. `check()`
+  reports a choice whose data is missing and `IosIslandContent.title`.
+- **Upgrade note:** `expandedLeading` needs layout version 2 of the layout
+  file (`LiveUpdatesExpandedLeading` in the expanded leading region), which
+  `create ios` writes for new apps but keeps as it is in existing ones.
+  Apps keep working without changes; to use the option, replace one line
+  of the layout file as "Upgrading the layout file" in the README shows.
+- `create ios` records the layout file's version in the widget's Info.plist
+  (`LiveUpdatesLayoutVersion`), and `LiveUpdates.diagnose()` warns when it
+  is older than the plugin needs. New layout files also state it in a
+  `// live_updates layout version:` comment. The widget template version is now 2:
+  run `dart run live_updates:create ios` again after updating.
+- The example app's secondary row sample shows the timer on the leading
+  side of the expanded Dynamic Island.
+
 ## 0.5.6
 
 - `check()` reports an `IosLiveUpdateOptions.lockScreenTrailing` choice

@@ -827,6 +827,7 @@ final class IosLiveUpdateOptions {
     this.icon,
     this.islandIcon,
     this.secondaryRow,
+    this.expandedLeading,
     this.expandedTrailing,
     this.lockScreenTrailing,
     this.showThumbnail = true,
@@ -943,6 +944,22 @@ final class IosLiveUpdateOptions {
   /// notification styles), so it has no Android counterpart.
   final IosLiveUpdateRow? secondaryRow;
 
+  /// What the generated widget shows on the leading side of the expanded
+  /// Dynamic Island. `null` (or content that is missing) shows the icon (see
+  /// [islandIcon]); [IosIslandContent.progress] shows a ring, as in the other
+  /// areas. [IosIslandContent.title] is not used here (the center shows it);
+  /// a body or caption shown here is left out below. When [expandedTrailing]
+  /// is not set (or its data is missing), the trailing side does not repeat
+  /// a timer or progress shown here: with [IosIslandContent.timer] it shows
+  /// the progress (nothing without one), with [IosIslandContent.progress]
+  /// the timer (nothing without one).
+  ///
+  /// Needs a layout file (`<name>LiveActivity.swift`) of layout version 2,
+  /// which `dart run live_updates:create ios` writes from 0.5.7 on. A layout
+  /// file written before keeps the icon; `LiveUpdates.diagnose()` reports
+  /// it, and the README section "Upgrading the layout file" shows the change.
+  final IosIslandContent? expandedLeading;
+
   /// What the generated widget shows on the trailing side of the expanded
   /// Dynamic Island. `null` (or content that is missing) shows the timer,
   /// else the progress as a percentage; [IosIslandContent.progress] shows a
@@ -1004,6 +1021,7 @@ final class IosLiveUpdateOptions {
       other.icon == icon &&
       other.islandIcon == islandIcon &&
       other.secondaryRow == secondaryRow &&
+      other.expandedLeading == expandedLeading &&
       other.expandedTrailing == expandedTrailing &&
       other.lockScreenTrailing == lockScreenTrailing &&
       other.showThumbnail == showThumbnail &&
@@ -1029,6 +1047,7 @@ final class IosLiveUpdateOptions {
     islandIcon,
     Object.hash(
       secondaryRow,
+      expandedLeading,
       expandedTrailing,
       lockScreenTrailing,
       showThumbnail,
@@ -1116,6 +1135,7 @@ final class IosLiveUpdateLayout {
 /// Content for a small area of the generated iOS widget: the Dynamic Island
 /// ([IosLiveUpdateOptions.compactLeading],
 /// [IosLiveUpdateOptions.compactTrailing], [IosLiveUpdateOptions.minimal],
+/// [IosLiveUpdateOptions.expandedLeading],
 /// [IosLiveUpdateOptions.expandedTrailing]) and the trailing side of the
 /// standard Lock Screen row ([IosLiveUpdateOptions.lockScreenTrailing]).
 ///
@@ -1123,7 +1143,8 @@ final class IosLiveUpdateLayout {
 /// in width (iOS 27, for example in landscape). A customized widget can read
 /// the choice as `context.state.compactLeading`,
 /// `context.state.compactTrailing`, `context.state.minimal`,
-/// `context.state.expandedTrailing` and `context.state.lockScreenTrailing`.
+/// `context.state.expandedLeading`, `context.state.expandedTrailing` and
+/// `context.state.lockScreenTrailing`.
 @immutable
 final class IosIslandContent {
   const IosIslandContent._(this.value);

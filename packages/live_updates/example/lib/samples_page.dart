@@ -122,7 +122,7 @@ final samples = <Sample>[
   Sample(
     'secondary row',
     'Standard layout with a caption, the metrics as a second row and two '
-        'buttons (iOS secondaryRow)',
+        'buttons (iOS secondaryRow, expandedLeading)',
     () => LiveUpdateContent(
       title: 'Order #1234',
       body: 'On the way',
@@ -145,6 +145,7 @@ final samples = <Sample>[
       ],
       ios: const IosLiveUpdateOptions(
         secondaryRow: IosLiveUpdateRow.metrics,
+        expandedLeading: IosIslandContent.timer,
         expandedTrailing: IosIslandContent.progress,
       ),
       android: _androidIcon,

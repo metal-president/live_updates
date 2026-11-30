@@ -45,7 +45,8 @@ Future<int> createIos({
       File('${dir.path}/$file')
           .readAsStringSync()
           .replaceAll('{{name}}', name)
-          .replaceAll('{{templateVersion}}', '$iosWidgetTemplateVersion');
+          .replaceAll('{{templateVersion}}', '$iosWidgetTemplateVersion')
+          .replaceAll('{{layoutVersion}}', '$iosWidgetLayoutVersion');
 
   final out = Directory('${ios.path}/$name');
   // Owned by the plugin: always replaced, so they match the plugin version.
@@ -102,9 +103,30 @@ Future<int> createIos({
   }
   // A kept Info.plist (made before 0.4.0) gets the marker the plugin uses to
   // find its widget extension (see LiveUpdatesBridge.widgetExtensionRuns),
-  // and every run records the version of the files just written, which
+  // and every run records the version of the files just written and the
+  // version stated in the layout file (written now or kept), which
   // LiveUpdates.diagnose() compares with the plugin's.
-  _markWidgetPlist(File('${out.path}/Info.plist'));
+  final layoutFile = File('${out.path}/${name}LiveActivity.swift');
+  final layoutVersion = layoutFileVersion(layoutFile);
+  _markWidgetPlist(File('${out.path}/Info.plist'), layoutVersion);
+  final stated = statedLayoutVersion(layoutFile);
+  if (layoutVersion != null && stated != null && stated > layoutVersion) {
+    stdout.writeln(
+      '\nYour ${name}LiveActivity.swift states layout version $stated but '
+      'does not call LiveUpdatesExpandedLeading(state: state) (in '
+      'DynamicIslandExpandedRegion(.leading)), so it is recorded as layout '
+      'version $layoutVersion. See "Upgrading the layout file" in the '
+      'live_updates README.',
+    );
+  } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
+    stdout.writeln(
+      '\nNote: your ${name}LiveActivity.swift is layout version '
+      '$layoutVersion. Nothing changes for your app; only '
+      'IosLiveUpdateOptions.expandedLeading needs layout version '
+      '$iosWidgetLayoutVersion. To use it, see "Upgrading the layout file" '
+      'in the live_updates README.',
+    );
+  }
 
   if (editXcode) {
     if (!enableLiveActivities('${ios.path}/Runner/Info.plist')) return 1;
@@ -231,19 +253,73 @@ bool _plistBuddy(String command, String plist) =>
     ]).exitCode ==
     0;
 
+/// The layout version of the layout [file], which `create ios` records in
+/// Info.plist; `null` when there is no such file.
+///
+/// Version 2 is decided by the code: a file that calls
+/// `LiveUpdatesExpandedLeading(` outside comments, inside its
+/// `DynamicIslandExpandedRegion(.leading)` when the file has one, is at
+/// least version 2, whatever its [iosWidgetLayoutMarker] comment says (so
+/// upgrading needs no edit of the comment). Any other file is version 1,
+/// since the building blocks would otherwise leave out of the expanded
+/// island what its leading region does not show.
+@visibleForTesting
+int? layoutFileVersion(File file) {
+  final stated = statedLayoutVersion(file);
+  if (stated == null) return null;
+  // Without comments (block, then line ones).
+  final code = file
+      .readAsStringSync()
+      .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
+      .split('\n')
+      .map((line) => line.split('//').first)
+      .join('\n');
+  // The leading region runs to the next region or presentation closure.
+  const region = 'DynamicIslandExpandedRegion(.leading)';
+  final start = code.indexOf(region);
+  final String scope;
+  if (start < 0) {
+    scope = code;
+  } else {
+    final rest = code.substring(start + region.length);
+    final end = RegExp(
+      r'DynamicIslandExpandedRegion\(|compactLeading:|\}\s*compactLeading',
+    ).firstMatch(rest);
+    scope = end == null ? rest : rest.substring(0, end.start);
+  }
+  final calls = scope.contains('LiveUpdatesExpandedLeading(');
+  return calls ? (stated < 2 ? 2 : stated) : 1;
+}
+
+/// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1
+/// without one, `null` when there is no such file.
+@visibleForTesting
+int? statedLayoutVersion(File file) {
+  if (!file.existsSync()) return null;
+  final match = RegExp(
+    '^\\s*${RegExp.escape(iosWidgetLayoutMarker)}\\s*(\\d+)',
+    multiLine: true,
+  ).firstMatch(file.readAsStringSync());
+  return match == null ? 1 : int.tryParse(match.group(1)!) ?? 1;
+}
+
 /// Adds `LiveUpdatesWidget` = true to the widget's XML [plist] when it is
 /// missing, and sets `LiveUpdatesTemplateVersion` to
-/// [iosWidgetTemplateVersion] (plain text, so it also runs where PlistBuddy
-/// does not).
-void _markWidgetPlist(File plist) {
+/// [iosWidgetTemplateVersion] and `LiveUpdatesLayoutVersion` to
+/// [layoutVersion] (left as it is when `null`). Plain text, so it also runs
+/// where PlistBuddy does not.
+void _markWidgetPlist(File plist, int? layoutVersion) {
   if (!plist.existsSync()) return;
   var text = plist.readAsStringSync();
   final original = text;
+  final numbers = {
+    'LiveUpdatesTemplateVersion': iosWidgetTemplateVersion,
+    'LiveUpdatesLayoutVersion': ?layoutVersion,
+  };
   if (!text.trimLeft().startsWith('<?xml') || !text.contains('</dict>')) {
     stderr.writeln(
       'Could not update ${plist.path}; add LiveUpdatesWidget as a Boolean '
-      'set to YES and LiveUpdatesTemplateVersion as the Number '
-      '$iosWidgetTemplateVersion.',
+      'set to YES and ${[for (final MapEntry(:key, :value) in numbers.entries) '$key as the Number $value'].join(' and ')}.',
     );
     return;
   }
@@ -256,27 +332,26 @@ void _markWidgetPlist(File plist) {
     text = insert(text, '\t<key>LiveUpdatesWidget</key>\n\t<true/>\n');
     stdout.writeln('update ${plist.path} (LiveUpdatesWidget = true)');
   }
-  const key = '<key>LiveUpdatesTemplateVersion</key>';
-  final value = '<integer>$iosWidgetTemplateVersion</integer>';
-  final existing = RegExp(
-    '${RegExp.escape(key)}\\s*(<integer>[^<]*</integer>|<string>[^<]*</string>|<real>[^<]*</real>)',
-  );
-  final marked = text;
-  if (existing.hasMatch(text)) {
-    text = text.replaceFirst(existing, '$key\n\t$value');
-  } else if (!text.contains(key)) {
-    text = insert(text, '\t$key\n\t$value\n');
-  } else {
-    stderr.writeln(
-      'Could not update LiveUpdatesTemplateVersion in ${plist.path}; set it '
-      'to the Number $iosWidgetTemplateVersion.',
+  for (final MapEntry(key: name, value: number) in numbers.entries) {
+    final key = '<key>$name</key>';
+    final value = '<integer>$number</integer>';
+    final existing = RegExp(
+      '${RegExp.escape(key)}\\s*(<integer>[^<]*</integer>|<string>[^<]*</string>|<real>[^<]*</real>)',
     );
-  }
-  if (text != marked) {
-    stdout.writeln(
-      'update ${plist.path} (LiveUpdatesTemplateVersion = '
-      '$iosWidgetTemplateVersion)',
-    );
+    final before = text;
+    if (existing.hasMatch(text)) {
+      text = text.replaceFirst(existing, '$key\n\t$value');
+    } else if (!text.contains(key)) {
+      text = insert(text, '\t$key\n\t$value\n');
+    } else {
+      stderr.writeln(
+        'Could not update $name in ${plist.path}; set it to the Number '
+        '$number.',
+      );
+    }
+    if (text != before) {
+      stdout.writeln('update ${plist.path} ($name = $number)');
+    }
   }
   if (text != original) plist.writeAsStringSync(text);
 }

@@ -128,25 +128,55 @@ void main() {
     final issues = const LiveUpdateContent(
       title: 'T',
       ios: IosLiveUpdateOptions(
+        expandedLeading: IosIslandContent.extra('gate'),
         expandedTrailing: IosIslandContent.caption,
         lockScreenTrailing: IosIslandContent.timer,
       ),
     ).check();
-    expect(issues, hasLength(2));
+    expect(issues, hasLength(3));
     expect(
       issues.every((i) => i.code == LiveUpdateIssueCode.islandContentMissing),
       isTrue,
     );
-    expect(issues[0].message, contains('no caption'));
-    expect(issues[1].message, contains('Lock Screen'));
-    // The title is not used next to the expanded island's center.
+    expect(issues[0].message, contains('expandedLeading'));
+    expect(issues[0].message, contains('no extra value "gate"'));
+    expect(issues[1].message, contains('no caption'));
+    expect(issues[2].message, contains('Lock Screen'));
+    // The same choice on both sides of the expanded island.
     expect(
       const LiveUpdateContent(
         title: 'T',
-        ios: IosLiveUpdateOptions(expandedTrailing: IosIslandContent.title),
+        caption: 'C',
+        ios: IosLiveUpdateOptions(
+          expandedLeading: IosIslandContent.caption,
+          expandedTrailing: IosIslandContent.caption,
+        ),
       ).check().single.message,
-      contains('already shows'),
+      contains('both sides'),
     );
+    // Not when neither side shows it.
+    for (final choice in [IosIslandContent.title, IosIslandContent.caption]) {
+      expect(
+        LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(
+            expandedLeading: choice,
+            expandedTrailing: choice,
+          ),
+        ).check().map((i) => i.message),
+        everyElement(isNot(contains('both sides'))),
+      );
+    }
+    // The title is not used next to the expanded island's center.
+    for (final ios in const [
+      IosLiveUpdateOptions(expandedLeading: IosIslandContent.title),
+      IosLiveUpdateOptions(expandedTrailing: IosIslandContent.title),
+    ]) {
+      expect(
+        LiveUpdateContent(title: 'T', ios: ios).check().single.message,
+        contains('already shows'),
+      );
+    }
     // Title and progress are not used next to the title.
     for (final choice in [IosIslandContent.title, IosIslandContent.progress]) {
       expect(
@@ -166,6 +196,7 @@ void main() {
         progress: .5,
         ios: IosLiveUpdateOptions(
           compactTrailing: IosIslandContent.caption,
+          expandedLeading: IosIslandContent.icon,
           expandedTrailing: IosIslandContent.progress,
           lockScreenTrailing: IosIslandContent.caption,
         ),

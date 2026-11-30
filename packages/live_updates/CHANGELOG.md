@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.6
 
 - `check()` reports an `IosLiveUpdateOptions.lockScreenTrailing` choice
   that the layout shown does not use (the timer, metrics, stepper and

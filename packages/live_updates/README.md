@@ -1181,15 +1181,16 @@ LiveUpdateContent(
     standard layout leaves out its own progress bar.
   - A `compactLeading`, `compactTrailing`, `minimal`, `expandedTrailing` or
     `lockScreenTrailing` choice whose data is missing shows the default.
-  - `lockScreenTrailing` applies to the row of the standard layout, which
-    the `publicContent` and `endedContent` views also show with their own
-    data: the public view shows an icon choice, a body choice when
-    `publicContent` has a body and a timer choice with `keepTimer` (never a
-    caption or extra value), and the ended view only a body choice. The
+  - `lockScreenTrailing` applies to the row of the standard layout; the
     timer, metrics, stepper and journey layouts ignore it. It ignores
     `IosIslandContent.title` and `IosIslandContent.progress`, which the row
     already shows; any other choice replaces the timer. A body or caption
     chosen there moves next to the title.
+  - The `publicContent` and `endedContent` views always show the standard
+    row, whatever the layout, with their own data: the public view shows
+    an icon choice, a body choice when `publicContent` has a body and a
+    timer choice with `keepTimer` (never a caption or extra value), and the
+    ended view only a body choice.
   - [`check()`](#check-content-in-tests) reports a row or choice that is
     not shown.
 - **Hidden and ended content:** like the body, the caption shows on the
@@ -1558,8 +1559,9 @@ limits, for example:
 
 - an iOS layout whose data is missing (it falls back to `standard`), a
   `secondaryRow` that is not shown, and a choice for a small area (Dynamic
-  Island, `lockScreenTrailing`) whose data is missing or that the area does
-  not use;
+  Island, `lockScreenTrailing`) whose data is missing or that the area or
+  the layout shown does not use (such as `lockScreenTrailing` with the
+  timer layout);
 - more than three metrics, more than three buttons (Android), a
   `criticalMetric` that is not one of the shown metrics (Android), a
   `steps.current` outside the labels, empty stage

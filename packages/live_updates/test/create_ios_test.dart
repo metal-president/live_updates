@@ -193,11 +193,15 @@ void fileRules() {
     const call = 'LiveUpdatesExpandedLeading(state: state)';
     f.writeAsStringSync('x\n$iosWidgetLayoutMarker   3 \n  $call // ok\n');
     expect(layoutFileVersion(f), 3);
-    // Only a comment line of its own counts.
+    // Only a comment line of its own counts; the call alone is version 2.
     f.writeAsStringSync('let s = "$iosWidgetLayoutMarker 9"\n$call\n');
-    expect(layoutFileVersion(f), 1);
-    // A number too large to read is version 1.
-    f.writeAsStringSync('$iosWidgetLayoutMarker ${'9' * 30}\n$call\n');
+    expect(statedLayoutVersion(f), 1);
+    expect(layoutFileVersion(f), 2);
+    f.writeAsStringSync('$call\n');
+    expect(layoutFileVersion(f), 2);
+    // A number too large to read is stated as 1.
+    f.writeAsStringSync('$iosWidgetLayoutMarker ${'9' * 30}\n');
+    expect(statedLayoutVersion(f), 1);
     expect(layoutFileVersion(f), 1);
     // Version 2 or later needs the leading view outside a comment.
     f.writeAsStringSync('$iosWidgetLayoutMarker 2\n  // $call\n');

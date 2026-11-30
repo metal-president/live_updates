@@ -120,9 +120,11 @@ Future<int> createIos({
     );
   } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
     stdout.writeln(
-      '\nYour ${name}LiveActivity.swift is layout version $layoutVersion; '
-      'IosLiveUpdateOptions.expandedLeading needs $iosWidgetLayoutVersion. '
-      'See "Upgrading the layout file" in the live_updates README.',
+      '\nNote: your ${name}LiveActivity.swift is layout version '
+      '$layoutVersion. Nothing changes for your app; only '
+      'IosLiveUpdateOptions.expandedLeading needs layout version '
+      '$iosWidgetLayoutVersion. To use it, see "Upgrading the layout file" '
+      'in the live_updates README.',
     );
   }
 
@@ -256,19 +258,21 @@ bool _plistBuddy(String command, String plist) =>
 /// there is no such file.
 @visibleForTesting
 ///
-/// A file that states version 2 or later but has no line calling
-/// `LiveUpdatesExpandedLeading(` outside a `//` comment counts as version 1,
-/// since the building blocks would otherwise leave out of the expanded
-/// island what its leading region does not show.
+/// Version 2 is decided by the code: a file with a line that calls
+/// `LiveUpdatesExpandedLeading(` outside a `//` comment is at least version
+/// 2, whatever its comment says (so upgrading needs no edit of the
+/// comment), and a file without one is version 1, since the building blocks
+/// would otherwise leave out of the expanded island what its leading region
+/// does not show.
 @visibleForTesting
 int? layoutFileVersion(File file) {
   final stated = statedLayoutVersion(file);
-  if (stated == null || stated < 2) return stated;
+  if (stated == null) return null;
   final calls = file
       .readAsLinesSync()
       .map((line) => line.split('//').first)
       .any((code) => code.contains('LiveUpdatesExpandedLeading('));
-  return calls ? stated : 1;
+  return calls ? (stated < 2 ? 2 : stated) : 1;
 }
 
 /// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1

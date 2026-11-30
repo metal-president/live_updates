@@ -163,8 +163,8 @@ With `--no-xcode` only the widget sources are written. Then, in Xcode:
    `LiveUpdatesTemplateVersion` as a Number (the value in the generated
    `ios/LiveUpdatesWidget/Info.plist`), so `LiveUpdates.diagnose()` can tell
    whether the widget files match the plugin, and `LiveUpdatesLayoutVersion`
-   as a Number (the `// live_updates layout version:` value in your layout
-   file).
+   as a Number (2 when your layout file calls `LiveUpdatesExpandedLeading`,
+   else 1).
 6. In the Runner target, move the *Embed Foundation Extensions* build phase
    above *Thin Binary*; otherwise Flutter builds fail with a build cycle.
 7. In the project's Info tab, under Configurations, give each build
@@ -1225,8 +1225,7 @@ LiveUpdateContent(
 - **Yours to edit:** `LiveUpdatesWidgetLiveActivity.swift` (the layout of
   the Lock Screen and every Dynamic Island presentation), the widget bundle
   and `Info.plist`. Running `create ios` again keeps them; `--force`
-  replaces them. The layout file states its layout version in a
-  `// live_updates layout version:` comment, which `create ios` copies to
+  replaces them. `create ios` records the layout file's layout version in
   `Info.plist` (see [Upgrading the layout file](#upgrading-the-layout-file)).
 - **Owned by the plugin:** `LiveUpdatesAttributes.swift`,
   `LiveUpdatesViews.swift` (the building blocks the layout uses, such as
@@ -1929,20 +1928,21 @@ apply them again:
 > [`LiveUpdates.diagnose()`](#diagnose-the-setup) warns about it.
 
 The layout file (`ios/LiveUpdatesWidget/LiveUpdatesWidgetLiveActivity.swift`)
-states which building blocks it uses in a comment, its layout version.
-`create ios` copies it to the widget's `Info.plist`
-(`LiveUpdatesLayoutVersion`) on every run, and `diagnose()` compares it with
-the version the plugin needs. A file without the comment (generated before
-0.5.7) is version 1.
+has a layout version: which building blocks it uses. `create ios` works it
+out on every run and records it in the widget's `Info.plist`
+(`LiveUpdatesLayoutVersion`), and `diagnose()` compares it with the version
+the plugin needs. A file that calls `LiveUpdatesExpandedLeading` is version
+2; one that does not (generated before 0.5.7) is version 1. Files generated
+from 0.5.7 on also state their version in a
+`// live_updates layout version:` comment, for later versions.
 
-To move to layout version 2, in the layout file:
+To move to layout version 2:
 
-1. Replace the content of `DynamicIslandExpandedRegion(.leading)` (the
+1. In the layout file, replace the content of
+   `DynamicIslandExpandedRegion(.leading)` (the
    `LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)` line
    in a generated file) with `LiveUpdatesExpandedLeading(state: state)`.
-2. Add `// live_updates layout version: 2` on a line of its own below the
-   `import` lines (or change the number there).
-3. Run `dart run live_updates:create ios` again and rebuild the app.
+2. Run `dart run live_updates:create ios` again and rebuild the app.
 
 If you have not edited the layout file, `create ios --force` writes the
 current one instead (it also replaces the widget bundle and `Info.plist`).

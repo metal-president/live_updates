@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 // The layout version of this file: which building blocks it uses.
-// `create ios` copies it to Info.plist for LiveUpdates.diagnose() and the
+// `create ios` records it in Info.plist for LiveUpdates.diagnose() and the
 // building blocks. Raise it only after making the changes that the
 // live_updates README ("Upgrading the layout file") gives for that version.
 // live_updates layout version: 2

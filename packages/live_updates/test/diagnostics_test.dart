@@ -225,7 +225,6 @@ void main() {
         expect(item.status, _S.warning, reason: '$version');
         expect(item.message, contains('expandedLeading'));
         expect(item.hint, contains('LiveUpdatesExpandedLeading(state: state)'));
-        expect(item.hint, contains(iosWidgetLayoutMarker));
       }
       // Older widget files come first: running create ios again may be all
       // that is needed.

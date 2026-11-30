@@ -338,15 +338,12 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                       'IosLiveUpdateOptions.expandedLeading has no effect '
                       '(nothing else changes; ignore this if the app does not '
                       'use it).',
-                  'In the layout file, replace the content of '
-                      'DynamicIslandExpandedRegion(.leading) with '
-                      '`LiveUpdatesExpandedLeading(state: state)` and set the '
-                      '`$iosWidgetLayoutMarker` comment to '
-                      '$iosWidgetLayoutVersion (add it above the widget '
-                      'struct if missing), then run '
-                      '`dart run live_updates:create ios` again. Or pass '
-                      '--force to write the file again, which drops your '
-                      'edits.',
+                  'To use it, replace the content of '
+                      'DynamicIslandExpandedRegion(.leading) in the layout '
+                      'file with `LiveUpdatesExpandedLeading(state: state)`, '
+                      'then run `dart run live_updates:create ios` again and '
+                      'rebuild. Or pass --force to write the file again, '
+                      'which drops your edits.',
                 )
               : add(
                   LiveUpdateDiagnosticCheck.widgetExtension,

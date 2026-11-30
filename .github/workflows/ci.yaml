@@ -40,6 +40,29 @@ jobs:
       - run: dart pub publish --dry-run
         working-directory: packages/live_updates
 
+  # The lowest dependency versions that the pubspec constraints allow.
+  analyze-test-lowest:
+    needs: changes
+    # Skipped for docs-only pull requests; runs if the check itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - run: flutter pub downgrade
+      - run: flutter analyze packages tool
+      # For the tests of the create ios script (test/add_target_test.dart).
+      - run: gem install --user-install --no-document xcodeproj --version 1.27.0
+      - run: flutter test
+        working-directory: packages/live_updates
+      - run: flutter test
+        working-directory: packages/live_updates_fcm
+
   build-android:
     needs: changes
     # Skipped for docs-only pull requests; runs if the check itself failed.

@@ -11,3 +11,6 @@ workspace:
 
 dev_dependencies:
   lints: ^6.0.0
+  # Build tooling only: older versions use an API that current Dart removed,
+  # so the lowest-versions CI job could not build the native assets.
+  platform: ^3.1.0

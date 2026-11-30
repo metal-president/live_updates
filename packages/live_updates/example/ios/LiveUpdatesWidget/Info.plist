@@ -9,7 +9,7 @@
 	<key>LiveUpdatesAppGroup</key>
 	<string>$(LIVE_UPDATES_APP_GROUP)</string>
 	<key>LiveUpdatesTemplateVersion</key>
-	<integer>1</integer>
+	<integer>2</integer>
 	<key>LiveUpdatesWidget</key>
 	<true/>
 	<key>NSExtension</key>
@@ -17,5 +17,7 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>LiveUpdatesLayoutVersion</key>
+	<integer>2</integer>
 </dict>
 </plist>

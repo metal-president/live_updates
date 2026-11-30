@@ -48,7 +48,8 @@ public final class LiveUpdatesBridge: NSObject {
   /// The WidgetKit extensions in the app bundle: whether each has the
   /// `LiveUpdatesWidget` marker, its minimum iOS, whether it runs here and
   /// the version of the files `create ios` wrote (`LiveUpdatesTemplateVersion`,
-  /// `nil` before live_updates recorded it).
+  /// `nil` before live_updates recorded it) and the version its layout file
+  /// states (`LiveUpdatesLayoutVersion`, `nil` before 0.5.7).
   static var widgetExtensions: [LiveUpdatesWidgetExtension] {
     guard let dir = Bundle.main.builtInPlugInsURL,
       let items = try? FileManager.default.contentsOfDirectory(
@@ -69,17 +70,21 @@ public final class LiveUpdatesBridge: NSObject {
       let marked =
         (flag as? Bool)
         ?? (flag as? String).map { ["yes", "true", "1"].contains($0.lowercased()) } ?? false
-      let template = info["LiveUpdatesTemplateVersion"]
+      func number(_ key: String) -> Int? {
+        let value = info[key]
+        return (value as? Int) ?? (value as? String).flatMap { Int($0) }
+      }
       widgets.append(
         (marked: marked, minimum: version,
          runs: ProcessInfo.processInfo.isOperatingSystemAtLeast(minimum),
-         templateVersion: (template as? Int) ?? (template as? String).flatMap { Int($0) }))
+         templateVersion: number("LiveUpdatesTemplateVersion"),
+         layoutVersion: number("LiveUpdatesLayoutVersion")))
     }
     return widgets
   }
 
   typealias LiveUpdatesWidgetExtension = (
-    marked: Bool, minimum: String, runs: Bool, templateVersion: Int?
+    marked: Bool, minimum: String, runs: Bool, templateVersion: Int?, layoutVersion: Int?
   )
 
   // MARK: - Diagnostics
@@ -96,6 +101,7 @@ public final class LiveUpdatesBridge: NSObject {
       "widgets": widgetExtensions.map {
         var widget: [String: Any] = ["marked": $0.marked, "minimum": $0.minimum, "runs": $0.runs]
         widget["templateVersion"] = $0.templateVersion
+        widget["layoutVersion"] = $0.layoutVersion
         return widget
       },
       "tapScheme": registersTapScheme(info),
@@ -904,6 +910,7 @@ struct Payload: Decodable {
   var endedContent: LiveUpdatesEndedContent?
   var caption: String?
   var secondaryRow: String?
+  var expandedLeading: String?
   var expandedTrailing: String?
   var lockScreenTrailing: String?
   var showThumbnail: Bool?
@@ -932,7 +939,8 @@ struct Payload: Decodable {
         publicContent: publicContent, endedContent: endedContent,
         caption: caption.flatMap { $0.isEmpty ? nil : $0 }, secondaryRow: secondaryRow,
         expandedTrailing: expandedTrailing, lockScreenTrailing: lockScreenTrailing,
-        showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines.map { max(1, min($0, 3)) }),
+        showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines.map { max(1, min($0, 3)) },
+        expandedLeading: expandedLeading),
       staleDate: staleDate.map { Date(timeIntervalSince1970: $0) },
       relevanceScore: relevanceScore ?? 0
     )

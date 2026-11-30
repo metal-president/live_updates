@@ -508,8 +508,9 @@ struct LayoutOptionTests {
     let state = try decode(
       #"{"title":"T","caption":"Order #1234","secondaryRow":"metrics","#
         + #""expandedTrailing":"progress","lockScreenTrailing":"caption","#
-        + #""showThumbnail":false,"bodyMaxLines":3}"#)
+        + #""showThumbnail":false,"bodyMaxLines":3,"expandedLeading":"timer"}"#)
     #expect(state.caption == "Order #1234")
+    #expect(state.expandedLeading == "timer")
     #expect(state.secondaryRow == "metrics")
     #expect(state.expandedTrailing == "progress")
     #expect(state.lockScreenTrailing == "caption")
@@ -519,6 +520,7 @@ struct LayoutOptionTests {
     let old = try decode(#"{"title":"T"}"#)
     #expect(old.caption == nil)
     #expect(old.secondaryRow == nil)
+    #expect(old.expandedLeading == nil)
     #expect(old.showThumbnail == nil)
     #expect(old.bodyMaxLines == nil)
   }
@@ -527,9 +529,11 @@ struct LayoutOptionTests {
     // What Dart sends to the bridge, which starts or updates the activity.
     let payload = try Payload.decode(
       #"{"title":"T","caption":"C","secondaryRow":"journey","expandedTrailing":"timer","#
-        + #""lockScreenTrailing":"body","showThumbnail":false,"bodyMaxLines":5}"#)
+        + #""lockScreenTrailing":"body","showThumbnail":false,"bodyMaxLines":5,"#
+        + #""expandedLeading":"progress"}"#)
     let state = payload.content.state
     #expect(state.caption == "C")
+    #expect(state.expandedLeading == "progress")
     #expect(state.secondaryRow == "journey")
     #expect(state.expandedTrailing == "timer")
     #expect(state.lockScreenTrailing == "body")
@@ -546,12 +550,13 @@ struct LayoutOptionTests {
     let state = try decode(
       #"{"title":"T","body":"B","caption":3,"secondaryRow":["metrics"],"#
         + #""expandedTrailing":{},"lockScreenTrailing":true,"#
-        + #""showThumbnail":"no","bodyMaxLines":"2"}"#)
+        + #""showThumbnail":"no","bodyMaxLines":"2","expandedLeading":1}"#)
     #expect(state.title == "T")
     #expect(state.body == "B")
     #expect(state.caption == nil)
     #expect(state.secondaryRow == nil)
     #expect(state.expandedTrailing == nil)
+    #expect(state.expandedLeading == nil)
     #expect(state.lockScreenTrailing == nil)
     #expect(state.showThumbnail == nil)
     #expect(state.bodyMaxLines == nil)
@@ -631,6 +636,16 @@ struct LayoutOptionTests {
       .liveUpdatesExpandedTrailing == "body")
     #expect(try decode(#"{"title":"T","expandedTrailing":"body"}"#)
       .liveUpdatesExpandedTrailing == nil)
+    // The leading side follows the same rules; nil shows the icon.
+    #expect(try decode(#"{"title":"T","expandedLeading":"title"}"#)
+      .liveUpdatesExpandedLeading == nil)
+    #expect(try decode(#"{"title":"T","expandedLeading":"timer"}"#)
+      .liveUpdatesExpandedLeading == nil)
+    #expect(try decode(#"{"title":"T","timerEnd":1893456000,"expandedLeading":"timer"}"#)
+      .liveUpdatesExpandedLeading == "timer")
+    #expect(try decode(#"{"title":"T","expandedLeading":"icon"}"#)
+      .liveUpdatesExpandedLeading == "icon")
+    #expect(try decode(#"{"title":"T"}"#).liveUpdatesExpandedLeading == nil)
     // A caption in a small area.
     let island = try decode(#"{"title":"T","caption":"C"}"#)
     #expect(island.liveUpdatesPick("caption", fallback: ["title"]) == "caption")
@@ -642,7 +657,7 @@ struct LayoutOptionTests {
       #"{"title":"Order","caption":"Order #1234","secondaryRow":"metrics","#
         + #""metrics":[{"label":"Stops","type":"integer","value":2}],"progress":0.5,"#
         + #""expandedTrailing":"caption","lockScreenTrailing":"extra:gate","#
-        + #""showThumbnail":false,"bodyMaxLines":3,"#
+        + #""showThumbnail":false,"bodyMaxLines":3,"expandedLeading":"body","#
         + #""publicContent":{"title":"Delivery","body":"On the way"}}"#)
     let shown = state.liveUpdatesPublicState
     #expect(shown.title == "Delivery")
@@ -657,11 +672,14 @@ struct LayoutOptionTests {
     #expect(shown.expandedTrailing == "caption")
     #expect(shown.liveUpdatesPick(shown.expandedTrailing, fallback: []) == nil)
     #expect(shown.lockScreenTrailing == nil)
+    #expect(shown.expandedLeading == "body")
+    #expect(shown.liveUpdatesExpandedLeading == "body")
     // Without publicContent, no choices but the two options.
     var bare = state
     bare.publicContent = nil
     let hidden = bare.liveUpdatesPublicState
     #expect(hidden.expandedTrailing == nil)
+    #expect(hidden.expandedLeading == nil)
     #expect(hidden.caption == nil)
     #expect(hidden.showThumbnail == false)
     #expect(hidden.bodyMaxLines == 3)
@@ -672,6 +690,7 @@ struct LayoutOptionTests {
       #"{"title":"Order","caption":"Order #1234","secondaryRow":"journey","#
         + #""journey":{"from":"A","to":"B"},"expandedTrailing":"body","#
         + #""lockScreenTrailing":"caption","showThumbnail":false,"bodyMaxLines":1,"#
+        + #""expandedLeading":"title","#
         + #""endedContent":{"title":"Delivered","body":"At the door"}}"#)
     #expect(state.liveUpdatesShown(isStale: false).caption == "Order #1234")
     let ended = state.liveUpdatesShown(isStale: true)
@@ -682,6 +701,7 @@ struct LayoutOptionTests {
     #expect(ended.showThumbnail == false)
     #expect(ended.bodyMaxLines == 1)
     #expect(ended.expandedTrailing == "body")
+    #expect(ended.expandedLeading == "title")
     #expect(ended.lockScreenTrailing == nil)
   }
 }
@@ -710,7 +730,9 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 1)
+    #expect(widgets.first?["templateVersion"] as? Int == 2)
+    // And the version its layout file states.
+    #expect(widgets.first?["layoutVersion"] as? Int == 2)
   }
 
   @Test func theTapSchemeIsFoundInURLTypes() {

@@ -374,11 +374,43 @@ struct LiveUpdatesExpandedCenter: View {
   }
 }
 
+/// Expanded Dynamic Island, leading region. Shows
+/// `IosLiveUpdateOptions.expandedLeading` when set and available
+/// (`liveUpdatesExpandedLeading`); otherwise the icon
+/// (`LiveUpdatesIslandIcon`). A body or caption shown here is left out of
+/// the bottom region.
+struct LiveUpdatesExpandedLeading: View {
+  let state: LiveUpdatesAttributes.ContentState
+  @Environment(\.isLuminanceReduced) private var luminanceReduced
+  @Environment(\.redactionReasons) private var redactionReasons
+  private var palette: LiveUpdatesPalette {
+    LiveUpdatesPalette(state, luminanceReduced: luminanceReduced)
+  }
+
+  var body: some View {
+    let isPublic = self.state.liveUpdatesShowsPublic(redactionReasons)
+    let state = isPublic ? self.state.liveUpdatesPublicState : self.state
+    Group {
+      switch state.liveUpdatesExpandedLeading {
+      case nil, "icon":
+        LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)
+      case "progress":
+        LiveUpdatesIslandItem(state: state, content: "progress").frame(width: 36, height: 36)
+      case let choice?:
+        LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
+      }
+    }
+    .tint(palette.tint)
+    .foregroundStyle(palette.tint ?? .primary)
+    .liveUpdatesUnredacted(isPublic)
+  }
+}
+
 /// Expanded Dynamic Island, trailing region. Shows
 /// `IosLiveUpdateOptions.expandedTrailing` when set and available
-/// (`liveUpdatesExpandedTrailing`); otherwise the timer, else the progress as
-/// a percentage. A body or caption shown here is left out of the bottom
-/// region.
+/// (`liveUpdatesExpandedTrailing`); otherwise the timer (unless the leading
+/// region shows it), else the progress as a percentage. A body or caption
+/// shown here is left out of the bottom region.
 struct LiveUpdatesExpandedTrailing: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -394,7 +426,7 @@ struct LiveUpdatesExpandedTrailing: View {
     Group {
       if let choice, choice != "timer" {
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
-      } else if state.liveUpdatesHasTimer {
+      } else if state.liveUpdatesHasTimer && state.liveUpdatesExpandedLeading != "timer" {
         LiveUpdatesTimerText(state: state).font(.headline)
       } else if let progress = state.progress {
         Text(progress, format: .percent.precision(.fractionLength(0))).font(.headline)
@@ -436,14 +468,15 @@ struct LiveUpdatesExpandedBottom: View {
         if state.liveUpdatesSecondaryRow != nil {
           LiveUpdatesSecondaryRow(state: state, palette: island, inline: false)
         } else {
-          // A text shown on the trailing side moves there; with a caption
-          // the body keeps to two lines (the expanded island is short).
-          let trailing = state.liveUpdatesExpandedTrailing
-          if let body = state.body, trailing != "body" {
+          // A text shown on the leading or trailing side moves there; with a
+          // caption the body keeps to two lines (the expanded island is
+          // short).
+          let sides = [state.liveUpdatesExpandedLeading, state.liveUpdatesExpandedTrailing]
+          if let body = state.body, !sides.contains("body") {
             Text(body).font(.subheadline).foregroundStyle(.secondary)
               .lineLimit(state.liveUpdatesCaption == nil ? nil : 2)
           }
-          if let caption = state.liveUpdatesCaption, trailing != "caption" {
+          if let caption = state.liveUpdatesCaption, !sides.contains("caption") {
             Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }
           if let progress = state.progress {

@@ -69,6 +69,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     /// (`IosLiveUpdateOptions.secondaryRow`): "metrics", "stepper" or
     /// "journey"; `nil` for none.
     public var secondaryRow: String?
+    /// What the expanded Dynamic Island shows on the leading side
+    /// (`IosLiveUpdateOptions.expandedLeading`), or `nil` for the default.
+    public var expandedLeading: String?
     /// What the expanded Dynamic Island shows on the trailing side
     /// (`IosLiveUpdateOptions.expandedTrailing`), or `nil` for the default.
     public var expandedTrailing: String?
@@ -95,7 +98,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       journey: LiveUpdatesJourney? = nil, publicContent: LiveUpdatesPublicContent? = nil,
       endedContent: LiveUpdatesEndedContent? = nil, caption: String? = nil,
       secondaryRow: String? = nil, expandedTrailing: String? = nil,
-      lockScreenTrailing: String? = nil, showThumbnail: Bool? = nil, bodyMaxLines: Int? = nil
+      lockScreenTrailing: String? = nil, showThumbnail: Bool? = nil, bodyMaxLines: Int? = nil,
+      expandedLeading: String? = nil
     ) {
       self.title = title
       self.body = body
@@ -128,6 +132,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.lockScreenTrailing = lockScreenTrailing
       self.showThumbnail = showThumbnail
       self.bodyMaxLines = bodyMaxLines
+      self.expandedLeading = expandedLeading
     }
 
     // Lenient decoding so APNs `content-state` may omit optional keys.
@@ -182,6 +187,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       caption = ((try? c.decodeIfPresent(String.self, forKey: .caption)) ?? nil)
         .flatMap { $0.isEmpty ? nil : $0 }
       secondaryRow = (try? c.decodeIfPresent(String.self, forKey: .secondaryRow)) ?? nil
+      expandedLeading = (try? c.decodeIfPresent(String.self, forKey: .expandedLeading)) ?? nil
       expandedTrailing = (try? c.decodeIfPresent(String.self, forKey: .expandedTrailing)) ?? nil
       lockScreenTrailing =
         (try? c.decodeIfPresent(String.self, forKey: .lockScreenTrailing)) ?? nil
@@ -236,7 +242,8 @@ extension LiveUpdatesAttributes.ContentState {
       minimal: island(minimal),
       tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
       expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
-      showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines)
+      showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines,
+      expandedLeading: island(expandedLeading))
   }
 
   /// The content to show: `liveUpdatesEndedState` once the activity is
@@ -264,7 +271,8 @@ extension LiveUpdatesAttributes.ContentState {
       minimal: island(minimal),
       tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
       expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
-      showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines)
+      showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines,
+      expandedLeading: island(expandedLeading))
   }
 
   /// `layout` when its data is present ("timer" needs a timer, "metrics"
@@ -325,10 +333,17 @@ extension LiveUpdatesAttributes.ContentState {
     return liveUpdatesPick(preferred, fallback: ["timer"])
   }
 
+  /// What the expanded Dynamic Island shows on the leading side:
+  /// `expandedLeading` when available (not "title", which the center region
+  /// shows), else `nil` for the default (the icon).
+  var liveUpdatesExpandedLeading: String? {
+    expandedLeading == "title" ? nil : liveUpdatesPick(expandedLeading, fallback: [])
+  }
+
   /// What the expanded Dynamic Island shows on the trailing side:
   /// `expandedTrailing` when available (not "title", which the center
   /// region shows), else `nil` for the default (the timer, else the
-  /// progress).
+  /// progress; only the progress while the leading side shows the timer).
   var liveUpdatesExpandedTrailing: String? {
     expandedTrailing == "title" ? nil : liveUpdatesPick(expandedTrailing, fallback: [])
   }

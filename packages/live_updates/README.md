@@ -160,9 +160,11 @@ With `--no-xcode` only the widget sources are written. Then, in Xcode:
    files.
 5. In the widget's `Info.plist`, add `LiveUpdatesWidget` as a Boolean set to
    YES, so the plugin checks that this extension supports the running iOS,
-   and `LiveUpdatesTemplateVersion` as a Number (the value in the generated
+   `LiveUpdatesTemplateVersion` as a Number (the value in the generated
    `ios/LiveUpdatesWidget/Info.plist`), so `LiveUpdates.diagnose()` can tell
-   whether the widget files match the plugin.
+   whether the widget files match the plugin, and `LiveUpdatesLayoutVersion`
+   as a Number (the `// live_updates layout version:` value in your layout
+   file).
 6. In the Runner target, move the *Embed Foundation Extensions* build phase
    above *Thin Binary*; otherwise Flutter builds fail with a build cycle.
 7. In the project's Info tab, under Configurations, give each build
@@ -1141,6 +1143,8 @@ unset. The generated widget files draw them: after updating live_updates,
 run `dart run live_updates:create ios` again (it keeps the files that are
 yours to edit). Older widget files ignore the options, and
 [`LiveUpdates.diagnose()`](#diagnose-the-setup) reports them.
+`expandedLeading` also needs a change in your layout file: see
+[Upgrading the layout file](#upgrading-the-layout-file).
 
 ```dart
 LiveUpdateContent(
@@ -1164,6 +1168,7 @@ LiveUpdateContent(
 | --- | --- | --- |
 | `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | The notification text when there is no body; otherwise the sub text on Android 16+ (Live Update and ongoing modes), or another line of the expanded notification (classic mode and Android 15 and earlier). A custom layout shows it in `live_update_caption`. |
 | `IosLiveUpdateOptions.secondaryRow` | The metrics, stepper or journey as a row below the standard layout (or the header of the timer layout), above the buttons. | Not available: Android already shows the metrics, steps and journey (as text, progress segments or Android 17 `MetricStyle`). |
+| `IosLiveUpdateOptions.expandedLeading` | What the leading side of the expanded Dynamic Island shows (default: the icon). Needs layout version 2 ([Upgrading the layout file](#upgrading-the-layout-file)). | Not available (no Dynamic Island). |
 | `IosLiveUpdateOptions.expandedTrailing` | What the trailing side of the expanded Dynamic Island shows (default: the timer, else the progress in percent). | Not available (no Dynamic Island). |
 | `IosLiveUpdateOptions.lockScreenTrailing` | What the standard layout shows next to the title (default: the timer). | Not available: live_updates uses the system notification templates (the timer is the notification's chronometer). |
 | `IosLiveUpdateOptions.showThumbnail` | `false` hides the image or icon on the Lock Screen. | Not available: the large icon is `image`, so leave out `image` instead. |
@@ -1179,8 +1184,14 @@ LiveUpdateContent(
   - `secondaryRow` adds a row only to the standard and timer layouts, and
     only when its data is set. With `IosLiveUpdateRow.journey`, the
     standard layout leaves out its own progress bar.
-  - A `compactLeading`, `compactTrailing`, `minimal`, `expandedTrailing` or
-    `lockScreenTrailing` choice whose data is missing shows the default.
+  - A `compactLeading`, `compactTrailing`, `minimal`, `expandedLeading`,
+    `expandedTrailing` or `lockScreenTrailing` choice whose data is missing
+    shows the default.
+  - `expandedLeading` and `expandedTrailing` ignore `IosIslandContent.title`,
+    which the center shows. A body or caption chosen there is left out
+    below. With `expandedLeading: IosIslandContent.timer` and no
+    `expandedTrailing`, the trailing side shows the progress instead of the
+    timer.
   - `lockScreenTrailing` applies to the row of the standard layout; the
     timer, metrics, stepper and journey layouts ignore it. It ignores
     `IosIslandContent.title` and `IosIslandContent.progress`, which the row
@@ -1214,7 +1225,9 @@ LiveUpdateContent(
 - **Yours to edit:** `LiveUpdatesWidgetLiveActivity.swift` (the layout of
   the Lock Screen and every Dynamic Island presentation), the widget bundle
   and `Info.plist`. Running `create ios` again keeps them; `--force`
-  replaces them.
+  replaces them. The layout file states its layout version in a
+  `// live_updates layout version:` comment, which `create ios` copies to
+  `Info.plist` (see [Upgrading the layout file](#upgrading-the-layout-file)).
 - **Owned by the plugin:** `LiveUpdatesAttributes.swift`,
   `LiveUpdatesViews.swift` (the building blocks the layout uses, such as
   `LiveUpdatesLockScreen` and `LiveUpdatesCompactTrailing`) and
@@ -1819,7 +1832,8 @@ Send pushes with `apns-push-type: liveactivity` and topic
   [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)),
   the icons (`icon`, `iosIcon`, `islandIcon`, each an object such as
   `{"symbol": "shippingbox.fill"}`), the island options
-  `compactLeading` / `compactTrailing` / `minimal` / `expandedTrailing` and
+  `compactLeading` / `compactTrailing` / `minimal` / `expandedLeading` /
+  `expandedTrailing` and
   the [layout options](#adjusting-the-built-in-layouts) `caption`,
   `secondaryRow` (`"metrics"`, `"stepper"` or `"journey"`),
   `lockScreenTrailing`, `showThumbnail` (`false` hides it) and
@@ -1906,6 +1920,32 @@ apply them again:
   the start of both the Lock Screen and the Dynamic Island closures, with
   `state` passed to the building blocks instead of `context.state`, so the
   activity shows `endedContent` from `endAt` on (0.3.0).
+
+### Upgrading the layout file
+
+> **Upgrade note (0.5.7):** apps keep working without changes. To use
+> `IosLiveUpdateOptions.expandedLeading`, update the layout file once, as
+> below. Until then the expanded leading side keeps showing the icon, and
+> [`LiveUpdates.diagnose()`](#diagnose-the-setup) warns about it.
+
+The layout file (`ios/LiveUpdatesWidget/LiveUpdatesWidgetLiveActivity.swift`)
+states which building blocks it uses in a comment, its layout version.
+`create ios` copies it to the widget's `Info.plist`
+(`LiveUpdatesLayoutVersion`) on every run, and `diagnose()` compares it with
+the version the plugin needs. A file without the comment (generated before
+0.5.7) is version 1.
+
+To move to layout version 2, in the layout file:
+
+1. Replace the content of `DynamicIslandExpandedRegion(.leading)` (the
+   `LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)` line
+   in a generated file) with `LiveUpdatesExpandedLeading(state: state)`.
+2. Add `// live_updates layout version: 2` on a line of its own above
+   `struct LiveUpdatesWidgetLiveActivity` (or change the number there).
+3. Run `dart run live_updates:create ios` again and rebuild the app.
+
+If you have not edited the layout file, `create ios --force` writes the
+current one instead (it also replaces the widget bundle and `Info.plist`).
 
 ## How it works
 

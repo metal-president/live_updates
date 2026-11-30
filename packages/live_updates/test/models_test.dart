@@ -33,6 +33,7 @@ void main() {
       caption: 'C',
       ios: IosLiveUpdateOptions(
         secondaryRow: IosLiveUpdateRow.journey,
+        expandedLeading: IosIslandContent.icon,
         expandedTrailing: IosIslandContent.timer,
         lockScreenTrailing: IosIslandContent.extra('gate'),
         showThumbnail: false,
@@ -44,6 +45,7 @@ void main() {
       caption: 'C',
       ios: IosLiveUpdateOptions(
         secondaryRow: IosLiveUpdateRow.journey,
+        expandedLeading: IosIslandContent.icon,
         expandedTrailing: IosIslandContent.timer,
         lockScreenTrailing: IosIslandContent.extra('gate'),
         showThumbnail: false,
@@ -58,6 +60,7 @@ void main() {
     for (final ios in const [
       IosLiveUpdateOptions(),
       IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.metrics),
+      IosLiveUpdateOptions(expandedLeading: IosIslandContent.icon),
       IosLiveUpdateOptions(expandedTrailing: IosIslandContent.progress),
       IosLiveUpdateOptions(lockScreenTrailing: IosIslandContent.timer),
       IosLiveUpdateOptions(showThumbnail: false),

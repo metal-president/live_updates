@@ -28,6 +28,7 @@ Map<String, Object?> _ios({
       'minimum': '16.2',
       'runs': true,
       'templateVersion': iosWidgetTemplateVersion,
+      'layoutVersion': iosWidgetLayoutVersion,
     },
   ],
   bool supports = true,
@@ -206,6 +207,40 @@ void main() {
       );
     });
 
+    test('a layout file older than the plugin', () {
+      for (final version in [null, iosWidgetLayoutVersion - 1, 'x']) {
+        final item = iosDiagnostics(
+          _ios(
+            widgets: [
+              {
+                'marked': true,
+                'minimum': '16.2',
+                'runs': true,
+                'templateVersion': iosWidgetTemplateVersion,
+                'layoutVersion': ?version,
+              },
+            ],
+          ),
+        )[_C.widgetExtension]!;
+        expect(item.status, _S.warning, reason: '$version');
+        expect(item.message, contains('expandedLeading'));
+        expect(item.hint, contains('LiveUpdatesExpandedLeading(state: state)'));
+        expect(item.hint, contains(iosWidgetLayoutMarker));
+      }
+      // Older widget files come first: running create ios again may be all
+      // that is needed.
+      expect(
+        iosDiagnostics(
+          _ios(
+            widgets: const [
+              {'marked': true, 'minimum': '16.2', 'runs': true},
+            ],
+          ),
+        )[_C.widgetExtension]!.message,
+        contains('LiveUpdatesTemplateVersion'),
+      );
+    });
+
     test('widget files older than the plugin', () {
       for (final version in [null, iosWidgetTemplateVersion - 1, 'x']) {
         final item = iosDiagnostics(
@@ -234,6 +269,7 @@ void main() {
                 'minimum': '16.2',
                 'runs': true,
                 'templateVersion': iosWidgetTemplateVersion + 1,
+                'layoutVersion': iosWidgetLayoutVersion + 1,
               },
             ],
           ),

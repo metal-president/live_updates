@@ -349,6 +349,7 @@ void main() {
       caption: 'Order #1234',
       ios: IosLiveUpdateOptions(
         secondaryRow: IosLiveUpdateRow.metrics,
+        expandedLeading: IosIslandContent.extra('gate'),
         expandedTrailing: IosIslandContent.progress,
         lockScreenTrailing: IosIslandContent.caption,
         showThumbnail: false,
@@ -357,6 +358,7 @@ void main() {
     ).toJson();
     expect(json['caption'], 'Order #1234');
     expect(json['secondaryRow'], 'metrics');
+    expect(json['expandedLeading'], 'extra:gate');
     expect(json['expandedTrailing'], 'progress');
     expect(json['lockScreenTrailing'], 'caption');
     expect(json['showThumbnail'], false);
@@ -372,6 +374,7 @@ void main() {
     for (final key in [
       'caption',
       'secondaryRow',
+      'expandedLeading',
       'expandedTrailing',
       'lockScreenTrailing',
       'showThumbnail',

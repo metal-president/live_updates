@@ -308,6 +308,14 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
         _ => true,
       },
     );
+    // The layout file is yours, so create ios keeps it; its version is the
+    // one it states, which create ios records.
+    final oldLayout = marked.any(
+      (w) => switch (w['layoutVersion']) {
+        final int v => v < iosWidgetLayoutVersion,
+        _ => true,
+      },
+    );
     old.isEmpty
         ? outdated
               ? add(
@@ -319,6 +327,24 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                       'newer content options (such as '
                       'LiveUpdateContent.caption).',
                   'Run `dart run live_updates:create ios` again.',
+                )
+              : oldLayout
+              ? add(
+                  LiveUpdateDiagnosticCheck.widgetExtension,
+                  _warning,
+                  'The widget\'s layout file (<name>LiveActivity.swift) is '
+                      'older than layout version $iosWidgetLayoutVersion '
+                      '(LiveUpdatesLayoutVersion in its Info.plist), so '
+                      'IosLiveUpdateOptions.expandedLeading has no effect.',
+                  'In the layout file, replace the content of '
+                      'DynamicIslandExpandedRegion(.leading) with '
+                      '`LiveUpdatesExpandedLeading(state: state)` and set the '
+                      '`$iosWidgetLayoutMarker` comment to '
+                      '$iosWidgetLayoutVersion (add it above the widget '
+                      'struct if missing), then run '
+                      '`dart run live_updates:create ios` again. Or pass '
+                      '--force to write the file again, which drops your '
+                      'edits.',
                 )
               : add(
                   LiveUpdateDiagnosticCheck.widgetExtension,

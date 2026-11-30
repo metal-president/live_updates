@@ -80,7 +80,7 @@ enum LiveUpdateIssueCode {
   shortCriticalTextTooLong,
 
   /// iOS: a choice for a small area ([IosLiveUpdateOptions.compactLeading],
-  /// `compactTrailing`, `minimal`, `expandedTrailing` or
+  /// `compactTrailing`, `minimal`, `expandedLeading`, `expandedTrailing` or
   /// `lockScreenTrailing`) whose data is missing, or that the area does not
   /// use (such as `lockScreenTrailing` with a built-in layout other than the
   /// standard one); the area shows its default.
@@ -281,6 +281,7 @@ List<LiveUpdateIssue> checkContent(
     ('compactLeading', content.ios?.compactLeading),
     ('compactTrailing', content.ios?.compactTrailing),
     ('minimal', content.ios?.minimal),
+    ('expandedLeading', content.ios?.expandedLeading),
     ('expandedTrailing', content.ios?.expandedTrailing),
     ('lockScreenTrailing', content.ios?.lockScreenTrailing),
   ]) {
@@ -312,7 +313,7 @@ List<LiveUpdateIssue> checkContent(
     // Areas next to one that already shows the title (and the progress).
     final unused = lockScreen
         ? (value == 'title' || value == 'progress')
-        : name == 'expandedTrailing' && value == 'title';
+        : name.startsWith('expanded') && value == 'title';
     final lacks = switch (value) {
       _ when unused => null,
       'progress' when !hasProgress => 'no progress',
@@ -602,7 +603,8 @@ const _contentStateKeys = {
   'compactTrailing', 'compactLeading', 'minimal', 'tintArgb',
   'backgroundArgb', 'foregroundArgb', 'layout', 'metrics', 'steps',
   'journey', 'publicContent', 'endedContent', 'caption', 'secondaryRow',
-  'expandedTrailing', 'lockScreenTrailing', 'showThumbnail', 'bodyMaxLines',
+  'expandedLeading', 'expandedTrailing', 'lockScreenTrailing', //
+  'showThumbnail', 'bodyMaxLines',
 };
 
 /// The name the image store gives a picture: `lu_`, 32 hex digits, `.png`.

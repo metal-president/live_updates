@@ -94,6 +94,7 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       'iosIcon': ?ios.icon?.toJson(),
       'islandIcon': ?ios.islandIcon?.toJson(),
       'secondaryRow': ?ios.secondaryRow?.value,
+      'expandedLeading': ?ios.expandedLeading?.value,
       'expandedTrailing': ?ios.expandedTrailing?.value,
       'lockScreenTrailing': ?ios.lockScreenTrailing?.value,
       // Absent means shown.

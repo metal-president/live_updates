@@ -21,6 +21,12 @@ import WidgetKit
 /// From `LiveUpdateContent.endAt` on (the activity is stale), `state` is the
 /// `LiveUpdateContent.endedContent` when it is set
 /// (`liveUpdatesShown(isStale:)`).
+///
+/// The line below tells `create ios` (and through it
+/// `LiveUpdates.diagnose()`) which building blocks this file uses. Raise it
+/// only when you make the changes that the live_updates upgrade notes give
+/// for that version.
+// live_updates layout version: 2
 struct LiveUpdatesWidgetLiveActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: LiveUpdatesAttributes.self) { context in
@@ -44,7 +50,8 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
       let state = context.state.liveUpdatesShown(isStale: context.isStale)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)
+          // IosLiveUpdateOptions.expandedLeading chooses what appears here.
+          LiveUpdatesExpandedLeading(state: state)
         }
         DynamicIslandExpandedRegion(.trailing) {
           LiveUpdatesExpandedTrailing(state: state)

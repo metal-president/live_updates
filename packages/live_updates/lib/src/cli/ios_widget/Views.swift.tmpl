@@ -374,7 +374,25 @@ struct LiveUpdatesExpandedCenter: View {
   }
 }
 
-/// Expanded Dynamic Island, leading region. Shows
+/// The layout file of this widget extension (`<name>LiveActivity.swift`).
+enum LiveUpdatesLayoutFile {
+  /// The version the layout file states, which `create ios` copies to this
+  /// extension's Info.plist (`LiveUpdatesLayoutVersion`); 1 without it.
+  static let version: Int = {
+    let value = Bundle.main.infoDictionary?["LiveUpdatesLayoutVersion"]
+    return (value as? Int) ?? (value as? String).flatMap { Int($0) } ?? 1
+  }()
+
+  /// What the expanded leading region shows instead of the icon
+  /// (`liveUpdatesExpandedLeading`), or `nil` when the layout file is older
+  /// than version 2 and so still shows the icon there. The trailing and
+  /// bottom regions use it to leave out what the leading region shows.
+  static func expandedLeading(_ state: LiveUpdatesAttributes.ContentState) -> String? {
+    version >= 2 ? state.liveUpdatesExpandedLeading : nil
+  }
+}
+
+/// Expanded Dynamic Island, leading region (layout version 2). Shows
 /// `IosLiveUpdateOptions.expandedLeading` when set and available
 /// (`liveUpdatesExpandedLeading`); otherwise the icon
 /// (`LiveUpdatesIslandIcon`). A body or caption shown here is left out of
@@ -396,6 +414,8 @@ struct LiveUpdatesExpandedLeading: View {
         LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)
       case "progress":
         LiveUpdatesIslandItem(state: state, content: "progress").frame(width: 36, height: 36)
+      case "timer":
+        LiveUpdatesTimerText(state: state, alignment: .leading).font(.headline)
       case let choice?:
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
       }
@@ -409,8 +429,9 @@ struct LiveUpdatesExpandedLeading: View {
 /// Expanded Dynamic Island, trailing region. Shows
 /// `IosLiveUpdateOptions.expandedTrailing` when set and available
 /// (`liveUpdatesExpandedTrailing`); otherwise the timer (unless the leading
-/// region shows it), else the progress as a percentage. A body or caption
-/// shown here is left out of the bottom region.
+/// region shows it: `LiveUpdatesLayoutFile.expandedLeading`), else the
+/// progress as a percentage. A body or caption shown here is left out of the
+/// bottom region.
 struct LiveUpdatesExpandedTrailing: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -426,7 +447,9 @@ struct LiveUpdatesExpandedTrailing: View {
     Group {
       if let choice, choice != "timer" {
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
-      } else if state.liveUpdatesHasTimer && state.liveUpdatesExpandedLeading != "timer" {
+      } else if state.liveUpdatesHasTimer
+        && (choice == "timer" || LiveUpdatesLayoutFile.expandedLeading(state) != "timer")
+      {
         LiveUpdatesTimerText(state: state).font(.headline)
       } else if let progress = state.progress {
         Text(progress, format: .percent.precision(.fractionLength(0))).font(.headline)
@@ -471,7 +494,9 @@ struct LiveUpdatesExpandedBottom: View {
           // A text shown on the leading or trailing side moves there; with a
           // caption the body keeps to two lines (the expanded island is
           // short).
-          let sides = [state.liveUpdatesExpandedLeading, state.liveUpdatesExpandedTrailing]
+          let sides = [
+            LiveUpdatesLayoutFile.expandedLeading(state), state.liveUpdatesExpandedTrailing,
+          ]
           if let body = state.body, !sides.contains("body") {
             Text(body).font(.subheadline).foregroundStyle(.secondary)
               .lineLimit(state.liveUpdatesCaption == nil ? nil : 2)
@@ -665,6 +690,7 @@ struct LiveUpdatesNarrowText: View {
 /// updates. A countdown stops at zero.
 struct LiveUpdatesTimerText: View {
   let state: LiveUpdatesAttributes.ContentState
+  var alignment: TextAlignment = .trailing
 
   var body: some View {
     Group {
@@ -676,7 +702,7 @@ struct LiveUpdatesTimerText: View {
       }
     }
     .monospacedDigit()
-    .multilineTextAlignment(.trailing)
+    .multilineTextAlignment(alignment)
   }
 }
 

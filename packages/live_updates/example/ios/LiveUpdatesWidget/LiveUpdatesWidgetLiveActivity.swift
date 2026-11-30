@@ -2,6 +2,12 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
+// The layout version of this file: which building blocks it uses.
+// `create ios` copies it to Info.plist for LiveUpdates.diagnose() and the
+// building blocks. Raise it only after making the changes that the
+// live_updates README ("Upgrading the layout file") gives for that version.
+// live_updates layout version: 2
+
 /// Live Activity UI for live_updates. Generated once by
 /// `dart run live_updates:create ios` and yours to edit: running
 /// the command again keeps this file (unless you pass --force).
@@ -21,12 +27,6 @@ import WidgetKit
 /// From `LiveUpdateContent.endAt` on (the activity is stale), `state` is the
 /// `LiveUpdateContent.endedContent` when it is set
 /// (`liveUpdatesShown(isStale:)`).
-///
-/// The line below tells `create ios` (and through it
-/// `LiveUpdates.diagnose()`) which building blocks this file uses. Raise it
-/// only when you make the changes that the live_updates upgrade notes give
-/// for that version.
-// live_updates layout version: 2
 struct LiveUpdatesWidgetLiveActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: LiveUpdatesAttributes.self) { context in

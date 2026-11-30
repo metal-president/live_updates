@@ -1940,8 +1940,8 @@ To move to layout version 2, in the layout file:
 1. Replace the content of `DynamicIslandExpandedRegion(.leading)` (the
    `LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)` line
    in a generated file) with `LiveUpdatesExpandedLeading(state: state)`.
-2. Add `// live_updates layout version: 2` on a line of its own above
-   `struct LiveUpdatesWidgetLiveActivity` (or change the number there).
+2. Add `// live_updates layout version: 2` on a line of its own below the
+   `import` lines (or change the number there).
 3. Run `dart run live_updates:create ios` again and rebuild the app.
 
 If you have not edited the layout file, `create ios --force` writes the

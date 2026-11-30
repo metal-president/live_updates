@@ -253,7 +253,7 @@ int? layoutFileVersion(File file) {
     '^\\s*${RegExp.escape(iosWidgetLayoutMarker)}\\s*(\\d+)',
     multiLine: true,
   ).firstMatch(file.readAsStringSync());
-  return match == null ? 1 : int.parse(match.group(1)!);
+  return match == null ? 1 : int.tryParse(match.group(1)!) ?? 1;
 }
 
 /// Adds `LiveUpdatesWidget` = true to the widget's XML [plist] when it is

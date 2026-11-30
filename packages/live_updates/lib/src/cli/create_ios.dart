@@ -110,7 +110,18 @@ Future<int> createIos({
     File('${out.path}/${name}LiveActivity.swift'),
   );
   _markWidgetPlist(File('${out.path}/Info.plist'), layoutVersion);
-  if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
+  if (layoutVersion != null &&
+      layoutVersion >= 2 &&
+      !File('${out.path}/${name}LiveActivity.swift')
+          .readAsStringSync()
+          .contains('LiveUpdatesExpandedLeading(')) {
+    stdout.writeln(
+      '\nYour ${name}LiveActivity.swift states layout version $layoutVersion '
+      'but does not use LiveUpdatesExpandedLeading(state: state) in '
+      'DynamicIslandExpandedRegion(.leading), so the expanded island may '
+      'leave out what IosLiveUpdateOptions.expandedLeading chooses.',
+    );
+  } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
     stdout.writeln(
       '\nYour ${name}LiveActivity.swift is layout version $layoutVersion; '
       'IosLiveUpdateOptions.expandedLeading needs $iosWidgetLayoutVersion. '

@@ -1191,7 +1191,7 @@ LiveUpdateContent(
     which the center shows. A body or caption chosen there is left out
     below. With `expandedLeading: IosIslandContent.timer` and no
     `expandedTrailing`, the trailing side shows the progress instead of the
-    timer.
+    timer (nothing without a progress).
   - `lockScreenTrailing` applies to the row of the standard layout; the
     timer, metrics, stepper and journey layouts ignore it. It ignores
     `IosIslandContent.title` and `IosIslandContent.progress`, which the row

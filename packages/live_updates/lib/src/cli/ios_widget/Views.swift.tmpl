@@ -385,8 +385,9 @@ enum LiveUpdatesLayoutFile {
 
   /// What the expanded leading region shows instead of the icon
   /// (`liveUpdatesExpandedLeading`), or `nil` when the layout file is older
-  /// than version 2 and so still shows the icon there. The trailing and
-  /// bottom regions use it to leave out what the leading region shows.
+  /// than version 2 and so may still show the icon there. The three
+  /// expanded regions use it, so that the trailing and bottom regions leave
+  /// out what the leading region shows.
   static func expandedLeading(_ state: LiveUpdatesAttributes.ContentState) -> String? {
     version >= 2 ? state.liveUpdatesExpandedLeading : nil
   }
@@ -409,7 +410,7 @@ struct LiveUpdatesExpandedLeading: View {
     let isPublic = self.state.liveUpdatesShowsPublic(redactionReasons)
     let state = isPublic ? self.state.liveUpdatesPublicState : self.state
     Group {
-      switch state.liveUpdatesExpandedLeading {
+      switch LiveUpdatesLayoutFile.expandedLeading(state) {
       case nil, "icon":
         LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)
       case "progress":

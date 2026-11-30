@@ -335,7 +335,9 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                   'The widget\'s layout file (<name>LiveActivity.swift) is '
                       'older than layout version $iosWidgetLayoutVersion '
                       '(LiveUpdatesLayoutVersion in its Info.plist), so '
-                      'IosLiveUpdateOptions.expandedLeading has no effect.',
+                      'IosLiveUpdateOptions.expandedLeading has no effect '
+                      '(nothing else changes; ignore this if the app does not '
+                      'use it).',
                   'In the layout file, replace the content of '
                       'DynamicIslandExpandedRegion(.leading) with '
                       '`LiveUpdatesExpandedLeading(state: state)` and set the '

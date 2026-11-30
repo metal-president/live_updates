@@ -950,7 +950,7 @@ final class IosLiveUpdateOptions {
   /// areas. [IosIslandContent.title] is not used here (the center shows it);
   /// a body or caption shown here is left out below. With
   /// [IosIslandContent.timer] and no [expandedTrailing], the trailing side
-  /// shows the progress instead of the timer.
+  /// shows the progress instead of the timer (nothing without a progress).
   ///
   /// Needs a layout file (`<name>LiveActivity.swift`) of layout version 2,
   /// which `dart run live_updates:create ios` writes from 0.5.7 on. A layout

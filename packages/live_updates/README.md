@@ -1182,10 +1182,11 @@ LiveUpdateContent(
   - A `compactLeading`, `compactTrailing`, `minimal`, `expandedTrailing` or
     `lockScreenTrailing` choice whose data is missing shows the default.
   - `lockScreenTrailing` applies to the row of the standard layout, which
-    the `publicContent` and `endedContent` views also show (with their own
-    text: a caption or extra value chosen there shows the default, and the
-    ended view keeps only a title or body choice). The timer, metrics,
-    stepper and journey layouts ignore it. It ignores
+    the `publicContent` and `endedContent` views also show with their own
+    data: the public view shows an icon choice, a body choice when
+    `publicContent` has a body and a timer choice with `keepTimer` (never a
+    caption or extra value), and the ended view only a body choice. The
+    timer, metrics, stepper and journey layouts ignore it. It ignores
     `IosIslandContent.title` and `IosIslandContent.progress`, which the row
     already shows; any other choice replaces the timer. A body or caption
     chosen there moves next to the title.

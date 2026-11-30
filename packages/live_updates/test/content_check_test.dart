@@ -214,6 +214,23 @@ void main() {
       ),
       [LiveUpdateIssueCode.layoutDataMissing],
     );
+    // Reported also with publicContent: the full view is the timer layout.
+    expect(
+      _only(
+        LiveUpdateContent(
+          title: 'T',
+          caption: 'C',
+          timer: LiveUpdateTimer.countdown(_soon),
+          publicContent: const LiveUpdatePublicContent(title: 'P'),
+          ios: const IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.timer,
+            lockScreenTrailing: IosIslandContent.caption,
+          ),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ).message,
+      contains('publicContent'),
+    );
     // A layout of your own may read the choice.
     expect(
       const LiveUpdateContent(

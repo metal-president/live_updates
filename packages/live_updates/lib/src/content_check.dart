@@ -288,7 +288,9 @@ List<LiveUpdateIssue> checkContent(
     final value = choice.value;
     final lockScreen = name == 'lockScreenTrailing';
     // Of the built-in layouts, only the standard one has the row with a
-    // trailing side (a layout of your own may read the choice).
+    // trailing side (a layout of your own may read the choice). The
+    // publicContent and endedContent views show the standard row with their
+    // own data, which is not checked here.
     if (lockScreen &&
         missing == null &&
         [
@@ -302,7 +304,8 @@ List<LiveUpdateIssue> checkContent(
         info,
         _ios,
         'IosLiveUpdateOptions.lockScreenTrailing is $value, but the layout '
-        'shown is $shown; only the standard layout uses it.',
+        'shown is $shown, which does not use it; only the standard row does '
+        '(also shown for publicContent and endedContent).',
       );
       continue;
     }

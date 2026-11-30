@@ -183,15 +183,33 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           cache: true
-      - name: Switch example to CocoaPods
-        if: env.CODE == 'true' && matrix.dependency-manager == 'cocoapods'
-        run: sed -i '' '/enable-swift-package-manager/d; /^  config:$/d' pubspec.yaml
-        working-directory: packages/live_updates/example
       - run: xcodebuild -version
         if: env.CODE == 'true'
       - run: flutter build ios --simulator --debug
-        if: env.CODE == 'true'
+        if: env.CODE == 'true' && matrix.dependency-manager == 'swiftpm'
         working-directory: packages/live_updates/example
+      # A new app with Swift Package Manager turned off, so the plugins
+      # are built with CocoaPods as such an app builds them.
+      - name: Build a new app with CocoaPods
+        if: env.CODE == 'true' && matrix.dependency-manager == 'cocoapods'
+        run: |
+          flutter config --no-enable-swift-package-manager
+          app="$RUNNER_TEMP/cocoapods_app"
+          flutter create --platforms=ios --org com.example --project-name cocoapods_app "$app"
+          # Depend on every plugin of this checkout that has a podspec.
+          python3 - "$app/pubspec.yaml" packages/*/ios/*.podspec <<'PY'
+          import os, sys
+          names = sorted({spec.split('/')[1] for spec in sys.argv[2:]})
+          deps = ''.join(f'  {n}:\n    path: {os.getcwd()}/packages/{n}\n' for n in names)
+          path = sys.argv[1]
+          text = open(path).read().replace('dependencies:\n', 'dependencies:\n' + deps, 1)
+          open(path, 'w').write(text + '\ndependency_overrides:\n' + deps)
+          PY
+          cd "$app"
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' ios/Runner.xcodeproj/project.pbxproj
+          flutter build ios --simulator --debug
+          # pod install ran only if the build used CocoaPods.
+          test -f ios/Podfile.lock
 
   # Xcode 27 is a preview image on GitHub; not a required check, so the
   # required build-ios jobs (Xcode 26 on macos-latest) keep their names.
@@ -211,10 +229,29 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           cache: true
-      - name: Switch example to CocoaPods
-        if: matrix.dependency-manager == 'cocoapods'
-        run: sed -i '' '/enable-swift-package-manager/d; /^  config:$/d' pubspec.yaml
-        working-directory: packages/live_updates/example
       - run: xcodebuild -version
       - run: flutter build ios --simulator --debug
+        if: matrix.dependency-manager == 'swiftpm'
         working-directory: packages/live_updates/example
+      # A new app with Swift Package Manager turned off, so the plugins
+      # are built with CocoaPods as such an app builds them.
+      - name: Build a new app with CocoaPods
+        if: matrix.dependency-manager == 'cocoapods'
+        run: |
+          flutter config --no-enable-swift-package-manager
+          app="$RUNNER_TEMP/cocoapods_app"
+          flutter create --platforms=ios --org com.example --project-name cocoapods_app "$app"
+          # Depend on every plugin of this checkout that has a podspec.
+          python3 - "$app/pubspec.yaml" packages/*/ios/*.podspec <<'PY'
+          import os, sys
+          names = sorted({spec.split('/')[1] for spec in sys.argv[2:]})
+          deps = ''.join(f'  {n}:\n    path: {os.getcwd()}/packages/{n}\n' for n in names)
+          path = sys.argv[1]
+          text = open(path).read().replace('dependencies:\n', 'dependencies:\n' + deps, 1)
+          open(path, 'w').write(text + '\ndependency_overrides:\n' + deps)
+          PY
+          cd "$app"
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' ios/Runner.xcodeproj/project.pbxproj
+          flutter build ios --simulator --debug
+          # pod install ran only if the build used CocoaPods.
+          test -f ios/Podfile.lock

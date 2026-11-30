@@ -1146,7 +1146,7 @@ yours to edit). Older widget files ignore the options, and
 LiveUpdateContent(
   title: 'Order #1234',
   body: 'On the way',
-  caption: '2 items · Paid',
+  caption: '2 items, paid',
   progress: 0.6,
   timer: LiveUpdateTimer.countdown(eta),
   metrics: const [
@@ -1181,10 +1181,11 @@ LiveUpdateContent(
     standard layout leaves out its own progress bar.
   - A `compactLeading`, `compactTrailing`, `minimal`, `expandedTrailing` or
     `lockScreenTrailing` choice whose data is missing shows the default.
-  - `lockScreenTrailing` ignores `IosIslandContent.title` and
-    `IosIslandContent.progress`, which the row already shows; any other
-    choice replaces the timer. A body or caption chosen there moves next to
-    the title.
+  - `lockScreenTrailing` applies to the standard layout only (the timer,
+    metrics, stepper and journey layouts ignore it). It ignores
+    `IosIslandContent.title` and `IosIslandContent.progress`, which the row
+    already shows; any other choice replaces the timer. A body or caption
+    chosen there moves next to the title.
   - [`check()`](#check-content-in-tests) reports a row or choice that is
     not shown.
 - **Hidden and ended content:** like the body, the caption shows on the
@@ -1798,7 +1799,7 @@ Send pushes with `apns-push-type: liveactivity` and topic
     "content-state": {
       "title": "Order #1234",
       "body": "On the way",
-      "caption": "2 items · Paid",
+      "caption": "2 items, paid",
       "progress": 0.6
     }
   }

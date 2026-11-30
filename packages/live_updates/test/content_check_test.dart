@@ -184,6 +184,67 @@ void main() {
     );
   });
 
+  test('lockScreenTrailing is used only by the standard layout', () {
+    final timer = _only(
+      LiveUpdateContent(
+        title: 'T',
+        caption: 'C',
+        timer: LiveUpdateTimer.countdown(_soon),
+        ios: const IosLiveUpdateOptions(
+          layout: IosLiveUpdateLayout.timer,
+          lockScreenTrailing: IosIslandContent.caption,
+        ),
+      ),
+      LiveUpdateIssueCode.islandContentMissing,
+    );
+    expect(timer.severity, LiveUpdateIssueSeverity.info);
+    expect(timer.platforms, ios);
+    expect(timer.message, contains('layout shown is timer'));
+    // A layout that falls back to the standard one uses it.
+    expect(
+      _codes(
+        const LiveUpdateContent(
+          title: 'T',
+          caption: 'C',
+          ios: IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.metrics,
+            lockScreenTrailing: IosIslandContent.caption,
+          ),
+        ),
+      ),
+      [LiveUpdateIssueCode.layoutDataMissing],
+    );
+    // Reported also with publicContent: the full view is the timer layout.
+    expect(
+      _only(
+        LiveUpdateContent(
+          title: 'T',
+          caption: 'C',
+          timer: LiveUpdateTimer.countdown(_soon),
+          publicContent: const LiveUpdatePublicContent(title: 'P'),
+          ios: const IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.timer,
+            lockScreenTrailing: IosIslandContent.caption,
+          ),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ).message,
+      contains('publicContent'),
+    );
+    // A layout of your own may read the choice.
+    expect(
+      const LiveUpdateContent(
+        title: 'T',
+        caption: 'C',
+        ios: IosLiveUpdateOptions(
+          layout: IosLiveUpdateLayout.custom('mine'),
+          lockScreenTrailing: IosIslandContent.caption,
+        ),
+      ).check(),
+      isEmpty,
+    );
+  });
+
   test('a secondary row needs its data and the standard or timer layout', () {
     final noData = _only(
       const LiveUpdateContent(

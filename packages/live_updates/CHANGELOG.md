@@ -1,3 +1,9 @@
+## Unreleased
+
+- `check()` reports an `IosLiveUpdateOptions.lockScreenTrailing` choice
+  that the layout shown does not use (the timer, metrics, stepper and
+  journey layouts), as `LiveUpdateIssueCode.islandContentMissing` (info).
+
 ## 0.5.5
 
 - `LiveUpdateContent.caption`: one more short line, such as an order

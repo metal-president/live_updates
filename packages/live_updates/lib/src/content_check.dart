@@ -82,7 +82,8 @@ enum LiveUpdateIssueCode {
   /// iOS: a choice for a small area ([IosLiveUpdateOptions.compactLeading],
   /// `compactTrailing`, `minimal`, `expandedTrailing` or
   /// `lockScreenTrailing`) whose data is missing, or that the area does not
-  /// use; the area shows its default.
+  /// use (such as `lockScreenTrailing` with a built-in layout other than the
+  /// standard one); the area shows its default.
   islandContentMissing,
 
   /// iOS: an [IosLiveUpdateOptions.secondaryRow] that is not shown: its data
@@ -237,14 +238,16 @@ List<LiveUpdateIssue> checkContent(
     );
   }
 
+  // The Lock Screen layout shown: the chosen one, else the standard one.
+  final shown = missing != null
+      ? 'standard'
+      : switch (layout) {
+          null || IosLiveUpdateLayout.standard => 'standard',
+          final l => l.value,
+        };
+
   // Secondary row: shown below the standard row or the timer header.
   if (content.ios?.secondaryRow case final row?) {
-    final shown = missing != null
-        ? 'standard'
-        : switch (layout) {
-            null || IosLiveUpdateLayout.standard => 'standard',
-            final l => l.value,
-          };
     final rowMissing = switch (row) {
       IosLiveUpdateRow.metrics when content.metrics.isEmpty => 'metrics',
       IosLiveUpdateRow.stepper
@@ -284,6 +287,28 @@ List<LiveUpdateIssue> checkContent(
     if (choice == null) continue;
     final value = choice.value;
     final lockScreen = name == 'lockScreenTrailing';
+    // Of the built-in layouts, only the standard one has the row with a
+    // trailing side (a layout of your own may read the choice). The
+    // publicContent and endedContent views show the standard row with their
+    // own data, which is not checked here.
+    if (lockScreen &&
+        missing == null &&
+        [
+          IosLiveUpdateLayout.timer,
+          IosLiveUpdateLayout.metrics,
+          IosLiveUpdateLayout.stepper,
+          IosLiveUpdateLayout.journey,
+        ].contains(layout)) {
+      add(
+        LiveUpdateIssueCode.islandContentMissing,
+        info,
+        _ios,
+        'IosLiveUpdateOptions.lockScreenTrailing is $value, but the layout '
+        'shown is $shown, which does not use it; only the standard row does '
+        '(also shown for publicContent and endedContent).',
+      );
+      continue;
+    }
     // Areas next to one that already shows the title (and the progress).
     final unused = lockScreen
         ? (value == 'title' || value == 'progress')

@@ -112,7 +112,7 @@ final samples = <Sample>[
     () => LiveUpdateContent(
       title: 'Order #1234',
       body: 'On the way',
-      caption: '2 items · Paid',
+      caption: '2 items, paid',
       progress: .6,
       icon: _icon,
       timer: LiveUpdateTimer.countdown(_inMinutes(15)),
@@ -126,7 +126,7 @@ final samples = <Sample>[
     () => LiveUpdateContent(
       title: 'Order #1234',
       body: 'On the way',
-      caption: '2 items · Paid',
+      caption: '2 items, paid',
       progress: .6,
       icon: _icon,
       timer: LiveUpdateTimer.countdown(_inMinutes(15)),

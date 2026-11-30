@@ -1,3 +1,10 @@
+## 0.5.2
+
+- Docs: when to call `FirebaseMessaging.instance.register()` (README and
+  API docs say the same), and Getting started names `firebase_core`. Adds
+  the funding link. No code changes; works with live_updates 0.5.0 and
+  later 0.5.x.
+
 ## 0.5.1
 
 - Docs: "Add the package" is the first step of Getting started. No code

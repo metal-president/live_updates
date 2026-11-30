@@ -9,8 +9,8 @@ import 'package:meta/meta.dart';
 /// default branch.
 enum LiveUpdatesTokenType {
   /// Firebase Installation ID of this app instance, the recommended FCM send
-  /// target (`message.fid`). Emitted after the app calls
-  /// `FirebaseMessaging.instance.register()`.
+  /// target (`message.fid`). Emitted when FCM reports a registration, such as
+  /// after the app calls `FirebaseMessaging.instance.register()`.
   fcmInstallationId,
 
   /// Legacy FCM registration token (`message.token`). Only emitted when

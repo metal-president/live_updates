@@ -22,7 +22,7 @@ live_updates works without it.
 2. Set up [`live_updates`](https://pub.dev/packages/live_updates#getting-started)
    (on iOS, including the widget extension and the Push Notifications
    capability).
-3. Set up Firebase and
+3. Set up Firebase (`firebase_core`) and
    [`firebase_messaging`](https://pub.dev/packages/firebase_messaging) as
    usual.
 4. Turn on Firebase Installation IDs, which `LiveUpdatesFcm.tokens()`
@@ -119,8 +119,9 @@ LiveUpdatesFcm.tokens().listen(
   // Token sources can fail (for example before APNs is ready on iOS).
   onError: (Object error) => debugPrint('Token error: $error'),
 );
-// The installation ID is reported once the app registers with FCM, which
-// happens on its own unless auto-init is turned off; then register:
+// FCM registers the app at startup (unless auto-init is off), possibly
+// before the listener above. register() reports the installation ID again,
+// and registers the app when auto-init is off or after unregister():
 await FirebaseMessaging.instance.register();
 ```
 

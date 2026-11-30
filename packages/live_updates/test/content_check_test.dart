@@ -142,6 +142,18 @@ void main() {
     expect(issues[0].message, contains('no extra value "gate"'));
     expect(issues[1].message, contains('no caption'));
     expect(issues[2].message, contains('Lock Screen'));
+    // The same choice on both sides of the expanded island.
+    expect(
+      const LiveUpdateContent(
+        title: 'T',
+        caption: 'C',
+        ios: IosLiveUpdateOptions(
+          expandedLeading: IosIslandContent.caption,
+          expandedTrailing: IosIslandContent.caption,
+        ),
+      ).check().single.message,
+      contains('both sides'),
+    );
     // The title is not used next to the expanded island's center.
     for (final ios in const [
       IosLiveUpdateOptions(expandedLeading: IosIslandContent.title),

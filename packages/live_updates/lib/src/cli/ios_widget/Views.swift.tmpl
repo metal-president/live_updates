@@ -417,6 +417,7 @@ struct LiveUpdatesExpandedLeading: View {
         LiveUpdatesIslandItem(state: state, content: "progress").frame(width: 36, height: 36)
       case "timer":
         LiveUpdatesTimerText(state: state, alignment: .leading).font(.headline)
+          .frame(maxWidth: 72, alignment: .leading)
       case let choice?:
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
       }
@@ -431,7 +432,7 @@ struct LiveUpdatesExpandedLeading: View {
 /// `IosLiveUpdateOptions.expandedTrailing` when set and available
 /// (`liveUpdatesExpandedTrailing`); otherwise the timer (unless the leading
 /// region shows it: `LiveUpdatesLayoutFile.expandedLeading`), else the
-/// progress as a percentage. A body or caption shown here is left out of the
+/// progress as a percentage (unless the leading region shows it). A body or caption shown here is left out of the
 /// bottom region.
 struct LiveUpdatesExpandedTrailing: View {
   let state: LiveUpdatesAttributes.ContentState
@@ -452,7 +453,9 @@ struct LiveUpdatesExpandedTrailing: View {
         && (choice == "timer" || LiveUpdatesLayoutFile.expandedLeading(state) != "timer")
       {
         LiveUpdatesTimerText(state: state).font(.headline)
-      } else if let progress = state.progress {
+      } else if let progress = state.progress,
+        LiveUpdatesLayoutFile.expandedLeading(state) != "progress"
+      {
         Text(progress, format: .percent.precision(.fractionLength(0))).font(.headline)
       }
     }

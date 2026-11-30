@@ -106,20 +106,17 @@ Future<int> createIos({
   // and every run records the version of the files just written and the
   // version stated in the layout file (written now or kept), which
   // LiveUpdates.diagnose() compares with the plugin's.
-  final layoutVersion = layoutFileVersion(
-    File('${out.path}/${name}LiveActivity.swift'),
-  );
+  final layoutFile = File('${out.path}/${name}LiveActivity.swift');
+  final layoutVersion = layoutFileVersion(layoutFile);
   _markWidgetPlist(File('${out.path}/Info.plist'), layoutVersion);
-  if (layoutVersion != null &&
-      layoutVersion >= 2 &&
-      !File('${out.path}/${name}LiveActivity.swift')
-          .readAsStringSync()
-          .contains('LiveUpdatesExpandedLeading(')) {
+  final stated = statedLayoutVersion(layoutFile);
+  if (layoutVersion != null && stated != null && stated > layoutVersion) {
     stdout.writeln(
-      '\nYour ${name}LiveActivity.swift states layout version $layoutVersion '
-      'but does not use LiveUpdatesExpandedLeading(state: state) in '
-      'DynamicIslandExpandedRegion(.leading), so the expanded island may '
-      'leave out what IosLiveUpdateOptions.expandedLeading chooses.',
+      '\nYour ${name}LiveActivity.swift states layout version $stated but '
+      'does not call LiveUpdatesExpandedLeading(state: state) (in '
+      'DynamicIslandExpandedRegion(.leading)), so it is recorded as layout '
+      'version $layoutVersion. See "Upgrading the layout file" in the '
+      'live_updates README.',
     );
   } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
     stdout.writeln(
@@ -258,7 +255,26 @@ bool _plistBuddy(String command, String plist) =>
 /// comment: 1 when the file has none (written before 0.5.7), `null` when
 /// there is no such file.
 @visibleForTesting
+///
+/// A file that states version 2 or later but has no line calling
+/// `LiveUpdatesExpandedLeading(` outside a `//` comment counts as version 1,
+/// since the building blocks would otherwise leave out of the expanded
+/// island what its leading region does not show.
+@visibleForTesting
 int? layoutFileVersion(File file) {
+  final stated = statedLayoutVersion(file);
+  if (stated == null || stated < 2) return stated;
+  final calls = file
+      .readAsLinesSync()
+      .map((line) => line.split('//').first)
+      .any((code) => code.contains('LiveUpdatesExpandedLeading('));
+  return calls ? stated : 1;
+}
+
+/// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1
+/// without one, `null` when there is no such file.
+@visibleForTesting
+int? statedLayoutVersion(File file) {
   if (!file.existsSync()) return null;
   final match = RegExp(
     '^\\s*${RegExp.escape(iosWidgetLayoutMarker)}\\s*(\\d+)',

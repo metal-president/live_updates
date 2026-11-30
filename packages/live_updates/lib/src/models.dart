@@ -948,9 +948,11 @@ final class IosLiveUpdateOptions {
   /// Dynamic Island. `null` (or content that is missing) shows the icon (see
   /// [islandIcon]); [IosIslandContent.progress] shows a ring, as in the other
   /// areas. [IosIslandContent.title] is not used here (the center shows it);
-  /// a body or caption shown here is left out below. With
-  /// [IosIslandContent.timer] and no [expandedTrailing], the trailing side
-  /// shows the progress instead of the timer (nothing without a progress).
+  /// a body or caption shown here is left out below. When [expandedTrailing]
+  /// is not set (or its data is missing), the trailing side does not repeat
+  /// a timer or progress shown here: with [IosIslandContent.timer] it shows
+  /// the progress (nothing without one), with [IosIslandContent.progress]
+  /// the timer (nothing without one).
   ///
   /// Needs a layout file (`<name>LiveActivity.swift`) of layout version 2,
   /// which `dart run live_updates:create ios` writes from 0.5.7 on. A layout

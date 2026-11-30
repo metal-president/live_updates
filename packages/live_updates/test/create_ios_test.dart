@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/src/cli/create.dart';
 import 'package:live_updates/src/cli/create_ios.dart'
-    show enableLiveActivities, layoutFileVersion;
+    show enableLiveActivities, layoutFileVersion, statedLayoutVersion;
 import 'package:live_updates/src/widget_template_version.dart';
 
 void main() {
@@ -162,9 +162,17 @@ void fileRules() {
     expect(await run(), 0);
     expect(version(), '1');
     // Upgraded by hand.
-    layout.writeAsStringSync('  $iosWidgetLayoutMarker 7\nstruct Mine {}\n');
+    layout.writeAsStringSync(
+      '  $iosWidgetLayoutMarker 7\nLiveUpdatesExpandedLeading(state: state)\n',
+    );
     expect(await run(), 0);
     expect(version(), '7');
+    // A raised version without the leading view counts as version 1.
+    layout.writeAsStringSync(
+      '$iosWidgetLayoutMarker 2\n// LiveUpdatesExpandedLeading(state: state)\n',
+    );
+    expect(await run(), 0);
+    expect(version(), '1');
     expect(
       '<key>LiveUpdatesLayoutVersion</key>'.allMatches(
         file('Info.plist').readAsStringSync(),
@@ -176,15 +184,24 @@ void fileRules() {
     expect(version(), '$iosWidgetLayoutVersion');
   });
 
-  test('layoutFileVersion', () {
+  test('layoutFileVersion and statedLayoutVersion', () {
     final f = File('${root.path}/Layout.swift');
     expect(layoutFileVersion(f), isNull);
+    expect(statedLayoutVersion(f), isNull);
     f.writeAsStringSync('// no marker\n');
     expect(layoutFileVersion(f), 1);
-    f.writeAsStringSync('x\n$iosWidgetLayoutMarker   3 \n');
+    const call = 'LiveUpdatesExpandedLeading(state: state)';
+    f.writeAsStringSync('x\n$iosWidgetLayoutMarker   3 \n  $call // ok\n');
     expect(layoutFileVersion(f), 3);
     // Only a comment line of its own counts.
-    f.writeAsStringSync('let s = "$iosWidgetLayoutMarker 9"\n');
+    f.writeAsStringSync('let s = "$iosWidgetLayoutMarker 9"\n$call\n');
+    expect(layoutFileVersion(f), 1);
+    // A number too large to read is version 1.
+    f.writeAsStringSync('$iosWidgetLayoutMarker ${'9' * 30}\n$call\n');
+    expect(layoutFileVersion(f), 1);
+    // Version 2 or later needs the leading view outside a comment.
+    f.writeAsStringSync('$iosWidgetLayoutMarker 2\n  // $call\n');
+    expect(statedLayoutVersion(f), 2);
     expect(layoutFileVersion(f), 1);
   });
 

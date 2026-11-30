@@ -83,7 +83,8 @@ enum LiveUpdateIssueCode {
   /// `compactTrailing`, `minimal`, `expandedLeading`, `expandedTrailing` or
   /// `lockScreenTrailing`) whose data is missing, or that the area does not
   /// use (such as `lockScreenTrailing` with a built-in layout other than the
-  /// standard one); the area shows its default.
+  /// standard one); the area shows its default. Also `expandedLeading` and
+  /// `expandedTrailing` with the same choice, shown on both sides.
   islandContentMissing,
 
   /// iOS: an [IosLiveUpdateOptions.secondaryRow] that is not shown: its data
@@ -277,6 +278,21 @@ List<LiveUpdateIssue> checkContent(
 
   // Choices for small areas.
   final hasCaption = content.caption?.isNotEmpty ?? false;
+  if (content.ios
+      case IosLiveUpdateOptions(
+        :final expandedLeading?,
+        :final expandedTrailing,
+      )
+      when expandedLeading == expandedTrailing) {
+    add(
+      LiveUpdateIssueCode.islandContentMissing,
+      info,
+      _ios,
+      'IosLiveUpdateOptions.expandedLeading and expandedTrailing are both '
+      '${expandedLeading.value}, so the expanded Dynamic Island shows it on '
+      'both sides.',
+    );
+  }
   for (final (name, choice) in [
     ('compactLeading', content.ios?.compactLeading),
     ('compactTrailing', content.ios?.compactTrailing),

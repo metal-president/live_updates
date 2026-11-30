@@ -27,6 +27,50 @@ void main() {
     expect(b, isNot(a));
   });
 
+  test('caption and layout options take part in equality', () {
+    const a = LiveUpdateContent(
+      title: 'T',
+      caption: 'C',
+      ios: IosLiveUpdateOptions(
+        secondaryRow: IosLiveUpdateRow.journey,
+        expandedTrailing: IosIslandContent.timer,
+        lockScreenTrailing: IosIslandContent.extra('gate'),
+        showThumbnail: false,
+        bodyMaxLines: 1,
+      ),
+    );
+    const same = LiveUpdateContent(
+      title: 'T',
+      caption: 'C',
+      ios: IosLiveUpdateOptions(
+        secondaryRow: IosLiveUpdateRow.journey,
+        expandedTrailing: IosIslandContent.timer,
+        lockScreenTrailing: IosIslandContent.extra('gate'),
+        showThumbnail: false,
+        bodyMaxLines: 1,
+      ),
+    );
+    expect(a, same);
+    expect(a.hashCode, same.hashCode);
+    expect(a.copyWith(caption: 'D').caption, 'D');
+    expect(a.copyWith(body: 'B').caption, 'C');
+    expect(a, isNot(a.copyWith(caption: 'D')));
+    for (final ios in const [
+      IosLiveUpdateOptions(),
+      IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.metrics),
+      IosLiveUpdateOptions(expandedTrailing: IosIslandContent.progress),
+      IosLiveUpdateOptions(lockScreenTrailing: IosIslandContent.timer),
+      IosLiveUpdateOptions(showThumbnail: false),
+      IosLiveUpdateOptions(bodyMaxLines: 2),
+    ]) {
+      expect(ios, isNot(a.ios), reason: '$ios');
+    }
+    expect(const IosLiveUpdateOptions().showThumbnail, isTrue);
+    expect(IosLiveUpdateRow.metrics, isNot(IosLiveUpdateRow.stepper));
+    expect(IosLiveUpdateRow.metrics.toString(), 'IosLiveUpdateRow(metrics)');
+    expect(IosIslandContent.caption.value, 'caption');
+  });
+
   test('shared extra values and pictures take part in equality', () {
     const a = LiveUpdateContent(
       title: 'T',

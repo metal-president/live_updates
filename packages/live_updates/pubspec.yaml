@@ -6,6 +6,8 @@ version: 0.5.4
 homepage: https://github.com/metal-president/live_updates
 repository: https://github.com/metal-president/live_updates/tree/main/packages/live_updates
 issue_tracker: https://github.com/metal-president/live_updates/issues
+funding:
+  - https://github.com/sponsors/metal-president
 topics: [live-activities, notifications, ios, android, dynamic-island]
 screenshots:
   - description: iOS Live Activity on the Lock Screen with buttons, a timer and progress.

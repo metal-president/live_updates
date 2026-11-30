@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:meta/meta.dart';
 
+import 'widget_template_version.dart';
+
 /// Result of one check of [LiveUpdateDiagnostics].
 enum LiveUpdateDiagnosticStatus {
   /// Set up as needed.
@@ -32,8 +34,9 @@ enum LiveUpdateDiagnosticCheck {
   /// Live Updates (older versions show an ongoing notification).
   osVersion,
 
-  /// iOS: the widget extension made by `create ios` is in the app and
-  /// supports the running iOS.
+  /// iOS: the widget extension made by `create ios` is in the app,
+  /// supports the running iOS and has files as new as this package (else
+  /// run `create ios` again).
   widgetExtension,
 
   /// iOS: `NSSupportsLiveActivities` is YES in the Runner `Info.plist`.
@@ -298,12 +301,28 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
     final needs = versions.isEmpty
         ? 'a newer iOS'
         : 'iOS ${versions.join(', ')}';
+    // Files written by an older create ios ignore newer content options.
+    final outdated = marked.any(
+      (w) => switch (w['templateVersion']) {
+        final int v => v < iosWidgetTemplateVersion,
+        _ => true,
+      },
+    );
     old.isEmpty
-        ? add(
-            LiveUpdateDiagnosticCheck.widgetExtension,
-            _ok,
-            'The widget extension made by create ios supports this iOS.',
-          )
+        ? outdated
+              ? add(
+                  LiveUpdateDiagnosticCheck.widgetExtension,
+                  _warning,
+                  'The widget files are older than this version of '
+                      'live_updates, so the widget ignores newer content '
+                      'options (such as LiveUpdateContent.caption).',
+                  'Run `dart run live_updates:create ios` again.',
+                )
+              : add(
+                  LiveUpdateDiagnosticCheck.widgetExtension,
+                  _ok,
+                  'The widget extension made by create ios supports this iOS.',
+                )
         : add(
             LiveUpdateDiagnosticCheck.widgetExtension,
             _problem,

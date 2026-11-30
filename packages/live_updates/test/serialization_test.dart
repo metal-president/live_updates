@@ -343,6 +343,54 @@ void main() {
     );
   });
 
+  test('caption and layout options', () {
+    final json = const LiveUpdateContent(
+      title: 't',
+      caption: 'Order #1234',
+      ios: IosLiveUpdateOptions(
+        secondaryRow: IosLiveUpdateRow.metrics,
+        expandedTrailing: IosIslandContent.progress,
+        lockScreenTrailing: IosIslandContent.caption,
+        showThumbnail: false,
+        bodyMaxLines: 3,
+      ),
+    ).toJson();
+    expect(json['caption'], 'Order #1234');
+    expect(json['secondaryRow'], 'metrics');
+    expect(json['expandedTrailing'], 'progress');
+    expect(json['lockScreenTrailing'], 'caption');
+    expect(json['showThumbnail'], false);
+    expect(json['bodyMaxLines'], 3);
+    expect(IosLiveUpdateRow.stepper.value, 'stepper');
+    expect(IosLiveUpdateRow.journey.value, 'journey');
+    // Defaults send nothing; an empty caption is no caption.
+    final plain = const LiveUpdateContent(
+      title: 't',
+      caption: '',
+      ios: IosLiveUpdateOptions(),
+    ).toJson();
+    for (final key in [
+      'caption',
+      'secondaryRow',
+      'expandedTrailing',
+      'lockScreenTrailing',
+      'showThumbnail',
+      'bodyMaxLines',
+    ]) {
+      expect(plain, isNot(contains(key)), reason: key);
+    }
+    // bodyMaxLines is clamped to 1-3.
+    for (final (given, sent) in [(0, 1), (-4, 1), (2, 2), (9, 3)]) {
+      expect(
+        LiveUpdateContent(
+          title: 't',
+          ios: IosLiveUpdateOptions(bodyMaxLines: given),
+        ).toJson()['bodyMaxLines'],
+        sent,
+      );
+    }
+  });
+
   test('ios colors', () {
     final json = const LiveUpdateContent(
       title: 't',

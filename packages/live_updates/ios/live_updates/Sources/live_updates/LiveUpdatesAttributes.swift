@@ -62,6 +62,25 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     /// `LiveUpdateContent.endedContent`: shown instead of this content once
     /// the activity is stale (`LiveUpdateContent.endAt`).
     public var endedContent: LiveUpdatesEndedContent?
+    /// `LiveUpdateContent.caption`: one more short line below the body (never
+    /// empty: an empty string decodes as `nil`).
+    public var caption: String?
+    /// Row added below the standard row or the timer header
+    /// (`IosLiveUpdateOptions.secondaryRow`): "metrics", "stepper" or
+    /// "journey"; `nil` for none.
+    public var secondaryRow: String?
+    /// What the expanded Dynamic Island shows on the trailing side
+    /// (`IosLiveUpdateOptions.expandedTrailing`), or `nil` for the default.
+    public var expandedTrailing: String?
+    /// What the standard Lock Screen row shows next to the title
+    /// (`IosLiveUpdateOptions.lockScreenTrailing`), or `nil` for the default.
+    public var lockScreenTrailing: String?
+    /// `IosLiveUpdateOptions.showThumbnail`: `false` hides the Lock Screen
+    /// image or icon; `nil` shows it.
+    public var showThumbnail: Bool?
+    /// `IosLiveUpdateOptions.bodyMaxLines`, 1 to 3 (clamped when decoded), or
+    /// `nil` for the default.
+    public var bodyMaxLines: Int?
 
     public init(
       title: String, body: String? = nil, progress: Double? = nil,
@@ -74,7 +93,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       tintArgb: Int? = nil, backgroundArgb: Int? = nil, foregroundArgb: Int? = nil,
       layout: String? = nil, metrics: [LiveUpdatesMetric] = [], steps: LiveUpdatesSteps? = nil,
       journey: LiveUpdatesJourney? = nil, publicContent: LiveUpdatesPublicContent? = nil,
-      endedContent: LiveUpdatesEndedContent? = nil
+      endedContent: LiveUpdatesEndedContent? = nil, caption: String? = nil,
+      secondaryRow: String? = nil, expandedTrailing: String? = nil,
+      lockScreenTrailing: String? = nil, showThumbnail: Bool? = nil, bodyMaxLines: Int? = nil
     ) {
       self.title = title
       self.body = body
@@ -101,6 +122,12 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.journey = journey
       self.publicContent = publicContent
       self.endedContent = endedContent
+      self.caption = caption
+      self.secondaryRow = secondaryRow
+      self.expandedTrailing = expandedTrailing
+      self.lockScreenTrailing = lockScreenTrailing
+      self.showThumbnail = showThumbnail
+      self.bodyMaxLines = bodyMaxLines
     }
 
     // Lenient decoding so APNs `content-state` may omit optional keys.
@@ -150,6 +177,17 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       // Ended content that does not decode is left out: the content stays.
       endedContent =
         (try? c.decodeIfPresent(LiveUpdatesEndedContent.self, forKey: .endedContent)) ?? nil
+      // Layout options: a value of the wrong type is left out, not the whole
+      // content state.
+      caption = ((try? c.decodeIfPresent(String.self, forKey: .caption)) ?? nil)
+        .flatMap { $0.isEmpty ? nil : $0 }
+      secondaryRow = (try? c.decodeIfPresent(String.self, forKey: .secondaryRow)) ?? nil
+      expandedTrailing = (try? c.decodeIfPresent(String.self, forKey: .expandedTrailing)) ?? nil
+      lockScreenTrailing =
+        (try? c.decodeIfPresent(String.self, forKey: .lockScreenTrailing)) ?? nil
+      showThumbnail = (try? c.decodeIfPresent(Bool.self, forKey: .showThumbnail)) ?? nil
+      bodyMaxLines = ((try? c.decodeIfPresent(Int.self, forKey: .bodyMaxLines)) ?? nil)
+        .map { max(1, min($0, 3)) }
     }
   }
 
@@ -159,6 +197,171 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
 
   public init(key: String? = nil) {
     self.key = key
+  }
+}
+
+/// What the generated widget shows, worked out from the content state. The
+/// widget's views (LiveUpdatesViews.swift) and layouts of your own use these;
+/// they are here, next to the type, so that they can be tested without the
+/// widget extension.
+@available(iOS 16.1, *)
+extension LiveUpdatesAttributes.ContentState {
+  // Values from a push are checked: about 3,000 years either way of 1970.
+  var liveUpdatesTimerEnd: Date? { Self.liveUpdatesDate(timerEnd) }
+  var liveUpdatesTimerStart: Date? { Self.liveUpdatesDate(timerStart) }
+  var liveUpdatesHasTimer: Bool { liveUpdatesTimerEnd != nil || liveUpdatesTimerStart != nil }
+
+  /// The content to show while private data is hidden: `publicContent`'s
+  /// title and body with this content's icons, colors, tap route,
+  /// `showThumbnail` and `bodyMaxLines`, its progress and timer unless
+  /// `keepProgress` or `keepTimer` is false, and its choices for small areas
+  /// (Dynamic Island, `lockScreenTrailing`) except `extra` values ("title"
+  /// and "body" show the public text; "caption" falls back, as there is no
+  /// caption). No caption, image, buttons, layout data or secondary row.
+  /// Without a `publicContent`, only the title, icons, colors, tap route and
+  /// those two options.
+  var liveUpdatesPublicState: Self {
+    let p = publicContent
+    let keepProgress = p?.keepProgress ?? false
+    let keepTimer = p?.keepTimer ?? false
+    func island(_ choice: String?) -> String? {
+      guard p != nil, let choice, !choice.hasPrefix("extra:") else { return nil }
+      return choice
+    }
+    return Self(
+      title: p?.title ?? title, body: p?.body, progress: keepProgress ? progress : nil,
+      icon: icon, iosIcon: iosIcon, islandIcon: islandIcon, route: route,
+      timerStart: keepTimer ? timerStart : nil, timerEnd: keepTimer ? timerEnd : nil,
+      compactTrailing: island(compactTrailing), compactLeading: island(compactLeading),
+      minimal: island(minimal),
+      tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
+      expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
+      showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines)
+  }
+
+  /// The content to show: `liveUpdatesEndedState` once the activity is
+  /// stale (`LiveUpdateContent.endAt`) and has an `endedContent`, else this
+  /// content. Pass `context.isStale`.
+  func liveUpdatesShown(isStale: Bool) -> Self {
+    isStale && endedContent != nil ? liveUpdatesEndedState : self
+  }
+
+  /// `endedContent`'s title, body, image and icon (else this content's icon)
+  /// with this content's platform icons, colors, tap route, `showThumbnail`,
+  /// `bodyMaxLines` and layout-free choices for small areas ("title" and
+  /// "body" show the ended text). No caption, progress, timer, buttons,
+  /// layout data or secondary row.
+  var liveUpdatesEndedState: Self {
+    let e = endedContent
+    func island(_ choice: String?) -> String? {
+      guard let choice, choice == "title" || choice == "body" else { return nil }
+      return choice
+    }
+    return Self(
+      title: e?.title ?? title, body: e?.body, icon: e?.icon ?? icon, iosIcon: iosIcon,
+      islandIcon: islandIcon, route: route, image: e?.image,
+      compactTrailing: island(compactTrailing), compactLeading: island(compactLeading),
+      minimal: island(minimal),
+      tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
+      expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
+      showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines)
+  }
+
+  /// `layout` when its data is present ("timer" needs a timer, "metrics"
+  /// metrics, "stepper" steps, "journey" a journey), else "standard". Other
+  /// names are returned as they are, for layouts added to the layout file.
+  var liveUpdatesLayout: String {
+    switch layout {
+    case "timer": return liveUpdatesHasTimer ? "timer" : "standard"
+    case "metrics": return metrics.isEmpty ? "standard" : "metrics"
+    case "stepper": return (steps?.labels.isEmpty ?? true) ? "standard" : "stepper"
+    case "journey": return journey == nil ? "standard" : "journey"
+    case let other?: return other
+    case nil: return "standard"
+    }
+  }
+
+  /// `secondaryRow` when it applies: the layout shown (`liveUpdatesLayout`)
+  /// is "standard" or "timer" and the row's data is present ("metrics" needs
+  /// metrics, "stepper" steps, "journey" a journey); else `nil`.
+  var liveUpdatesSecondaryRow: String? {
+    guard liveUpdatesLayout == "standard" || liveUpdatesLayout == "timer" else { return nil }
+    switch secondaryRow {
+    case "metrics": return metrics.isEmpty ? nil : "metrics"
+    case "stepper": return (steps?.labels.isEmpty ?? true) ? nil : "stepper"
+    case "journey": return journey == nil ? nil : "journey"
+    default: return nil
+    }
+  }
+
+  /// `caption` unless it is empty.
+  var liveUpdatesCaption: String? {
+    guard let caption, !caption.isEmpty else { return nil }
+    return caption
+  }
+
+  /// Whether the Lock Screen shows the image or icon
+  /// (`IosLiveUpdateOptions.showThumbnail`, shown when unset).
+  var liveUpdatesShowsThumbnail: Bool { showThumbnail ?? true }
+
+  /// Whether the standard row has more to show than the title, body and
+  /// progress (a caption or a secondary row), so the layout is tighter: the
+  /// presentation has a height limit.
+  var liveUpdatesIsTall: Bool { liveUpdatesCaption != nil || liveUpdatesSecondaryRow != nil }
+
+  /// Most lines of the body in the standard row: `bodyMaxLines` (1 to 3),
+  /// else 1 when `liveUpdatesIsTall`, else 2.
+  var liveUpdatesBodyLines: Int {
+    if let bodyMaxLines { return max(1, min(bodyMaxLines, 3)) }
+    return liveUpdatesIsTall ? 1 : 2
+  }
+
+  /// What the standard row shows next to the title:
+  /// `lockScreenTrailing` when available (not "title" or "progress", which
+  /// the row shows anyway), else the timer, else nothing.
+  var liveUpdatesLockScreenTrailing: String? {
+    let preferred = lockScreenTrailing == "title" || lockScreenTrailing == "progress"
+      ? nil : lockScreenTrailing
+    return liveUpdatesPick(preferred, fallback: ["timer"])
+  }
+
+  /// What the expanded Dynamic Island shows on the trailing side:
+  /// `expandedTrailing` when available (not "title", which the center
+  /// region shows), else `nil` for the default (the timer, else the
+  /// progress).
+  var liveUpdatesExpandedTrailing: String? {
+    expandedTrailing == "title" ? nil : liveUpdatesPick(expandedTrailing, fallback: [])
+  }
+
+  /// Text for "title", "body", "caption" or "extra:<key>".
+  func liveUpdatesText(_ content: String) -> String? {
+    switch content {
+    case "title": return title
+    case "body": return body
+    case "caption": return liveUpdatesCaption
+    default:
+      guard content.hasPrefix("extra:") else { return nil }
+      return extra[String(content.dropFirst("extra:".count))]
+    }
+  }
+
+  /// `preferred` if it has something to show, else the first fallback that does.
+  func liveUpdatesPick(_ preferred: String?, fallback: [String]) -> String? {
+    ([preferred].compactMap { $0 } + fallback).first { liveUpdatesHas($0) }
+  }
+
+  private func liveUpdatesHas(_ content: String) -> Bool {
+    switch content {
+    case "progress": return progress != nil
+    case "timer": return liveUpdatesHasTimer
+    case "icon": return true
+    default: return liveUpdatesText(content) != nil
+    }
+  }
+
+  private static func liveUpdatesDate(_ seconds: Double?) -> Date? {
+    guard let seconds, seconds.isFinite, abs(seconds) < 1e11 else { return nil }
+    return Date(timeIntervalSince1970: seconds)
   }
 }
 

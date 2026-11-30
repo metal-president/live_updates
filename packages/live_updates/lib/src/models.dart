@@ -16,6 +16,7 @@ final class LiveUpdateContent {
   const LiveUpdateContent({
     required this.title,
     this.body,
+    this.caption,
     this.progress,
     this.icon,
     this.route,
@@ -42,6 +43,25 @@ final class LiveUpdateContent {
 
   /// Secondary text.
   final String? body;
+
+  /// One more short line, such as an order number or "Gate B12". An empty
+  /// string is the same as `null`.
+  ///
+  /// iOS: the built-in layouts show it below the body in a smaller font, on
+  /// one line (also in the expanded Dynamic Island with the standard and
+  /// timer layouts, unless an [IosLiveUpdateOptions.secondaryRow] is shown
+  /// there), and [IosIslandContent.caption] shows it in a small Dynamic
+  /// Island area. Android: the notification text is the first of the body,
+  /// the caption and the text made from [steps], [journey] and [metrics];
+  /// on Android 16+ (except [AndroidLiveUpdateMode.classic]) the others are
+  /// the sub text, otherwise more lines of the expanded notification. A
+  /// custom layout shows it in the `TextView` with the id
+  /// `live_update_caption`.
+  ///
+  /// Like the body, it is shown on the Lock Screen unless the system hides
+  /// sensitive content there: with a [publicContent], that content is shown
+  /// then, without the caption. [endedContent] has no caption either.
+  final String? caption;
 
   /// Progress between 0 and 1, or `null` when there is no progress bar.
   final double? progress;
@@ -240,6 +260,7 @@ final class LiveUpdateContent {
   LiveUpdateContent copyWith({
     String? title,
     String? body,
+    String? caption,
     double? progress,
     LiveUpdateIcon? icon,
     String? route,
@@ -261,6 +282,7 @@ final class LiveUpdateContent {
   }) => LiveUpdateContent(
     title: title ?? this.title,
     body: body ?? this.body,
+    caption: caption ?? this.caption,
     progress: progress ?? this.progress,
     icon: icon ?? this.icon,
     route: route ?? this.route,
@@ -287,6 +309,7 @@ final class LiveUpdateContent {
       other is LiveUpdateContent &&
       other.title == title &&
       other.body == body &&
+      other.caption == caption &&
       other.progress == progress &&
       other.icon == icon &&
       other.route == route &&
@@ -309,7 +332,7 @@ final class LiveUpdateContent {
   @override
   int get hashCode => Object.hash(
     // Nested: Object.hash takes at most 20 values.
-    Object.hash(title, body, progress, icon, route, image),
+    Object.hash(title, body, caption, progress, icon, route, image),
     Object.hashAll(actions),
     timer,
     Object.hashAll(metrics),
@@ -335,7 +358,8 @@ final class LiveUpdateContent {
 /// "Delivered" ([LiveUpdateContent.endedContent]).
 ///
 /// Only [title], [body], the icon, [image], the colors and the tap route are
-/// shown; progress, the timer, buttons and layout data are left out.
+/// shown; the caption, progress, the timer, buttons and layout data are left
+/// out.
 @immutable
 final class LiveUpdateEndedContent {
   /// Creates ended content.
@@ -397,8 +421,8 @@ final class LiveUpdateEndedContent {
 ///
 /// Only [title], [body], the icon, the colors and, as chosen with
 /// [keepProgress] and [keepTimer], the progress and the timer are shown.
-/// Images, buttons, metrics, steps, the journey, extra values and Android's
-/// `shortCriticalText` are left out.
+/// The caption, images, buttons, metrics, steps, the journey, extra values
+/// and Android's `shortCriticalText` are left out.
 @immutable
 final class LiveUpdatePublicContent {
   /// Creates public content.
@@ -801,6 +825,11 @@ final class IosLiveUpdateOptions {
     this.foregroundColor,
     this.icon,
     this.islandIcon,
+    this.secondaryRow,
+    this.expandedTrailing,
+    this.lockScreenTrailing,
+    this.showThumbnail = true,
+    this.bodyMaxLines,
   });
 
   /// When the system marks the activity as stale.
@@ -893,6 +922,61 @@ final class IosLiveUpdateOptions {
   /// symbol (see [LiveUpdateIcon]).
   final LiveUpdateIcon? islandIcon;
 
+  /// A row of layout data that the generated widget adds below the standard
+  /// row (or the header of [IosLiveUpdateLayout.timer]), above the buttons,
+  /// such as the metrics under the title, body and progress bar.
+  ///
+  /// It applies when the layout shown is [IosLiveUpdateLayout.standard] or
+  /// [IosLiveUpdateLayout.timer] (also when another layout falls back to the
+  /// standard one); the other layouts already show their data and ignore it.
+  /// Without the data ([LiveUpdateContent.metrics], `steps` or `journey`) no
+  /// row is added. With [IosLiveUpdateRow.journey] the standard row leaves
+  /// out its progress bar, which the journey row shows. In the expanded
+  /// Dynamic Island the row replaces the body, caption and progress bar, as
+  /// with the dedicated layouts. It is not shown in place of
+  /// [LiveUpdateContent.publicContent] nor from [LiveUpdateContent.endAt] on
+  /// ([LiveUpdateContent.endedContent]).
+  ///
+  /// A customized widget can read it as `context.state.secondaryRow`.
+  /// Android already shows the metrics, steps and journey (as text or as
+  /// notification styles), so it has no Android counterpart.
+  final IosLiveUpdateRow? secondaryRow;
+
+  /// What the generated widget shows on the trailing side of the expanded
+  /// Dynamic Island. `null` (or content that is missing) shows the timer,
+  /// else the progress as a percentage; [IosIslandContent.progress] shows a
+  /// ring, as in the other areas. [IosIslandContent.title] is not used here
+  /// (the center shows it); a body or caption shown here is left out below.
+  final IosIslandContent? expandedTrailing;
+
+  /// What the generated widget shows on the trailing side of the title in
+  /// the standard layout's Lock Screen row. `null` (or content that is
+  /// missing) shows the timer when there is one. [IosIslandContent.title]
+  /// and [IosIslandContent.progress] are not used here (the row already
+  /// shows them) and also show the default. A body or caption shown here
+  /// moves from its line below the title.
+  ///
+  /// Choosing something other than [IosIslandContent.timer] means the
+  /// standard layout no longer shows the timer (while the chosen content is
+  /// present).
+  final IosIslandContent? lockScreenTrailing;
+
+  /// Whether the generated widget shows the image or icon on the Lock Screen
+  /// (the thumbnail of the standard row and of the headers of the other
+  /// layouts, also while sensitive content is hidden and from
+  /// [LiveUpdateContent.endAt] on). `false` gives the text the full width.
+  /// The Dynamic Island icons are not affected. Android has no counterpart:
+  /// the large icon follows [LiveUpdateContent.image].
+  final bool showThumbnail;
+
+  /// Most lines of the body in the standard layout's Lock Screen row,
+  /// clamped to 1–3. `null` is 2, or 1 when the content has a
+  /// [LiveUpdateContent.caption] or a [secondaryRow] applies, so that the
+  /// presentation stays within the height the system allows (taller content
+  /// is cut off). The headers of the other layouts always show one line.
+  /// Android has no counterpart: the system decides how many lines show.
+  final int? bodyMaxLines;
+
   @override
   bool operator ==(Object other) =>
       other is IosLiveUpdateOptions &&
@@ -911,7 +995,12 @@ final class IosLiveUpdateOptions {
       other.backgroundColor == backgroundColor &&
       other.foregroundColor == foregroundColor &&
       other.icon == icon &&
-      other.islandIcon == islandIcon;
+      other.islandIcon == islandIcon &&
+      other.secondaryRow == secondaryRow &&
+      other.expandedTrailing == expandedTrailing &&
+      other.lockScreenTrailing == lockScreenTrailing &&
+      other.showThumbnail == showThumbnail &&
+      other.bodyMaxLines == bodyMaxLines;
 
   @override
   int get hashCode => Object.hash(
@@ -931,7 +1020,46 @@ final class IosLiveUpdateOptions {
     foregroundColor,
     icon,
     islandIcon,
+    Object.hash(
+      secondaryRow,
+      expandedTrailing,
+      lockScreenTrailing,
+      showThumbnail,
+      bodyMaxLines,
+    ),
   );
+}
+
+/// A row of layout data added below the standard row of the generated iOS
+/// widget ([IosLiveUpdateOptions.secondaryRow]).
+@immutable
+final class IosLiveUpdateRow {
+  const IosLiveUpdateRow._(this.value);
+
+  /// Up to three labeled values side by side ([LiveUpdateContent.metrics]),
+  /// in a smaller font than [IosLiveUpdateLayout.metrics].
+  static const metrics = IosLiveUpdateRow._('metrics');
+
+  /// Stages as dots on a line with the current one highlighted
+  /// ([LiveUpdateContent.steps]).
+  static const stepper = IosLiveUpdateRow._('stepper');
+
+  /// From and to with the progress between them
+  /// ([LiveUpdateContent.journey], [LiveUpdateContent.progress]).
+  static const journey = IosLiveUpdateRow._('journey');
+
+  /// Name read by the widget.
+  final String value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is IosLiveUpdateRow && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
+  String toString() => 'IosLiveUpdateRow($value)';
 }
 
 /// A Lock Screen UI pattern of the generated iOS widget
@@ -978,14 +1106,17 @@ final class IosLiveUpdateLayout {
   String toString() => 'IosLiveUpdateLayout($value)';
 }
 
-/// Content for a small Dynamic Island area
+/// Content for a small area of the generated iOS widget: the Dynamic Island
 /// ([IosLiveUpdateOptions.compactLeading],
-/// [IosLiveUpdateOptions.compactTrailing], [IosLiveUpdateOptions.minimal]).
+/// [IosLiveUpdateOptions.compactTrailing], [IosLiveUpdateOptions.minimal],
+/// [IosLiveUpdateOptions.expandedTrailing]) and the trailing side of the
+/// standard Lock Screen row ([IosLiveUpdateOptions.lockScreenTrailing]).
 ///
-/// Text (title, body, extra) is left out when the island is limited in width
-/// (iOS 27, for example in landscape). A customized widget can read the
-/// choice as `context.state.compactLeading`, `context.state.compactTrailing`
-/// and `context.state.minimal`.
+/// Text (title, body, caption, extra) is left out when the island is limited
+/// in width (iOS 27, for example in landscape). A customized widget can read
+/// the choice as `context.state.compactLeading`,
+/// `context.state.compactTrailing`, `context.state.minimal`,
+/// `context.state.expandedTrailing` and `context.state.lockScreenTrailing`.
 @immutable
 final class IosIslandContent {
   const IosIslandContent._(this.value);
@@ -1001,6 +1132,9 @@ final class IosIslandContent {
 
   /// The body.
   static const body = IosIslandContent._('body');
+
+  /// The caption ([LiveUpdateContent.caption]).
+  static const caption = IosIslandContent._('caption');
 
   /// The icon ([IosLiveUpdateOptions.islandIcon], else the image or icon,
   /// as described there).
@@ -1297,6 +1431,8 @@ final class AndroidLiveUpdateOptions {
 /// * `live_update_title` (`TextView`): [LiveUpdateContent.title].
 /// * `live_update_body` (`TextView`): [LiveUpdateContent.body]; hidden
 ///   without one.
+/// * `live_update_caption` (`TextView`): [LiveUpdateContent.caption];
+///   hidden without one.
 /// * `live_update_progress` (`ProgressBar`): [LiveUpdateContent.progress];
 ///   hidden without one.
 /// * `live_update_timer` (`Chronometer`): [LiveUpdateContent.timer];

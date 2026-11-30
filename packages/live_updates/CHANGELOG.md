@@ -1,3 +1,31 @@
+## Unreleased
+
+- `LiveUpdateContent.caption`: one more short line, such as an order
+  number. iOS shows it below the body in the built-in layouts (and
+  `IosIslandContent.caption` in a small area); Android uses it as the text
+  when there is no body, else as the sub text on Android 16+ or another line
+  of the expanded notification. Custom Android layouts show it in
+  `live_update_caption`. Not shown with `publicContent` or `endedContent`.
+- iOS layout options for the generated widget: `secondaryRow`
+  (`IosLiveUpdateRow.metrics`, `stepper` or `journey` below the standard or
+  timer layout), `expandedTrailing` (trailing side of the expanded Dynamic
+  Island), `lockScreenTrailing` (next to the title in the standard layout),
+  `showThumbnail` and `bodyMaxLines`. All optional; unset, the layouts are
+  unchanged. Pushes accept the same keys.
+- `check()` reports a `secondaryRow` that is not shown
+  (`LiveUpdateIssueCode.secondaryRowNotShown`) and checks the new small-area
+  choices; the iOS size estimate counts the new keys.
+- `create ios` records the version of the widget files
+  (`LiveUpdatesTemplateVersion` in the widget's Info.plist), and
+  `LiveUpdates.diagnose()` warns when the widget files are older than the
+  plugin. Run `dart run live_updates:create ios` again after updating to
+  use the new options.
+- The widget's state helpers (`liveUpdatesLayout`, `liveUpdatesPublicState`,
+  `liveUpdatesShown(isStale:)`, ...) moved from `LiveUpdatesViews.swift` to
+  `LiveUpdatesAttributes.swift`; both files are replaced by `create ios`.
+- Xcode previews and the example app have a sample with a caption and a
+  secondary row.
+
 ## 0.5.4
 
 - `LiveUpdateContent.check()`: checks content without a device and returns

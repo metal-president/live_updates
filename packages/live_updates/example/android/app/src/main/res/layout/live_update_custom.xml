@@ -11,6 +11,7 @@
   live_updates fills views with these ids (leave out the ones you do not need):
     live_update_title              TextView     LiveUpdateContent.title
     live_update_body               TextView     body (hidden without one)
+    live_update_caption            TextView     caption (hidden without one)
     live_update_progress           ProgressBar  progress (hidden without one)
     live_update_timer              Chronometer  timer (hidden without one or when over)
     live_update_image              ImageView    image (hidden without one)

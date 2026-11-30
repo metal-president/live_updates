@@ -46,13 +46,15 @@ public final class LiveUpdatesBridge: NSObject {
   }()
 
   /// The WidgetKit extensions in the app bundle: whether each has the
-  /// `LiveUpdatesWidget` marker, its minimum iOS and whether it runs here.
-  static var widgetExtensions: [(marked: Bool, minimum: String, runs: Bool)] {
+  /// `LiveUpdatesWidget` marker, its minimum iOS, whether it runs here and
+  /// the version of the files `create ios` wrote (`LiveUpdatesTemplateVersion`,
+  /// `nil` before live_updates recorded it).
+  static var widgetExtensions: [LiveUpdatesWidgetExtension] {
     guard let dir = Bundle.main.builtInPlugInsURL,
       let items = try? FileManager.default.contentsOfDirectory(
         at: dir, includingPropertiesForKeys: nil)
     else { return [] }
-    var widgets: [(marked: Bool, minimum: String, runs: Bool)] = []
+    var widgets: [LiveUpdatesWidgetExtension] = []
     for url in items where url.pathExtension == "appex" {
       guard let info = Bundle(url: url)?.infoDictionary,
         let ext = info["NSExtension"] as? [String: Any],
@@ -67,12 +69,18 @@ public final class LiveUpdatesBridge: NSObject {
       let marked =
         (flag as? Bool)
         ?? (flag as? String).map { ["yes", "true", "1"].contains($0.lowercased()) } ?? false
+      let template = info["LiveUpdatesTemplateVersion"]
       widgets.append(
         (marked: marked, minimum: version,
-         runs: ProcessInfo.processInfo.isOperatingSystemAtLeast(minimum)))
+         runs: ProcessInfo.processInfo.isOperatingSystemAtLeast(minimum),
+         templateVersion: (template as? Int) ?? (template as? String).flatMap { Int($0) }))
     }
     return widgets
   }
+
+  typealias LiveUpdatesWidgetExtension = (
+    marked: Bool, minimum: String, runs: Bool, templateVersion: Int?
+  )
 
   // MARK: - Diagnostics
 
@@ -86,7 +94,9 @@ public final class LiveUpdatesBridge: NSObject {
     var facts: [String: Any] = [
       "os": "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
       "widgets": widgetExtensions.map {
-        ["marked": $0.marked, "minimum": $0.minimum, "runs": $0.runs] as [String: Any]
+        var widget: [String: Any] = ["marked": $0.marked, "minimum": $0.minimum, "runs": $0.runs]
+        widget["templateVersion"] = $0.templateVersion
+        return widget
       },
       "tapScheme": registersTapScheme(info),
     ]
@@ -892,6 +902,12 @@ struct Payload: Decodable {
   var journey: LiveUpdatesJourney?
   var publicContent: LiveUpdatesPublicContent?
   var endedContent: LiveUpdatesEndedContent?
+  var caption: String?
+  var secondaryRow: String?
+  var expandedTrailing: String?
+  var lockScreenTrailing: String?
+  var showThumbnail: Bool?
+  var bodyMaxLines: Int?
   var staleDate: Double?
   var relevanceScore: Double?
   var enablePushUpdates: Bool?
@@ -913,7 +929,10 @@ struct Payload: Decodable {
         compactTrailing: compactTrailing, compactLeading: compactLeading, minimal: minimal,
         tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
         layout: layout, metrics: metrics ?? [], steps: steps, journey: journey,
-        publicContent: publicContent, endedContent: endedContent),
+        publicContent: publicContent, endedContent: endedContent,
+        caption: caption.flatMap { $0.isEmpty ? nil : $0 }, secondaryRow: secondaryRow,
+        expandedTrailing: expandedTrailing, lockScreenTrailing: lockScreenTrailing,
+        showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines.map { max(1, min($0, 3)) }),
       staleDate: staleDate.map { Date(timeIntervalSince1970: $0) },
       relevanceScore: relevanceScore ?? 0
     )

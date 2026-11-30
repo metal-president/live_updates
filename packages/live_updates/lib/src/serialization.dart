@@ -10,6 +10,8 @@ extension LiveUpdateContentJson on LiveUpdateContent {
   Map<String, Object?> toJson() => {
     'title': title,
     'body': ?body,
+    // Empty is the same as none.
+    if (caption case final c? when c.isNotEmpty) 'caption': c,
     // NaN or infinite (such as 0 / 0) would break the JSON; out of range is
     // clamped.
     if (progress case final p? when p.isFinite) 'progress': p.clamp(0, 1),
@@ -91,6 +93,12 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       'foregroundArgb': ?ios.foregroundColor?.toARGB32(),
       'iosIcon': ?ios.icon?.toJson(),
       'islandIcon': ?ios.islandIcon?.toJson(),
+      'secondaryRow': ?ios.secondaryRow?.value,
+      'expandedTrailing': ?ios.expandedTrailing?.value,
+      'lockScreenTrailing': ?ios.lockScreenTrailing?.value,
+      // Absent means shown.
+      if (!ios.showThumbnail) 'showThumbnail': false,
+      if (ios.bodyMaxLines case final n?) 'bodyMaxLines': n.clamp(1, 3),
     },
     if (android case final a?) ...{
       'channelId': a.channelId,

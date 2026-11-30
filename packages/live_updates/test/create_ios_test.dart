@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/src/cli/create.dart';
 import 'package:live_updates/src/cli/create_ios.dart' show enableLiveActivities;
+import 'package:live_updates/src/widget_template_version.dart';
 
 void main() {
   for (final option in ['--name', '--ios-dir', '--app-group']) {
@@ -99,7 +100,14 @@ void fileRules() {
     );
     expect(await run(), 0);
     final text = file('Info.plist').readAsStringSync();
-    expect(text, contains('<key>LiveUpdatesWidget</key>\n\t<true/>\n</dict>'));
+    expect(
+      text,
+      contains(
+        '<key>LiveUpdatesWidget</key>\n\t<true/>\n'
+        '\t<key>LiveUpdatesTemplateVersion</key>\n'
+        '\t<integer>$iosWidgetTemplateVersion</integer>\n</dict>',
+      ),
+    );
     expect(text, contains('<key>CFBundleVersion</key>'));
     // Once only.
     expect(await run(), 0);
@@ -108,6 +116,39 @@ void fileRules() {
         file('Info.plist').readAsStringSync(),
       ),
       hasLength(1),
+    );
+  });
+
+  test('records the template version on every run', () async {
+    expect(await run(), 0);
+    String version() => RegExp(
+      r'<key>LiveUpdatesTemplateVersion</key>\s*<integer>(\d+)</integer>',
+    ).firstMatch(file('Info.plist').readAsStringSync())!.group(1)!;
+    expect(version(), '$iosWidgetTemplateVersion');
+    // Files from an older version, kept as yours: the version is raised.
+    file('Info.plist').writeAsStringSync(
+      file('Info.plist').readAsStringSync().replaceFirst(
+        RegExp(r'<integer>\d+</integer>'),
+        '<integer>0</integer>',
+      ),
+    );
+    expect(await run(), 0);
+    expect(version(), '$iosWidgetTemplateVersion');
+    expect(
+      '<key>LiveUpdatesTemplateVersion</key>'.allMatches(
+        file('Info.plist').readAsStringSync(),
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('the example widget has the current template version', () {
+    expect(
+      File('example/ios/LiveUpdatesWidget/Info.plist').readAsStringSync(),
+      contains(
+        '<key>LiveUpdatesTemplateVersion</key>\n'
+        '\t<integer>$iosWidgetTemplateVersion</integer>',
+      ),
     );
   });
 

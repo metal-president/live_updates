@@ -496,6 +496,196 @@ struct ScheduleLimitTests {
   }
 }
 
+/// The layout options (caption, secondary row, small areas, thumbnail, body
+/// lines) and what the widget template shows from them.
+struct LayoutOptionTests {
+  private func decode(_ json: String) throws -> LiveUpdatesAttributes.ContentState {
+    try JSONDecoder().decode(
+      LiveUpdatesAttributes.ContentState.self, from: Data(json.utf8))
+  }
+
+  @Test func theOptionsDecode() throws {
+    let state = try decode(
+      #"{"title":"T","caption":"Order #1234","secondaryRow":"metrics","#
+        + #""expandedTrailing":"progress","lockScreenTrailing":"caption","#
+        + #""showThumbnail":false,"bodyMaxLines":3}"#)
+    #expect(state.caption == "Order #1234")
+    #expect(state.secondaryRow == "metrics")
+    #expect(state.expandedTrailing == "progress")
+    #expect(state.lockScreenTrailing == "caption")
+    #expect(state.showThumbnail == false)
+    #expect(state.bodyMaxLines == 3)
+    // Content from before the options still decodes.
+    let old = try decode(#"{"title":"T"}"#)
+    #expect(old.caption == nil)
+    #expect(old.secondaryRow == nil)
+    #expect(old.showThumbnail == nil)
+    #expect(old.bodyMaxLines == nil)
+  }
+
+  @Test func theAppsContentCarriesTheOptions() throws {
+    // What Dart sends to the bridge, which starts or updates the activity.
+    let payload = try Payload.decode(
+      #"{"title":"T","caption":"C","secondaryRow":"journey","expandedTrailing":"timer","#
+        + #""lockScreenTrailing":"body","showThumbnail":false,"bodyMaxLines":5}"#)
+    let state = payload.content.state
+    #expect(state.caption == "C")
+    #expect(state.secondaryRow == "journey")
+    #expect(state.expandedTrailing == "timer")
+    #expect(state.lockScreenTrailing == "body")
+    #expect(state.showThumbnail == false)
+    #expect(state.bodyMaxLines == 3)
+    #expect(try Payload.decode(#"{"title":"T","caption":""}"#).content.state.caption == nil)
+    // And ActivityKit stores what the widget decodes.
+    let stored = try JSONDecoder().decode(
+      LiveUpdatesAttributes.ContentState.self, from: JSONEncoder().encode(state))
+    #expect(stored == state)
+  }
+
+  @Test func wrongTypesAreLeftOutNotTheWholeState() throws {
+    let state = try decode(
+      #"{"title":"T","body":"B","caption":3,"secondaryRow":["metrics"],"#
+        + #""expandedTrailing":{},"lockScreenTrailing":true,"#
+        + #""showThumbnail":"no","bodyMaxLines":"2"}"#)
+    #expect(state.title == "T")
+    #expect(state.body == "B")
+    #expect(state.caption == nil)
+    #expect(state.secondaryRow == nil)
+    #expect(state.expandedTrailing == nil)
+    #expect(state.lockScreenTrailing == nil)
+    #expect(state.showThumbnail == nil)
+    #expect(state.bodyMaxLines == nil)
+  }
+
+  @Test func anEmptyCaptionIsNoneAndBodyLinesAreClamped() throws {
+    #expect(try decode(#"{"title":"T","caption":""}"#).caption == nil)
+    #expect(try decode(#"{"title":"T","bodyMaxLines":0}"#).bodyMaxLines == 1)
+    #expect(try decode(#"{"title":"T","bodyMaxLines":9}"#).bodyMaxLines == 3)
+    // Built in code: the helpers check again.
+    var state = LiveUpdatesAttributes.ContentState(title: "T", caption: "")
+    #expect(state.liveUpdatesCaption == nil)
+    #expect(state.liveUpdatesText("caption") == nil)
+    state.bodyMaxLines = 7
+    #expect(state.liveUpdatesBodyLines == 3)
+  }
+
+  @Test func theSecondaryRowNeedsItsDataAndTheStandardOrTimerLayout() throws {
+    let data =
+      #""metrics":[{"label":"Stops","type":"integer","value":2}],"#
+      + #""steps":{"labels":["A","B"]},"journey":{"from":"A","to":"B"},"#
+      + #""timerEnd":1893456000"#
+    for row in ["metrics", "stepper", "journey"] {
+      for layout in ["standard", "timer"] {
+        let state = try decode(
+          #"{"title":"T",\#(data),"layout":"\#(layout)","secondaryRow":"\#(row)"}"#)
+        #expect(state.liveUpdatesSecondaryRow == row, "\(row) in \(layout)")
+      }
+      // The other built-in layouts already show their data.
+      for layout in ["metrics", "stepper", "journey", "mine"] {
+        let state = try decode(
+          #"{"title":"T",\#(data),"layout":"\#(layout)","secondaryRow":"\#(row)"}"#)
+        #expect(state.liveUpdatesSecondaryRow == nil, "\(row) in \(layout)")
+      }
+      // Without its data there is no row.
+      #expect(try decode(#"{"title":"T","secondaryRow":"\#(row)"}"#).liveUpdatesSecondaryRow == nil)
+    }
+    // A layout whose data is missing falls back to the standard one: the row
+    // applies.
+    let fallback = try decode(
+      #"{"title":"T","layout":"timer","secondaryRow":"journey","journey":{"from":"A","to":"B"}}"#)
+    #expect(fallback.liveUpdatesLayout == "standard")
+    #expect(fallback.liveUpdatesSecondaryRow == "journey")
+    #expect(try decode(#"{"title":"T","secondaryRow":"other"}"#).liveUpdatesSecondaryRow == nil)
+  }
+
+  @Test func bodyLinesDefaultToTwoAndToOneWithACaptionOrARow() throws {
+    #expect(try decode(#"{"title":"T","body":"B"}"#).liveUpdatesBodyLines == 2)
+    #expect(try decode(#"{"title":"T","caption":"C"}"#).liveUpdatesBodyLines == 1)
+    let row = try decode(
+      #"{"title":"T","secondaryRow":"stepper","steps":{"labels":["A","B"]}}"#)
+    #expect(row.liveUpdatesBodyLines == 1)
+    // A row that does not apply leaves the default.
+    #expect(try decode(#"{"title":"T","secondaryRow":"stepper"}"#).liveUpdatesBodyLines == 2)
+    #expect(try decode(#"{"title":"T","caption":"C","bodyMaxLines":3}"#).liveUpdatesBodyLines == 3)
+  }
+
+  @Test func theLockScreenTrailingSideFallsBackToTheTimer() throws {
+    #expect(try decode(#"{"title":"T"}"#).liveUpdatesLockScreenTrailing == nil)
+    #expect(try decode(#"{"title":"T","timerEnd":1893456000}"#).liveUpdatesLockScreenTrailing == "timer")
+    let caption = try decode(
+      #"{"title":"T","caption":"C","timerEnd":1893456000,"lockScreenTrailing":"caption"}"#)
+    #expect(caption.liveUpdatesLockScreenTrailing == "caption")
+    // Missing data, and title or progress, show the default.
+    for choice in ["caption", "title", "progress", "extra:gate"] {
+      let state = try decode(
+        #"{"title":"T","progress":0.5,"timerEnd":1893456000,"lockScreenTrailing":"\#(choice)"}"#)
+      #expect(state.liveUpdatesLockScreenTrailing == "timer", "\(choice)")
+    }
+    let extra = try decode(
+      #"{"title":"T","extra":{"gate":"B12"},"lockScreenTrailing":"extra:gate"}"#)
+    #expect(extra.liveUpdatesLockScreenTrailing == "extra:gate")
+    // Not the title in the expanded island: the center shows it.
+    let expanded = try decode(#"{"title":"T","body":"B","expandedTrailing":"title"}"#)
+    #expect(expanded.liveUpdatesExpandedTrailing == nil)
+    #expect(try decode(#"{"title":"T","body":"B","expandedTrailing":"body"}"#)
+      .liveUpdatesExpandedTrailing == "body")
+    #expect(try decode(#"{"title":"T","expandedTrailing":"body"}"#)
+      .liveUpdatesExpandedTrailing == nil)
+    // A caption in a small area.
+    let island = try decode(#"{"title":"T","caption":"C"}"#)
+    #expect(island.liveUpdatesPick("caption", fallback: ["title"]) == "caption")
+    #expect(try decode(#"{"title":"T"}"#).liveUpdatesPick("caption", fallback: ["title"]) == "title")
+  }
+
+  @Test func thePublicStateDropsTheCaptionAndRowButKeepsTheOptions() throws {
+    let state = try decode(
+      #"{"title":"Order","caption":"Order #1234","secondaryRow":"metrics","#
+        + #""metrics":[{"label":"Stops","type":"integer","value":2}],"progress":0.5,"#
+        + #""expandedTrailing":"caption","lockScreenTrailing":"extra:gate","#
+        + #""showThumbnail":false,"bodyMaxLines":3,"#
+        + #""publicContent":{"title":"Delivery","body":"On the way"}}"#)
+    let shown = state.liveUpdatesPublicState
+    #expect(shown.title == "Delivery")
+    #expect(shown.caption == nil)
+    #expect(shown.secondaryRow == nil)
+    #expect(shown.liveUpdatesSecondaryRow == nil)
+    #expect(shown.metrics.isEmpty)
+    #expect(shown.showThumbnail == false)
+    #expect(shown.bodyMaxLines == 3)
+    // Choices carry over as in the compact island, except extra values; the
+    // caption choice falls back, as there is no caption.
+    #expect(shown.expandedTrailing == "caption")
+    #expect(shown.liveUpdatesPick(shown.expandedTrailing, fallback: []) == nil)
+    #expect(shown.lockScreenTrailing == nil)
+    // Without publicContent, no choices but the two options.
+    var bare = state
+    bare.publicContent = nil
+    let hidden = bare.liveUpdatesPublicState
+    #expect(hidden.expandedTrailing == nil)
+    #expect(hidden.caption == nil)
+    #expect(hidden.showThumbnail == false)
+    #expect(hidden.bodyMaxLines == 3)
+  }
+
+  @Test func theEndedStateDropsTheCaptionAndRowButKeepsTheOptions() throws {
+    let state = try decode(
+      #"{"title":"Order","caption":"Order #1234","secondaryRow":"journey","#
+        + #""journey":{"from":"A","to":"B"},"expandedTrailing":"body","#
+        + #""lockScreenTrailing":"caption","showThumbnail":false,"bodyMaxLines":1,"#
+        + #""endedContent":{"title":"Delivered","body":"At the door"}}"#)
+    #expect(state.liveUpdatesShown(isStale: false).caption == "Order #1234")
+    let ended = state.liveUpdatesShown(isStale: true)
+    #expect(ended.title == "Delivered")
+    #expect(ended.caption == nil)
+    #expect(ended.secondaryRow == nil)
+    #expect(ended.journey == nil)
+    #expect(ended.showThumbnail == false)
+    #expect(ended.bodyMaxLines == 1)
+    #expect(ended.expandedTrailing == "body")
+    #expect(ended.lockScreenTrailing == nil)
+  }
+}
+
 /// Facts for `LiveUpdates.diagnose()`, read from the example app (Runner),
 /// which `create ios` set up.
 struct DiagnosticsTests {
@@ -519,6 +709,8 @@ struct DiagnosticsTests {
     #expect(widgets.first?["marked"] as? Bool == true)
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
+    // create ios records the version of the files it wrote.
+    #expect(widgets.first?["templateVersion"] as? Int == 1)
   }
 
   @Test func theTapSchemeIsFoundInURLTypes() {

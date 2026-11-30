@@ -308,8 +308,8 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
         _ => true,
       },
     );
-    // The layout file is yours, so create ios keeps it; its version is the
-    // one it states, which create ios records.
+    // The layout file is yours, so create ios keeps it and records its
+    // layout version.
     final oldLayout = marked.any(
       (w) => switch (w['layoutVersion']) {
         final int v => v < iosWidgetLayoutVersion,

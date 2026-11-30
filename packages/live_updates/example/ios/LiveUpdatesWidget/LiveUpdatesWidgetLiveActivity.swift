@@ -5,7 +5,8 @@ import WidgetKit
 // The layout version of this file: which building blocks it uses.
 // `create ios` records it in Info.plist for LiveUpdates.diagnose() and the
 // building blocks. Raise it only after making the changes that the
-// live_updates README ("Upgrading the layout file") gives for that version.
+// live_updates README ("Upgrading the layout file") gives for that version,
+// and run `create ios` again after changing the expanded leading region.
 // live_updates layout version: 2
 
 /// Live Activity UI for live_updates. Generated once by

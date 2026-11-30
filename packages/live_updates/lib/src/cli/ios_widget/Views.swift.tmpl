@@ -376,8 +376,10 @@ struct LiveUpdatesExpandedCenter: View {
 
 /// The layout file of this widget extension (`<name>LiveActivity.swift`).
 enum LiveUpdatesLayoutFile {
-  /// The version the layout file states, which `create ios` copies to this
-  /// extension's Info.plist (`LiveUpdatesLayoutVersion`); 1 without it.
+  /// The layout file's layout version, which `create ios` records in this
+  /// extension's Info.plist (`LiveUpdatesLayoutVersion`) when it runs; 1
+  /// without it. Run `create ios` again after changing the leading region
+  /// of the layout file, so that it stays right.
   static let version: Int = {
     let value = Bundle.main.infoDictionary?["LiveUpdatesLayoutVersion"]
     return (value as? Int) ?? (value as? String).flatMap { Int($0) } ?? 1

@@ -203,6 +203,19 @@ void fileRules() {
     f.writeAsStringSync('$iosWidgetLayoutMarker ${'9' * 30}\n');
     expect(statedLayoutVersion(f), 1);
     expect(layoutFileVersion(f), 1);
+    // Not in a block comment, nor outside the leading region.
+    f.writeAsStringSync('/*\n$call\n*/\n');
+    expect(layoutFileVersion(f), 1);
+    f.writeAsStringSync(
+      'DynamicIslandExpandedRegion(.leading) {\n  LiveUpdatesIslandIcon()\n}\n'
+      'DynamicIslandExpandedRegion(.trailing) {\n  $call\n}\n',
+    );
+    expect(layoutFileVersion(f), 1);
+    f.writeAsStringSync(
+      'DynamicIslandExpandedRegion(.leading) {\n  $call\n}\n'
+      'DynamicIslandExpandedRegion(.trailing) {}\n',
+    );
+    expect(layoutFileVersion(f), 2);
     // Version 2 or later needs the leading view outside a comment.
     f.writeAsStringSync('$iosWidgetLayoutMarker 2\n  // $call\n');
     expect(statedLayoutVersion(f), 2);

@@ -253,25 +253,41 @@ bool _plistBuddy(String command, String plist) =>
     ]).exitCode ==
     0;
 
-/// The version that the layout [file] states in its [iosWidgetLayoutMarker]
-/// comment: 1 when the file has none (written before 0.5.7), `null` when
-/// there is no such file.
-@visibleForTesting
+/// The layout version of the layout [file], which `create ios` records in
+/// Info.plist; `null` when there is no such file.
 ///
-/// Version 2 is decided by the code: a file with a line that calls
-/// `LiveUpdatesExpandedLeading(` outside a `//` comment is at least version
-/// 2, whatever its comment says (so upgrading needs no edit of the
-/// comment), and a file without one is version 1, since the building blocks
-/// would otherwise leave out of the expanded island what its leading region
-/// does not show.
+/// Version 2 is decided by the code: a file that calls
+/// `LiveUpdatesExpandedLeading(` outside comments, inside its
+/// `DynamicIslandExpandedRegion(.leading)` when the file has one, is at
+/// least version 2, whatever its [iosWidgetLayoutMarker] comment says (so
+/// upgrading needs no edit of the comment). Any other file is version 1,
+/// since the building blocks would otherwise leave out of the expanded
+/// island what its leading region does not show.
 @visibleForTesting
 int? layoutFileVersion(File file) {
   final stated = statedLayoutVersion(file);
   if (stated == null) return null;
-  final calls = file
-      .readAsLinesSync()
+  // Without comments (block, then line ones).
+  final code = file
+      .readAsStringSync()
+      .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
+      .split('\n')
       .map((line) => line.split('//').first)
-      .any((code) => code.contains('LiveUpdatesExpandedLeading('));
+      .join('\n');
+  // The leading region runs to the next region or presentation closure.
+  const region = 'DynamicIslandExpandedRegion(.leading)';
+  final start = code.indexOf(region);
+  final String scope;
+  if (start < 0) {
+    scope = code;
+  } else {
+    final rest = code.substring(start + region.length);
+    final end = RegExp(
+      r'DynamicIslandExpandedRegion\(|compactLeading:|\}\s*compactLeading',
+    ).firstMatch(rest);
+    scope = end == null ? rest : rest.substring(0, end.start);
+  }
+  final calls = scope.contains('LiveUpdatesExpandedLeading(');
   return calls ? (stated < 2 ? 2 : stated) : 1;
 }
 

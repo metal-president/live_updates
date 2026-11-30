@@ -154,6 +154,19 @@ void main() {
       ).check().single.message,
       contains('both sides'),
     );
+    // Not when neither side shows it.
+    for (final choice in [IosIslandContent.title, IosIslandContent.caption]) {
+      expect(
+        LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(
+            expandedLeading: choice,
+            expandedTrailing: choice,
+          ),
+        ).check().map((i) => i.message),
+        everyElement(isNot(contains('both sides'))),
+      );
+    }
     // The title is not used next to the expanded island's center.
     for (final ios in const [
       IosLiveUpdateOptions(expandedLeading: IosIslandContent.title),

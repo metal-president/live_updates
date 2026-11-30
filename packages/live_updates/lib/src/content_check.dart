@@ -283,7 +283,18 @@ List<LiveUpdateIssue> checkContent(
         :final expandedLeading?,
         :final expandedTrailing,
       )
-      when expandedLeading == expandedTrailing) {
+      when expandedLeading == expandedTrailing &&
+          expandedLeading != IosIslandContent.title &&
+          switch (expandedLeading.value) {
+            'progress' => hasProgress,
+            'timer' => content.timer != null,
+            'body' => content.body != null,
+            'caption' => hasCaption,
+            final v when v.startsWith('extra:') => extra.containsKey(
+              v.substring('extra:'.length),
+            ),
+            _ => true,
+          }) {
     add(
       LiveUpdateIssueCode.islandContentMissing,
       info,

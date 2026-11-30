@@ -139,6 +139,28 @@ public class LiveUpdatesEndTest {
   }
 
   @Test
+  public void theEndedContentHasNoCaption() throws Exception {
+    long eta = System.currentTimeMillis() + 20 * MINUTE;
+    LiveUpdatesBridge.startOrUpdate(
+        "order",
+        "{\"title\":\"Order\",\"caption\":\"Order #1234\",\"endAt\":" + seconds(eta)
+            + ",\"endedContent\":{\"title\":\"Delivered\"}}");
+    assertEquals(
+        "Order #1234",
+        shown("order").extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    fireEndAlarm();
+    Notification n = shown("order");
+    assertEquals("Delivered", n.extras.getString(Notification.EXTRA_TITLE));
+    assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT));
+    assertNull(n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+    assertFalse(
+        LiveUpdatesBridge.staleContent(
+                new JSONObject("{\"title\":\"Order\",\"caption\":\"Order #1234\"}"),
+                new JSONObject("{\"title\":\"Done\"}"))
+            .has("caption"));
+  }
+
+  @Test
   public void withoutExactAlarmsTheCountdownRemovalWins() throws Exception {
     ShadowAlarmManager.setCanScheduleExactAlarms(false);
     long eta = System.currentTimeMillis() + 20 * MINUTE;

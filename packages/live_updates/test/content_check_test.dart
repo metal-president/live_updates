@@ -124,6 +124,126 @@ void main() {
     );
   });
 
+  test('new small areas: missing data, caption and unused choices', () {
+    final issues = const LiveUpdateContent(
+      title: 'T',
+      ios: IosLiveUpdateOptions(
+        expandedTrailing: IosIslandContent.caption,
+        lockScreenTrailing: IosIslandContent.timer,
+      ),
+    ).check();
+    expect(issues, hasLength(2));
+    expect(
+      issues.every((i) => i.code == LiveUpdateIssueCode.islandContentMissing),
+      isTrue,
+    );
+    expect(issues[0].message, contains('no caption'));
+    expect(issues[1].message, contains('Lock Screen'));
+    // The title is not used next to the expanded island's center.
+    expect(
+      const LiveUpdateContent(
+        title: 'T',
+        ios: IosLiveUpdateOptions(expandedTrailing: IosIslandContent.title),
+      ).check().single.message,
+      contains('already shows'),
+    );
+    // Title and progress are not used next to the title.
+    for (final choice in [IosIslandContent.title, IosIslandContent.progress]) {
+      expect(
+        LiveUpdateContent(
+          title: 'T',
+          progress: .5,
+          ios: IosLiveUpdateOptions(lockScreenTrailing: choice),
+        ).check().single.message,
+        contains('already shows'),
+      );
+    }
+    // Present data is fine; an empty caption is no caption.
+    expect(
+      const LiveUpdateContent(
+        title: 'T',
+        caption: 'C',
+        progress: .5,
+        ios: IosLiveUpdateOptions(
+          compactTrailing: IosIslandContent.caption,
+          expandedTrailing: IosIslandContent.progress,
+          lockScreenTrailing: IosIslandContent.caption,
+        ),
+      ).check(),
+      isEmpty,
+    );
+    expect(
+      _codes(
+        const LiveUpdateContent(
+          title: 'T',
+          caption: '',
+          ios: IosLiveUpdateOptions(minimal: IosIslandContent.caption),
+        ),
+      ),
+      [LiveUpdateIssueCode.islandContentMissing],
+    );
+  });
+
+  test('a secondary row needs its data and the standard or timer layout', () {
+    final noData = _only(
+      const LiveUpdateContent(
+        title: 'T',
+        ios: IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.metrics),
+      ),
+      LiveUpdateIssueCode.secondaryRowNotShown,
+    );
+    expect(noData.severity, LiveUpdateIssueSeverity.warning);
+    expect(noData.platforms, ios);
+    expect(noData.message, contains('no metrics'));
+    final otherLayout = _only(
+      const LiveUpdateContent(
+        title: 'T',
+        steps: LiveUpdateSteps(['A', 'B'], current: 0),
+        journey: LiveUpdateJourney(from: 'A', to: 'B'),
+        ios: IosLiveUpdateOptions(
+          layout: IosLiveUpdateLayout.stepper,
+          secondaryRow: IosLiveUpdateRow.journey,
+        ),
+      ),
+      LiveUpdateIssueCode.secondaryRowNotShown,
+    );
+    expect(otherLayout.severity, LiveUpdateIssueSeverity.info);
+    expect(otherLayout.message, contains('stepper'));
+    // A layout that falls back to the standard one adds the row.
+    expect(
+      _codes(
+        const LiveUpdateContent(
+          title: 'T',
+          journey: LiveUpdateJourney(from: 'A', to: 'B'),
+          ios: IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.metrics,
+            secondaryRow: IosLiveUpdateRow.journey,
+          ),
+        ),
+      ),
+      [LiveUpdateIssueCode.layoutDataMissing],
+    );
+    for (final layout in [
+      null,
+      IosLiveUpdateLayout.standard,
+      IosLiveUpdateLayout.timer,
+    ]) {
+      expect(
+        LiveUpdateContent(
+          title: 'T',
+          timer: LiveUpdateTimer.countdown(_soon),
+          steps: const LiveUpdateSteps(['A', 'B'], current: 0),
+          ios: IosLiveUpdateOptions(
+            layout: layout,
+            secondaryRow: IosLiveUpdateRow.stepper,
+          ),
+        ).check(),
+        isEmpty,
+        reason: '$layout',
+      );
+    }
+  });
+
   test('metrics beyond three and an unused critical metric', () {
     final metrics = [
       for (var i = 0; i < 5; i++) LiveUpdateMetric.integer('M$i', i),
@@ -589,6 +709,27 @@ void main() {
         base +
             '"route":"\\/a",'.length +
             '{"id":"x","title":"X","opensApp":false,"requiresUnlock":false}'
+                .length,
+      );
+      // The caption and the layout options are part of the content state.
+      expect(
+        estimatedIosPayloadBytes(
+          const LiveUpdateContent(
+            title: 'T',
+            caption: 'C',
+            ios: IosLiveUpdateOptions(
+              secondaryRow: IosLiveUpdateRow.metrics,
+              expandedTrailing: IosIslandContent.timer,
+              lockScreenTrailing: IosIslandContent.body,
+              showThumbnail: false,
+              bodyMaxLines: 1,
+            ),
+          ),
+        ),
+        base +
+            '"caption":"C","secondaryRow":"metrics","expandedTrailing":"timer",'
+                    '"lockScreenTrailing":"body","showThumbnail":false,'
+                    '"bodyMaxLines":1,'
                 .length,
       );
       // Multi-byte text counts in UTF-8 bytes.

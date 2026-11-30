@@ -73,9 +73,10 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
 
 // Xcode previews of the Lock Screen and the Dynamic Island, drawn by this
 // file with sample content (in LiveUpdatesViews.swift). The Lock Screen and
-// expanded previews have a sample per built-in layout, the compact and
-// minimal ones the standard and timer samples: pick one at the bottom of the
-// canvas. Add a sample of your own content to check a layout you add above.
+// expanded previews have a sample per built-in layout and one with a caption
+// and a secondary row, the compact and minimal ones the standard and timer
+// samples: pick one at the bottom of the canvas. Add a sample of your own
+// content to check a layout you add above.
 #if DEBUG
   @available(iOS 17.0, *)
   #Preview("Lock Screen", as: .content, using: LiveUpdatesAttributes.preview) {
@@ -86,6 +87,7 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
     LiveUpdatesAttributes.ContentState.previewMetrics
     LiveUpdatesAttributes.ContentState.previewStepper
     LiveUpdatesAttributes.ContentState.previewJourney
+    LiveUpdatesAttributes.ContentState.previewCaption
     // example-only:begin
     LiveUpdatesAttributes.ContentState.previewDelivery
     // example-only:end
@@ -100,6 +102,7 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
     LiveUpdatesAttributes.ContentState.previewMetrics
     LiveUpdatesAttributes.ContentState.previewStepper
     LiveUpdatesAttributes.ContentState.previewJourney
+    LiveUpdatesAttributes.ContentState.previewCaption
   }
 
   @available(iOS 17.0, *)

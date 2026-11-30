@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/live_updates_platform_interface.dart';
 import 'package:live_updates/src/diagnostics.dart';
+import 'package:live_updates/src/widget_template_version.dart';
 
 typedef _C = LiveUpdateDiagnosticCheck;
 typedef _S = LiveUpdateDiagnosticStatus;
@@ -22,7 +23,12 @@ class _FakePlatform extends NoopLiveUpdatesPlatform {
 Map<String, Object?> _ios({
   String os = '27.1',
   List<Map<String, Object?>> widgets = const [
-    {'marked': true, 'minimum': '16.2', 'runs': true},
+    {
+      'marked': true,
+      'minimum': '16.2',
+      'runs': true,
+      'templateVersion': iosWidgetTemplateVersion,
+    },
   ],
   bool supports = true,
   bool? enabled = true,
@@ -193,6 +199,65 @@ void main() {
           _ios(
             widgets: const [
               {'marked': false, 'minimum': '28.0', 'runs': false},
+            ],
+          ),
+        )[_C.widgetExtension]!.status,
+        _S.problem,
+      );
+    });
+
+    test('widget files older than the plugin', () {
+      for (final version in [null, iosWidgetTemplateVersion - 1, 'x']) {
+        final item = iosDiagnostics(
+          _ios(
+            widgets: [
+              {
+                'marked': true,
+                'minimum': '16.2',
+                'runs': true,
+                'templateVersion': ?version,
+              },
+            ],
+          ),
+        )[_C.widgetExtension]!;
+        expect(item.status, _S.warning, reason: '$version');
+        expect(item.message, contains('older'));
+        expect(item.hint, contains('dart run live_updates:create ios'));
+      }
+      // Newer files (an app that downgraded the plugin) are not reported.
+      expect(
+        iosDiagnostics(
+          _ios(
+            widgets: const [
+              {
+                'marked': true,
+                'minimum': '16.2',
+                'runs': true,
+                'templateVersion': iosWidgetTemplateVersion + 1,
+              },
+            ],
+          ),
+        )[_C.widgetExtension]!.status,
+        _S.ok,
+      );
+      // Only extensions with the marker: others are reported as unmarked.
+      expect(
+        iosDiagnostics(
+          _ios(
+            widgets: const [
+              {'marked': false, 'minimum': '16.2', 'runs': true},
+            ],
+          ),
+        )[_C.widgetExtension]!.message,
+        contains('without the LiveUpdatesWidget marker'),
+      );
+      // A widget that cannot run is the problem to report first.
+      expect(
+        iosDiagnostics(
+          _ios(
+            os: '16.4',
+            widgets: const [
+              {'marked': true, 'minimum': '17.2', 'runs': false},
             ],
           ),
         )[_C.widgetExtension]!.status,

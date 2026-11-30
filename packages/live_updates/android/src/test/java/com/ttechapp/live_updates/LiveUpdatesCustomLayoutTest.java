@@ -209,6 +209,34 @@ public class LiveUpdatesCustomLayoutTest {
   }
 
   @Test
+  public void theCaptionHasItsOwnView() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Order\",\"body\":\"On the way\",\"caption\":\"Order #1234\","
+                + LAYOUT
+                + "}");
+    Notification n = shown(id);
+    View root = inflate(n.contentView);
+    assertEquals("Order #1234", text(root, "live_update_caption"));
+    assertEquals(View.VISIBLE, visibility(root, "live_update_caption"));
+    // Not a big text style over the layout, nor a sub text.
+    assertNull(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+    assertNull(n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+    // Without a body, the caption stays in its view (no content text).
+    n = shown(LiveUpdatesBridge.start("{\"title\":\"Order\",\"caption\":\"C\"," + LAYOUT + "}"));
+    assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT));
+    assertEquals("C", text(inflate(n.contentView), "live_update_caption"));
+    for (String json :
+        new String[] {
+          "{\"title\":\"Order\"," + LAYOUT + "}",
+          "{\"title\":\"Order\",\"caption\":\"\"," + LAYOUT + "}",
+        }) {
+      root = inflate(shown(LiveUpdatesBridge.start(json)).contentView);
+      assertEquals(View.GONE, visibility(root, "live_update_caption"));
+    }
+  }
+
+  @Test
   public void missingValuesHideTheirViews() throws Exception {
     String id = LiveUpdatesBridge.start("{\"title\":\"Order\",\"body\":\"\"," + LAYOUT + "}");
     View root = inflate(shown(id).contentView);

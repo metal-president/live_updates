@@ -1182,6 +1182,94 @@ public class LiveUpdatesBridgeTest {
     assertEquals(null, n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
   }
 
+  private static String text(Notification n, String key) {
+    CharSequence s = n.extras.getCharSequence(key);
+    return s == null ? null : s.toString();
+  }
+
+  @Test
+  public void liveUpdatesShowTheCaptionAsTheSubText() throws Exception {
+    // Android 16+ (liveUpdate, ongoing): the body is the text, the caption
+    // and the detail the sub text.
+    Notification n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
+                    + "\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
+    assertEquals("On time", text(n, Notification.EXTRA_TEXT));
+    assertEquals("Order #1234 \u00b7 A \u2192 B", text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_BIG_TEXT));
+    // Without a body the caption is the text.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"caption\":\"Order #1234\",\"progress\":0.5,"
+                    + "\"androidMode\":\"ongoing\",\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
+    assertEquals("A \u2192 B", text(n, Notification.EXTRA_SUB_TEXT));
+    // The caption alone is the text, without a sub text.
+    n = shown(LiveUpdatesBridge.start("{\"title\":\"Trip\",\"caption\":\"Order #1234\"}"));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    // An empty caption is no caption.
+    n = shown(LiveUpdatesBridge.start("{\"title\":\"Trip\",\"body\":\"B\",\"caption\":\"\"}"));
+    assertEquals("B", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    // An empty body is no body.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"\",\"caption\":\"Order #1234\"}"));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    // A caption that is not a string (from a remote payload) is left out.
+    n =
+        shown(
+            LiveUpdatesBridge.start("{\"title\":\"Trip\",\"body\":\"B\",\"caption\":{\"a\":1}}"));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+  }
+
+  @Test
+  public void regularNotificationsShowTheCaptionAsAnotherLine() throws Exception {
+    Notification n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Order\",\"body\":\"On the way\",\"caption\":\"Order #1234\","
+                    + "\"androidMode\":\"classic\",\"journey\":{\"from\":\"Shop\",\"to\":\"Home\"}}"));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals("On the way", text(n, Notification.EXTRA_TEXT));
+    assertEquals(
+        "On the way\nOrder #1234\nShop \u2192 Home", text(n, Notification.EXTRA_BIG_TEXT));
+    // Body and caption: two lines.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Order\",\"body\":\"On the way\",\"caption\":\"Order #1234\","
+                    + "\"androidMode\":\"classic\"}"));
+    assertEquals("On the way\nOrder #1234", text(n, Notification.EXTRA_BIG_TEXT));
+    // Caption alone: the text, no big text.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Order\",\"caption\":\"Order #1234\",\"androidMode\":\"classic\"}"));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_BIG_TEXT));
+  }
+
+  @Test
+  public void theCaptionIsNotInThePublicVersion() throws Exception {
+    Notification n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Order\",\"caption\":\"Order #1234\","
+                    + "\"publicContent\":{\"title\":\"Delivery\"}}"));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
+    Notification p = n.publicVersion;
+    assertEquals("Delivery", p.extras.getString(Notification.EXTRA_TITLE));
+    assertEquals(null, text(p, Notification.EXTRA_TEXT));
+    assertEquals(null, text(p, Notification.EXTRA_SUB_TEXT));
+  }
+
   /** Shows {@code id} as the system would after deciding on promotion. */
   private void showWithFlags(String id, int flags) {
     Notification n =

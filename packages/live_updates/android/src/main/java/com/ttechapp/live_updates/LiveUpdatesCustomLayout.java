@@ -24,6 +24,7 @@ import org.json.JSONObject;
  * <ul>
  *   <li>{@code live_update_title}: title
  *   <li>{@code live_update_body}: body (gone without one)
+ *   <li>{@code live_update_caption}: caption (gone without one)
  *   <li>{@code live_update_progress}: progress (gone without one)
  *   <li>{@code live_update_timer}: the timer, as a chronometer (gone without one)
  *   <li>{@code live_update_image}: image (gone without one)
@@ -39,6 +40,7 @@ final class LiveUpdatesCustomLayout {
 
   static final String ID_TITLE = "live_update_title";
   static final String ID_BODY = "live_update_body";
+  static final String ID_CAPTION = "live_update_caption";
   static final String ID_PROGRESS = "live_update_progress";
   static final String ID_TIMER = "live_update_timer";
   static final String ID_IMAGE = "live_update_image";
@@ -186,6 +188,17 @@ final class LiveUpdatesCustomLayout {
       } else {
         v.setTextViewText(body, text);
         v.setViewVisibility(body, View.VISIBLE);
+      }
+    }
+
+    int caption = id(c, ID_CAPTION);
+    if (caption != 0) {
+      Object text = content.opt("caption");
+      if (!(text instanceof String) || ((String) text).isEmpty()) {
+        v.setViewVisibility(caption, View.GONE);
+      } else {
+        v.setTextViewText(caption, (String) text);
+        v.setViewVisibility(caption, View.VISIBLE);
       }
     }
 

@@ -23,8 +23,9 @@ const _androidIcon = AndroidLiveUpdateOptions(
 DateTime _inMinutes(int minutes) =>
     DateTime.now().add(Duration(minutes: minutes));
 
-/// One sample per built-in layout, a custom layout, content hidden on the
-/// Lock Screen and content that switches to its ended version. Edit the
+/// One sample per built-in layout, a caption and a secondary row, a custom
+/// layout, content hidden on the Lock Screen and content that switches to its
+/// ended version. Edit the
 /// texts, hot reload and tap Show to check them on the device.
 final samples = <Sample>[
   Sample(
@@ -102,6 +103,50 @@ final samples = <Sample>[
         toDetail: '18:30',
       ),
       ios: IosLiveUpdateOptions(layout: IosLiveUpdateLayout.journey),
+      android: _androidIcon,
+    ),
+  ),
+  Sample(
+    'caption',
+    'A third line below the body (Android: the sub text or another line)',
+    () => LiveUpdateContent(
+      title: 'Order #1234',
+      body: 'On the way',
+      caption: '2 items · Paid',
+      progress: .6,
+      icon: _icon,
+      timer: LiveUpdateTimer.countdown(_inMinutes(15)),
+      android: _androidIcon,
+    ),
+  ),
+  Sample(
+    'secondary row',
+    'Standard layout with a caption, the metrics as a second row and two '
+        'buttons (iOS secondaryRow)',
+    () => LiveUpdateContent(
+      title: 'Order #1234',
+      body: 'On the way',
+      caption: '2 items · Paid',
+      progress: .6,
+      icon: _icon,
+      timer: LiveUpdateTimer.countdown(_inMinutes(15)),
+      metrics: const [
+        LiveUpdateMetric.decimal('Distance', 2.4, unit: 'km'),
+        LiveUpdateMetric.integer('Stops', 2),
+      ],
+      actions: const [
+        LiveUpdateAction(
+          id: 'call',
+          title: 'Call',
+          icon: LiveUpdateIcon.symbol('phone'),
+          opensApp: true,
+        ),
+        LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+      ],
+      ios: const IosLiveUpdateOptions(
+        secondaryRow: IosLiveUpdateRow.metrics,
+        expandedTrailing: IosIslandContent.progress,
+      ),
       android: _androidIcon,
     ),
   ),

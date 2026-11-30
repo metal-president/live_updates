@@ -11,7 +11,8 @@ import os
 /// The Lock Screen and banner view, in the UI pattern chosen with
 /// `IosLiveUpdateOptions.layout`: "standard" (default), "timer", "metrics",
 /// "stepper" or "journey". Patterns whose data is missing fall back to the
-/// standard one.
+/// standard one. The standard and timer patterns add the row chosen with
+/// `IosLiveUpdateOptions.secondaryRow` when its data is present.
 ///
 /// While the system hides private data on the Lock Screen (the `privacy` or
 /// `placeholder` redaction reason) and the content has a `publicContent`, it shows
@@ -34,17 +35,21 @@ struct LiveUpdatesLockScreen: View {
   }
 
   private var full: some View {
-    VStack(spacing: 10) {
+    // Tighter with a secondary row: the presentation has a height limit.
+    VStack(spacing: state.liveUpdatesSecondaryRow == nil ? 10 : 6) {
       switch state.liveUpdatesLayout {
       case "timer":
         HStack(alignment: .center, spacing: 12) {
-          LiveUpdatesThumbnail(state: state).frame(width: 40, height: 40)
+          if state.liveUpdatesShowsThumbnail {
+            LiveUpdatesThumbnail(state: state).frame(width: 40, height: 40)
+          }
           LiveUpdatesTitleBlock(state: state, palette: palette)
           Spacer(minLength: 8)
           LiveUpdatesTimerText(state: state)
             .font(.system(size: 34, weight: .semibold, design: .rounded))
             .foregroundStyle(palette.tint ?? palette.foreground ?? .primary)
         }
+        LiveUpdatesSecondaryRow(state: state, palette: palette)
       case "metrics":
         LiveUpdatesHeader(state: state, palette: palette)
         LiveUpdatesMetricsRow(state: state, palette: palette, large: true)
@@ -56,6 +61,7 @@ struct LiveUpdatesLockScreen: View {
         LiveUpdatesJourneyRow(state: state, palette: palette)
       default:
         LiveUpdatesStandardRow(state: state, palette: palette)
+        LiveUpdatesSecondaryRow(state: state, palette: palette)
       }
       LiveUpdatesActionButtons(actions: state.actions, activityID: activityID)
     }
@@ -91,33 +97,91 @@ struct LiveUpdatesPublicLockScreen: View {
   }
 }
 
-/// Image, title, timer, body and progress bar (the standard layout without
-/// buttons).
+/// Image, title, timer (or `IosLiveUpdateOptions.lockScreenTrailing`), body,
+/// caption and progress bar (the standard layout without the secondary row
+/// and buttons). The image is left out with `showThumbnail` false, the
+/// progress bar when the journey secondary row shows it, and the body or
+/// caption when it is shown next to the title.
 struct LiveUpdatesStandardRow: View {
   let state: LiveUpdatesAttributes.ContentState
   let palette: LiveUpdatesPalette
 
   var body: some View {
     HStack(alignment: .center, spacing: 12) {
-      LiveUpdatesThumbnail(state: state).frame(width: 40, height: 40)
-      VStack(alignment: .leading, spacing: 4) {
+      if state.liveUpdatesShowsThumbnail {
+        LiveUpdatesThumbnail(state: state).frame(width: 40, height: 40)
+      }
+      VStack(alignment: .leading, spacing: state.liveUpdatesIsTall ? 2 : 4) {
         HStack {
           Text(state.title).font(.headline).lineLimit(1)
             .foregroundStyle(palette.foreground ?? .primary)
-          if state.liveUpdatesHasTimer {
-            Spacer()
-            LiveUpdatesTimerText(state: state).font(.headline)
-              .foregroundStyle(palette.tint ?? palette.foreground ?? .primary)
+          if let trailing = state.liveUpdatesLockScreenTrailing {
+            Spacer(minLength: 8)
+            LiveUpdatesLockScreenItem(state: state, content: trailing, palette: palette)
           }
         }
-        if let body = state.body {
-          Text(body).font(.subheadline).lineLimit(2)
+        // A text shown next to the title moves there.
+        let trailing = state.liveUpdatesLockScreenTrailing
+        if let body = state.body, trailing != "body" {
+          Text(body).font(.subheadline).lineLimit(state.liveUpdatesBodyLines)
             .foregroundStyle(palette.secondaryText)
         }
-        if let progress = state.progress {
+        if let caption = state.liveUpdatesCaption, trailing != "caption" {
+          Text(caption).font(.caption).lineLimit(1)
+            .foregroundStyle(palette.secondaryText)
+        }
+        if let progress = state.progress, state.liveUpdatesSecondaryRow != "journey" {
           ProgressView(value: progress)
         }
       }
+    }
+  }
+}
+
+/// The trailing side of the standard row's title: "timer", "body",
+/// "caption", "icon" or "extra:<key>" (`liveUpdatesLockScreenTrailing`).
+struct LiveUpdatesLockScreenItem: View {
+  let state: LiveUpdatesAttributes.ContentState
+  let content: String
+  let palette: LiveUpdatesPalette
+
+  var body: some View {
+    switch content {
+    case "timer":
+      LiveUpdatesTimerText(state: state).font(.headline)
+        .foregroundStyle(palette.tint ?? palette.foreground ?? .primary)
+    case "icon":
+      LiveUpdatesIslandIcon(state: state).frame(width: 20, height: 20)
+    default:
+      if let text = state.liveUpdatesText(content) {
+        // The title comes first when both do not fit.
+        Text(text).font(.subheadline.weight(.semibold)).lineLimit(1)
+          .foregroundStyle(palette.tint ?? palette.foreground ?? .primary)
+          .layoutPriority(-1)
+      }
+    }
+  }
+}
+
+/// The row chosen with `IosLiveUpdateOptions.secondaryRow`
+/// (`liveUpdatesSecondaryRow`): the metrics in the small font (each label
+/// and value on one line on the Lock Screen, which has a height limit), the
+/// stepper or the journey. Nothing when it does not apply.
+struct LiveUpdatesSecondaryRow: View {
+  let state: LiveUpdatesAttributes.ContentState
+  let palette: LiveUpdatesPalette
+  var inline = true
+
+  var body: some View {
+    switch state.liveUpdatesSecondaryRow {
+    case "metrics":
+      LiveUpdatesMetricsRow(state: state, palette: palette, large: false, inline: inline)
+    case "stepper":
+      LiveUpdatesStepperRow(state: state, palette: palette)
+    case "journey":
+      LiveUpdatesJourneyRow(state: state, palette: palette)
+    default:
+      EmptyView()
     }
   }
 }
@@ -130,14 +194,16 @@ struct LiveUpdatesHeader: View {
 
   var body: some View {
     HStack(alignment: .center, spacing: 10) {
-      LiveUpdatesThumbnail(state: state).frame(width: 28, height: 28)
+      if state.liveUpdatesShowsThumbnail {
+        LiveUpdatesThumbnail(state: state).frame(width: 28, height: 28)
+      }
       LiveUpdatesTitleBlock(state: state, palette: palette)
       Spacer(minLength: 0)
     }
   }
 }
 
-/// Title and, when set, the body below it.
+/// Title and, when set, the body and the caption below it (one line each).
 struct LiveUpdatesTitleBlock: View {
   let state: LiveUpdatesAttributes.ContentState
   let palette: LiveUpdatesPalette
@@ -150,29 +216,50 @@ struct LiveUpdatesTitleBlock: View {
         Text(body).font(.subheadline).lineLimit(1)
           .foregroundStyle(palette.secondaryText)
       }
+      if let caption = state.liveUpdatesCaption {
+        Text(caption).font(.caption).lineLimit(1)
+          .foregroundStyle(palette.secondaryText)
+      }
     }
   }
 }
 
-/// Up to three `LiveUpdateContent.metrics` side by side.
+/// Up to three `LiveUpdateContent.metrics` side by side; `inline` puts each
+/// label and value on one line.
 struct LiveUpdatesMetricsRow: View {
   let state: LiveUpdatesAttributes.ContentState
   let palette: LiveUpdatesPalette
   var large = false
+  var inline = false
 
   var body: some View {
-    HStack(alignment: .top, spacing: 12) {
+    HStack(alignment: inline ? .firstTextBaseline : .top, spacing: 12) {
       ForEach(Array(state.metrics.prefix(3).enumerated()), id: \.offset) { _, metric in
-        VStack(alignment: .leading, spacing: 2) {
-          Text(metric.label).font(.caption).lineLimit(1)
-            .foregroundStyle(palette.secondaryText)
-          LiveUpdatesMetricValue(metric: metric)
-            .font(large ? .title2.weight(.semibold) : .headline)
-            .foregroundStyle(palette.foreground ?? .primary)
+        if inline {
+          HStack(alignment: .firstTextBaseline, spacing: 4) {
+            label(metric)
+            value(metric).font(.subheadline.weight(.semibold))
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+          VStack(alignment: .leading, spacing: 2) {
+            label(metric)
+            value(metric).font(large ? .title2.weight(.semibold) : .headline)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
+  }
+
+  private func label(_ metric: LiveUpdatesMetric) -> some View {
+    Text(metric.label).font(.caption).lineLimit(1)
+      .foregroundStyle(palette.secondaryText)
+  }
+
+  private func value(_ metric: LiveUpdatesMetric) -> some View {
+    LiveUpdatesMetricValue(metric: metric)
+      .foregroundStyle(palette.foreground ?? .primary)
   }
 }
 
@@ -287,7 +374,11 @@ struct LiveUpdatesExpandedCenter: View {
   }
 }
 
-/// Expanded Dynamic Island, trailing region: the timer, else the progress.
+/// Expanded Dynamic Island, trailing region. Shows
+/// `IosLiveUpdateOptions.expandedTrailing` when set and available
+/// (`liveUpdatesExpandedTrailing`); otherwise the timer, else the progress as
+/// a percentage. A body or caption shown here is left out of the bottom
+/// region.
 struct LiveUpdatesExpandedTrailing: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -299,8 +390,11 @@ struct LiveUpdatesExpandedTrailing: View {
   var body: some View {
     let isPublic = self.state.liveUpdatesShowsPublic(redactionReasons)
     let state = isPublic ? self.state.liveUpdatesPublicState : self.state
+    let choice = state.liveUpdatesExpandedTrailing
     Group {
-      if state.liveUpdatesHasTimer {
+      if let choice, choice != "timer" {
+        LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
+      } else if state.liveUpdatesHasTimer {
         LiveUpdatesTimerText(state: state).font(.headline)
       } else if let progress = state.progress {
         Text(progress, format: .percent.precision(.fractionLength(0))).font(.headline)
@@ -312,7 +406,8 @@ struct LiveUpdatesExpandedTrailing: View {
 }
 
 /// Expanded Dynamic Island, bottom region: the metrics, steps or journey of
-/// the layout (else the body and progress bar) and buttons.
+/// the layout or of `IosLiveUpdateOptions.secondaryRow` (else the body,
+/// caption and progress bar) and buttons.
 struct LiveUpdatesExpandedBottom: View {
   let state: LiveUpdatesAttributes.ContentState
   let activityID: String
@@ -338,11 +433,22 @@ struct LiveUpdatesExpandedBottom: View {
       case "journey":
         LiveUpdatesJourneyRow(state: state, palette: island)
       default:
-        if let body = state.body {
-          Text(body).font(.subheadline).foregroundStyle(.secondary)
-        }
-        if let progress = state.progress {
-          ProgressView(value: progress)
+        if state.liveUpdatesSecondaryRow != nil {
+          LiveUpdatesSecondaryRow(state: state, palette: island, inline: false)
+        } else {
+          // A text shown on the trailing side moves there; with a caption
+          // the body keeps to two lines (the expanded island is short).
+          let trailing = state.liveUpdatesExpandedTrailing
+          if let body = state.body, trailing != "body" {
+            Text(body).font(.subheadline).foregroundStyle(.secondary)
+              .lineLimit(state.liveUpdatesCaption == nil ? nil : 2)
+          }
+          if let caption = state.liveUpdatesCaption, trailing != "caption" {
+            Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+          }
+          if let progress = state.progress {
+            ProgressView(value: progress)
+          }
         }
       }
       LiveUpdatesActionButtons(actions: state.actions, activityID: activityID)
@@ -462,7 +568,7 @@ struct LiveUpdatesPalette {
 }
 
 /// One small item of the Dynamic Island: "progress", "timer", "title",
-/// "body", "icon" or "extra:<key>".
+/// "body", "caption", "icon" or "extra:<key>".
 struct LiveUpdatesIslandItem: View {
   let state: LiveUpdatesAttributes.ContentState
   let content: String?
@@ -605,7 +711,8 @@ struct LiveUpdatesActionLabel: View {
 
 /// Lock Screen thumbnail: the image passed as `LiveUpdateContent.image`,
 /// else the icon (`IosLiveUpdateOptions.icon`, else `LiveUpdateContent.icon`),
-/// else the default symbol.
+/// else the default symbol. The layouts leave it out when
+/// `IosLiveUpdateOptions.showThumbnail` is false.
 struct LiveUpdatesThumbnail: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -720,17 +827,14 @@ struct LiveUpdatesIconImage {
   }
 }
 
+// The other helpers (liveUpdatesLayout, liveUpdatesPublicState,
+// liveUpdatesShown(isStale:), ...) are in LiveUpdatesAttributes.swift.
 extension LiveUpdatesAttributes.ContentState {
   /// Delivered to `LiveUpdates.onTap` in Dart.
   var liveUpdatesTapURL: URL? {
     guard let route else { return nil }
     return liveUpdatesAppURL(host: "tap", [URLQueryItem(name: "route", value: route)])
   }
-
-  // Values from a push are checked: about 3,000 years either way of 1970.
-  var liveUpdatesTimerEnd: Date? { Self.liveUpdatesDate(timerEnd) }
-  var liveUpdatesTimerStart: Date? { Self.liveUpdatesDate(timerStart) }
-  var liveUpdatesHasTimer: Bool { liveUpdatesTimerEnd != nil || liveUpdatesTimerStart != nil }
 
   /// Whether to show `publicContent` instead of the full content: the system
   /// hides private data (the `privacy` redaction reason, for example on a
@@ -741,100 +845,8 @@ extension LiveUpdatesAttributes.ContentState {
     (reasons.contains(.privacy) || reasons.contains(.placeholder)) && publicContent != nil
   }
 
-  /// The content to show while private data is hidden: `publicContent`'s
-  /// title and body with this content's icons, colors and tap route, its
-  /// progress and timer unless `keepProgress` or `keepTimer` is false, and
-  /// its Dynamic Island choices except `extra` values ("title" and "body"
-  /// show the public text). Without a `publicContent`, only the title, icons,
-  /// colors and tap route.
-  var liveUpdatesPublicState: Self {
-    let p = publicContent
-    let keepProgress = p?.keepProgress ?? false
-    let keepTimer = p?.keepTimer ?? false
-    func island(_ choice: String?) -> String? {
-      guard p != nil, let choice, !choice.hasPrefix("extra:") else { return nil }
-      return choice
-    }
-    return Self(
-      title: p?.title ?? title, body: p?.body, progress: keepProgress ? progress : nil,
-      icon: icon, iosIcon: iosIcon, islandIcon: islandIcon, route: route,
-      timerStart: keepTimer ? timerStart : nil, timerEnd: keepTimer ? timerEnd : nil,
-      compactTrailing: island(compactTrailing), compactLeading: island(compactLeading),
-      minimal: island(minimal),
-      tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb)
-  }
-
-  /// The content to show: `liveUpdatesEndedState` once the activity is
-  /// stale (`LiveUpdateContent.endAt`) and has an `endedContent`, else this
-  /// content. Pass `context.isStale`.
-  func liveUpdatesShown(isStale: Bool) -> Self {
-    isStale && endedContent != nil ? liveUpdatesEndedState : self
-  }
-
-  /// `endedContent`'s title, body, image and icon (else this content's icon)
-  /// with this content's platform icons, colors, tap route and layout-free
-  /// Dynamic Island choices ("title" and "body" show the ended text). No
-  /// progress, timer, buttons or layout data.
-  var liveUpdatesEndedState: Self {
-    let e = endedContent
-    func island(_ choice: String?) -> String? {
-      guard let choice, choice == "title" || choice == "body" else { return nil }
-      return choice
-    }
-    return Self(
-      title: e?.title ?? title, body: e?.body, icon: e?.icon ?? icon, iosIcon: iosIcon,
-      islandIcon: islandIcon, route: route, image: e?.image,
-      compactTrailing: island(compactTrailing), compactLeading: island(compactLeading),
-      minimal: island(minimal),
-      tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb)
-  }
-
   /// `IosLiveUpdateOptions.color` for the Dynamic Island keyline.
   var liveUpdatesKeylineTint: Color? { LiveUpdatesPalette.color(tintArgb) }
-
-  /// `layout` when its data is present ("timer" needs a timer, "metrics"
-  /// metrics, "stepper" steps, "journey" a journey), else "standard". Other
-  /// names are returned as they are, for layouts added to the layout file.
-  var liveUpdatesLayout: String {
-    switch layout {
-    case "timer": return liveUpdatesHasTimer ? "timer" : "standard"
-    case "metrics": return metrics.isEmpty ? "standard" : "metrics"
-    case "stepper": return (steps?.labels.isEmpty ?? true) ? "standard" : "stepper"
-    case "journey": return journey == nil ? "standard" : "journey"
-    case let other?: return other
-    case nil: return "standard"
-    }
-  }
-
-  /// Text for "title", "body" or "extra:<key>".
-  func liveUpdatesText(_ content: String) -> String? {
-    switch content {
-    case "title": return title
-    case "body": return body
-    default:
-      guard content.hasPrefix("extra:") else { return nil }
-      return extra[String(content.dropFirst("extra:".count))]
-    }
-  }
-
-  /// `preferred` if it has something to show, else the first fallback that does.
-  func liveUpdatesPick(_ preferred: String?, fallback: [String]) -> String? {
-    ([preferred].compactMap { $0 } + fallback).first { liveUpdatesHas($0) }
-  }
-
-  private func liveUpdatesHas(_ content: String) -> Bool {
-    switch content {
-    case "progress": return progress != nil
-    case "timer": return liveUpdatesHasTimer
-    case "icon": return true
-    default: return liveUpdatesText(content) != nil
-    }
-  }
-
-  private static func liveUpdatesDate(_ seconds: Double?) -> Date? {
-    guard let seconds, seconds.isFinite, abs(seconds) < 1e11 else { return nil }
-    return Date(timeIntervalSince1970: seconds)
-  }
 }
 
 extension View {
@@ -872,7 +884,8 @@ private func liveUpdatesAppURL(host: String, _ items: [URLQueryItem]) -> URL? {
 
 #if DEBUG
   /// Sample content for Xcode previews of the layout file (the `#Preview`
-  /// blocks in {{name}}LiveActivity.swift): one per built-in layout. They
+  /// blocks in {{name}}LiveActivity.swift): one per built-in layout, and one
+  /// with a caption and a secondary row. They
   /// use SF Symbols instead of images (images need the App Group of the
   /// running app), and timers count from when the preview is drawn. Debug
   /// builds only.
@@ -926,6 +939,25 @@ private func liveUpdatesAppURL(host: String, _ items: [URLQueryItem]) -> URL? {
         title: "Order #1234", body: "On the way", progress: 0.6,
         icon: LiveUpdatesIcon(symbol: "shippingbox.fill"), layout: "journey",
         journey: LiveUpdatesJourney(from: "Shop", to: "Home", fromDetail: "18:10", toDetail: "18:30"))
+    }
+
+    /// The standard layout with a caption, the metrics as a secondary row and
+    /// two buttons: the tallest built-in combination.
+    static var previewCaption: Self {
+      Self(
+        title: "Order #1234", body: "On the way", progress: 0.6,
+        icon: LiveUpdatesIcon(symbol: "shippingbox.fill"),
+        actions: [
+          LiveUpdatesAction(id: "call", title: "Call", icon: LiveUpdatesIcon(symbol: "phone")),
+          LiveUpdatesAction(id: "cancel", title: "Cancel"),
+        ],
+        timerEnd: previewTime(minutes: 15),
+        metrics: [
+          LiveUpdatesMetric(
+            label: "Distance", type: "decimal", number: 2.4, unit: "km", fractionDigits: 1),
+          LiveUpdatesMetric(label: "Stops", type: "integer", number: 2),
+        ],
+        caption: "Courier: 2 stops away", secondaryRow: "metrics")
     }
 
     /// Seconds since 1970, `minutes` from now.

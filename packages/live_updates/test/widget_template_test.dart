@@ -79,10 +79,12 @@ void main() {
   });
 
   test('the layout shows endedContent once the activity is stale', () {
-    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
-        .readAsStringSync();
-    expect(views, contains('func liveUpdatesShown(isStale: Bool)'));
-    expect(views, contains('var liveUpdatesEndedState'));
+    // Next to the type, so the plugin's Swift tests reach them.
+    final state = File(
+      'ios/live_updates/Sources/live_updates/LiveUpdatesAttributes.swift',
+    ).readAsStringSync();
+    expect(state, contains('func liveUpdatesShown(isStale: Bool)'));
+    expect(state, contains('var liveUpdatesEndedState'));
     final layout = File('lib/src/cli/ios_widget/LiveActivityWidget.swift.tmpl')
         .readAsStringSync();
     // Both the Lock Screen and the Dynamic Island use the switched state.

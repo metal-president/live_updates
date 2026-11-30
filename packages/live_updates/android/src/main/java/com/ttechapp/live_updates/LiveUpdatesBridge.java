@@ -1798,19 +1798,30 @@ public final class LiveUpdatesBridge {
     } else if (stepCount >= 2) {
       b.setProgress(stepCount - 1, currentStep, false);
     }
-    // Steps, journey and (unless MetricStyle shows them) metrics as text: the
-    // body line when there is no body. Otherwise the sub text on Android 16+
-    // (liveUpdate, ongoing); the regular notification (classic, Android 15 and
-    // earlier) squeezes the sub text into the header, so there it becomes a
-    // second line of the expanded notification instead.
+    // The body, the caption and the steps, journey and (unless MetricStyle
+    // shows them) metrics as text: the first available is the content text.
+    // The others are the sub text on Android 16+ (liveUpdate, ongoing); the
+    // regular notification (classic, Android 15 and earlier) squeezes the sub
+    // text into the header, so there they become more lines of the expanded
+    // notification instead. A custom layout shows the caption in its own view.
+    // A string only: a remote payload may send anything.
+    Object captionValue = content.opt("caption");
+    String caption =
+        captionValue instanceof String && !((String) captionValue).isEmpty()
+            ? (String) captionValue
+            : null;
     String detail = custom != null ? null : detailText(content, !metrics);
-    if (detail != null) {
-      if (body == null) {
-        b.setContentText(detail);
-      } else if (styled) {
-        b.setSubText(detail);
+    List<String> lines = new ArrayList<>();
+    boolean hasBody = body != null && !body.isEmpty();
+    if (hasBody) lines.add(body);
+    if (caption != null) lines.add(caption);
+    if (detail != null) lines.add(detail);
+    if (custom == null && !hasBody && !lines.isEmpty()) b.setContentText(lines.get(0));
+    if (custom == null && lines.size() >= 2) {
+      if (styled) {
+        b.setSubText(android.text.TextUtils.join(" · ", lines.subList(1, lines.size())));
       } else {
-        b.setStyle(new Notification.BigTextStyle().bigText(body + "\n" + detail));
+        b.setStyle(new Notification.BigTextStyle().bigText(android.text.TextUtils.join("\n", lines)));
       }
     }
     if (ended) {

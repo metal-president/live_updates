@@ -3,6 +3,8 @@ import 'dart:isolate';
 
 import 'package:meta/meta.dart';
 
+import '../widget_template_version.dart';
+
 /// `dart run live_updates:create ios`: writes the SwiftUI Live Activity
 /// widget extension to `<iosDir>/<name>` and, with [editXcode], adds it to
 /// Runner.xcodeproj. [appGroup] `'auto'` uses `group.<app bundle id>`;
@@ -40,7 +42,10 @@ Future<int> createIos({
   templates ??= await _templatesDir();
   final dir = templates;
   String render(String file) =>
-      File('${dir.path}/$file').readAsStringSync().replaceAll('{{name}}', name);
+      File('${dir.path}/$file')
+          .readAsStringSync()
+          .replaceAll('{{name}}', name)
+          .replaceAll('{{templateVersion}}', '$iosWidgetTemplateVersion');
 
   final out = Directory('${ios.path}/$name');
   // Owned by the plugin: always replaced, so they match the plugin version.
@@ -96,7 +101,9 @@ Future<int> createIos({
     stdout.writeln('write  ${f.path}');
   }
   // A kept Info.plist (made before 0.4.0) gets the marker the plugin uses to
-  // find its widget extension (see LiveUpdatesBridge.widgetExtensionRuns).
+  // find its widget extension (see LiveUpdatesBridge.widgetExtensionRuns),
+  // and every run records the version of the files just written, which
+  // LiveUpdates.diagnose() compares with the plugin's.
   _markWidgetPlist(File('${out.path}/Info.plist'));
 
   if (editXcode) {
@@ -225,24 +232,53 @@ bool _plistBuddy(String command, String plist) =>
     0;
 
 /// Adds `LiveUpdatesWidget` = true to the widget's XML [plist] when it is
-/// missing (plain text, so it also runs where PlistBuddy does not).
+/// missing, and sets `LiveUpdatesTemplateVersion` to
+/// [iosWidgetTemplateVersion] (plain text, so it also runs where PlistBuddy
+/// does not).
 void _markWidgetPlist(File plist) {
   if (!plist.existsSync()) return;
-  final text = plist.readAsStringSync();
-  if (text.contains('<key>LiveUpdatesWidget</key>')) return;
-  final end = text.lastIndexOf('</dict>');
-  if (!text.trimLeft().startsWith('<?xml') || end < 0) {
+  var text = plist.readAsStringSync();
+  final original = text;
+  if (!text.trimLeft().startsWith('<?xml') || !text.contains('</dict>')) {
     stderr.writeln(
-      'Could not add LiveUpdatesWidget to ${plist.path}; add it as a Boolean '
-      'set to YES.',
+      'Could not update ${plist.path}; add LiveUpdatesWidget as a Boolean '
+      'set to YES and LiveUpdatesTemplateVersion as the Number '
+      '$iosWidgetTemplateVersion.',
     );
     return;
   }
-  plist.writeAsStringSync(
-    '${text.substring(0, end)}\t<key>LiveUpdatesWidget</key>\n\t<true/>\n'
-    '${text.substring(end)}',
+  String insert(String text, String entry) {
+    final end = text.lastIndexOf('</dict>');
+    return '${text.substring(0, end)}$entry${text.substring(end)}';
+  }
+
+  if (!text.contains('<key>LiveUpdatesWidget</key>')) {
+    text = insert(text, '\t<key>LiveUpdatesWidget</key>\n\t<true/>\n');
+    stdout.writeln('update ${plist.path} (LiveUpdatesWidget = true)');
+  }
+  const key = '<key>LiveUpdatesTemplateVersion</key>';
+  final value = '<integer>$iosWidgetTemplateVersion</integer>';
+  final existing = RegExp(
+    '${RegExp.escape(key)}\\s*(<integer>[^<]*</integer>|<string>[^<]*</string>|<real>[^<]*</real>)',
   );
-  stdout.writeln('update ${plist.path} (LiveUpdatesWidget = true)');
+  final marked = text;
+  if (existing.hasMatch(text)) {
+    text = text.replaceFirst(existing, '$key\n\t$value');
+  } else if (!text.contains(key)) {
+    text = insert(text, '\t$key\n\t$value\n');
+  } else {
+    stderr.writeln(
+      'Could not update LiveUpdatesTemplateVersion in ${plist.path}; set it '
+      'to the Number $iosWidgetTemplateVersion.',
+    );
+  }
+  if (text != marked) {
+    stdout.writeln(
+      'update ${plist.path} (LiveUpdatesTemplateVersion = '
+      '$iosWidgetTemplateVersion)',
+    );
+  }
+  if (text != original) plist.writeAsStringSync(text);
 }
 
 /// Sets NSSupportsLiveActivities and the tap URL scheme. Returns `false`

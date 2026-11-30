@@ -79,10 +79,15 @@ enum LiveUpdateIssueCode {
   /// or more, which the status bar chip may cut.
   shortCriticalTextTooLong,
 
-  /// iOS: a Dynamic Island choice ([IosLiveUpdateOptions.compactLeading],
-  /// `compactTrailing` or `minimal`) whose data is missing; the island shows
-  /// its fallback.
+  /// iOS: a choice for a small area ([IosLiveUpdateOptions.compactLeading],
+  /// `compactTrailing`, `minimal`, `expandedTrailing` or
+  /// `lockScreenTrailing`) whose data is missing, or that the area does not
+  /// use; the area shows its default.
   islandContentMissing,
+
+  /// iOS: an [IosLiveUpdateOptions.secondaryRow] that is not shown: its data
+  /// is missing, or the layout shown is not the standard or timer one.
+  secondaryRowNotShown,
 
   /// [LiveUpdateContent.endedContent] that is never shown: there is no
   /// [LiveUpdateContent.endAt] (nor, on iOS, a
@@ -232,31 +237,88 @@ List<LiveUpdateIssue> checkContent(
     );
   }
 
-  // Dynamic Island choices.
+  // Secondary row: shown below the standard row or the timer header.
+  if (content.ios?.secondaryRow case final row?) {
+    final shown = missing != null
+        ? 'standard'
+        : switch (layout) {
+            null || IosLiveUpdateLayout.standard => 'standard',
+            final l => l.value,
+          };
+    final rowMissing = switch (row) {
+      IosLiveUpdateRow.metrics when content.metrics.isEmpty => 'metrics',
+      IosLiveUpdateRow.stepper
+          when content.steps == null || content.steps!.labels.isEmpty =>
+        'steps (with labels)',
+      IosLiveUpdateRow.journey when content.journey == null => 'journey',
+      _ => null,
+    };
+    if (shown != 'standard' && shown != 'timer') {
+      add(
+        LiveUpdateIssueCode.secondaryRowNotShown,
+        info,
+        _ios,
+        'IosLiveUpdateOptions.secondaryRow is ${row.value}, but the layout '
+        'shown is $shown; only the standard and timer layouts add the row.',
+      );
+    } else if (rowMissing != null) {
+      add(
+        LiveUpdateIssueCode.secondaryRowNotShown,
+        warning,
+        _ios,
+        'IosLiveUpdateOptions.secondaryRow is ${row.value}, but the content '
+        'has no $rowMissing; no row is shown.',
+      );
+    }
+  }
+
+  // Choices for small areas.
+  final hasCaption = content.caption?.isNotEmpty ?? false;
   for (final (name, choice) in [
     ('compactLeading', content.ios?.compactLeading),
     ('compactTrailing', content.ios?.compactTrailing),
     ('minimal', content.ios?.minimal),
+    ('expandedTrailing', content.ios?.expandedTrailing),
+    ('lockScreenTrailing', content.ios?.lockScreenTrailing),
   ]) {
     if (choice == null) continue;
     final value = choice.value;
+    final lockScreen = name == 'lockScreenTrailing';
+    // Areas next to one that already shows the title (and the progress).
+    final unused = lockScreen
+        ? (value == 'title' || value == 'progress')
+        : name == 'expandedTrailing' && value == 'title';
     final lacks = switch (value) {
+      _ when unused => null,
       'progress' when !hasProgress => 'no progress',
       'timer' when content.timer == null => 'no timer',
       'body' when content.body == null => 'no body',
+      'caption' when !hasCaption => 'no caption',
       _
           when value.startsWith('extra:') &&
               !extra.containsKey(value.substring('extra:'.length)) =>
         'no extra value "${value.substring('extra:'.length)}"',
       _ => null,
     };
-    if (lacks != null) {
+    final where = lockScreen
+        ? 'the Lock Screen row shows its default there'
+        : 'the Dynamic Island shows its fallback';
+    if (unused) {
       add(
         LiveUpdateIssueCode.islandContentMissing,
         info,
         _ios,
-        'IosLiveUpdateOptions.$name is ${choice.value}, but the content has '
-        '$lacks; the Dynamic Island shows its fallback.',
+        'IosLiveUpdateOptions.$name is $value, which '
+        '${lockScreen ? 'the row' : 'the center of the expanded island'} '
+        'already shows; $where.',
+      );
+    } else if (lacks != null) {
+      add(
+        LiveUpdateIssueCode.islandContentMissing,
+        info,
+        _ios,
+        'IosLiveUpdateOptions.$name is $value, but the content has $lacks; '
+        '$where.',
       );
     }
   }
@@ -514,7 +576,8 @@ const _contentStateKeys = {
   'image', 'actions', 'extra', 'extraImages', 'timerStart', 'timerEnd',
   'compactTrailing', 'compactLeading', 'minimal', 'tintArgb',
   'backgroundArgb', 'foregroundArgb', 'layout', 'metrics', 'steps',
-  'journey', 'publicContent', 'endedContent',
+  'journey', 'publicContent', 'endedContent', 'caption', 'secondaryRow',
+  'expandedTrailing', 'lockScreenTrailing', 'showThumbnail', 'bodyMaxLines',
 };
 
 /// The name the image store gives a picture: `lu_`, 32 hex digits, `.png`.

@@ -119,6 +119,32 @@ public class LiveUpdatesFallbackTest {
   }
 
   @Test
+  public void theCaptionIsAnotherLineOfTheExpandedNotification() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Order\",\"body\":\"On the way\",\"caption\":\"Order #1234\","
+                + "\"steps\":{\"labels\":[\"Placed\",\"Preparing\"],\"current\":1},"
+                + "\"publicContent\":{\"title\":\"Delivery\"}}");
+    Notification n = shown(id);
+    assertEquals("On the way", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    assertNull(n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+    assertEquals(
+        "On the way\nOrder #1234\n2/2 Preparing",
+        n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString());
+    assertNull(n.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT));
+    assertNull(n.publicVersion.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+    // Without a body, the caption is the text and the detail the second line.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Order\",\"caption\":\"Order #1234\","
+                    + "\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
+    assertEquals("Order #1234", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    assertEquals(
+        "Order #1234\nA \u2192 B", n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString());
+  }
+
+  @Test
   public void stepsUseTheProgressBar() throws Exception {
     String id =
         LiveUpdatesBridge.start(

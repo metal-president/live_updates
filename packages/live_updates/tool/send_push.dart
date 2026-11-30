@@ -6,6 +6,8 @@
 //     --key AuthKey_KEY123.p8 --bundle-id com.example.app --sandbox \
 //     --token <push or push-to-start token> --event start \
 //     --content '{"title":"Order #1","body":"Preparing","progress":0.1,"route":"/orders/1"}'
+//   (content-state keys are those of LiveUpdateContent, for example
+//    "caption":"2 items" or "secondaryRow":"metrics" with "metrics":[...])
 //
 // APNs broadcast (iOS 18; needs Broadcast Capability for the App ID):
 //   dart run tool/send_push.dart apns-channel --action create --sandbox \
@@ -20,7 +22,7 @@
 // FCM to Android (data message handled by live_updates_fcm):
 //   dart run tool/send_push.dart fcm --service-account sa.json \
 //     --fid <Firebase Installation ID> --event update --id order-1 \
-//     --content '{"title":"Order #1","progress":0.5}'
+//     --content '{"title":"Order #1","caption":"2 items","progress":0.5}'
 //
 // FCM to iOS Live Activity (FCM forwards to APNs):
 //   dart run tool/send_push.dart fcm-ios --service-account sa.json \

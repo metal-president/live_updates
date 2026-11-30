@@ -960,6 +960,11 @@ final class IosLiveUpdateOptions {
   /// Choosing something other than [IosIslandContent.timer] means the
   /// standard layout no longer shows the timer (while the chosen content is
   /// present).
+  ///
+  /// The timer, metrics, stepper and journey layouts ignore it. The
+  /// [LiveUpdateContent.publicContent] and [LiveUpdateContent.endedContent]
+  /// views show the standard row, and with it this choice, whatever the
+  /// layout.
   final IosIslandContent? lockScreenTrailing;
 
   /// Whether the generated widget shows the image or icon on the Lock Screen

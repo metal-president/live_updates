@@ -1187,10 +1187,11 @@ LiveUpdateContent(
     already shows; any other choice replaces the timer. A body or caption
     chosen there moves next to the title.
   - The `publicContent` and `endedContent` views always show the standard
-    row, whatever the layout, with their own data: the public view shows
-    an icon choice, a body choice when `publicContent` has a body and a
-    timer choice with `keepTimer` (never a caption or extra value), and the
-    ended view only a body choice.
+    row, and with it the `lockScreenTrailing` choice, whatever the layout,
+    with their own data: the public view shows an icon choice, a body
+    choice when `publicContent` has a body and a timer choice with
+    `keepTimer` (never a caption or extra value), and the ended view only a
+    body choice.
   - [`check()`](#check-content-in-tests) reports a row or choice that is
     not shown.
 - **Hidden and ended content:** like the body, the caption shows on the

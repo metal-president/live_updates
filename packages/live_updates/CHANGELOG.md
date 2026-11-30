@@ -3,6 +3,8 @@
 - `check()` reports an `IosLiveUpdateOptions.lockScreenTrailing` choice
   that the layout shown does not use (the timer, metrics, stepper and
   journey layouts), as `LiveUpdateIssueCode.islandContentMissing` (info).
+- Docs: the `publicContent` and `endedContent` views show the standard
+  row, and with it the `lockScreenTrailing` choice, whatever the layout.
 
 ## 0.5.5
 

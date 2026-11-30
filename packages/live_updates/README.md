@@ -159,7 +159,10 @@ With `--no-xcode` only the widget sources are written. Then, in Xcode:
    targets and set `LiveUpdatesAppGroup` to that group in both Info.plist
    files.
 5. In the widget's `Info.plist`, add `LiveUpdatesWidget` as a Boolean set to
-   YES, so the plugin checks that this extension supports the running iOS.
+   YES, so the plugin checks that this extension supports the running iOS,
+   and `LiveUpdatesTemplateVersion` as a Number (the value in the generated
+   `ios/LiveUpdatesWidget/Info.plist`), so `LiveUpdates.diagnose()` can tell
+   whether the widget files match the plugin.
 6. In the Runner target, move the *Embed Foundation Extensions* build phase
    above *Thin Binary*; otherwise Flutter builds fail with a build cycle.
 7. In the project's Info tab, under Configurations, give each build
@@ -450,8 +453,11 @@ show (see [Android display modes](#android-display-modes)).
 A layout whose data is missing falls back to `standard`. The expanded Dynamic
 Island shows the metrics, steps or journey of the chosen layout in place of
 the body (there is no room for both), and buttons stay at the bottom of every
-layout. The layout can change with each update. For a layout of your own, see
-[Custom layouts](#custom-layouts).
+layout. The layout can change with each update. To add a caption or a
+metrics, stepper or journey row under the standard layout, or to change what
+shows next to the title, see
+[Adjusting the built-in layouts](#adjusting-the-built-in-layouts). For a
+layout of your own, see [Custom layouts](#custom-layouts).
 
 ### Timers
 
@@ -996,7 +1002,7 @@ const LiveUpdateContent(
   extra: {'gate': 'B12'},
   ios: IosLiveUpdateOptions(
     compactLeading: IosIslandContent.timer,           // default: icon
-    compactTrailing: IosIslandContent.extra('gate'), // or progress, title, body
+    compactTrailing: IosIslandContent.extra('gate'), // or progress, title, body, caption
     minimal: IosIslandContent.progress,               // or icon, ...
   ),
 );
@@ -1131,7 +1137,10 @@ and the Android layouts are `live_update_delivery*.xml` in its
 
 Before writing a layout of your own, check whether these options cover it.
 All of them are optional and leave the built-in layouts as they are when
-unset.
+unset. The generated widget files draw them: after updating live_updates,
+run `dart run live_updates:create ios` again (it keeps the files that are
+yours to edit). Older widget files ignore the options, and
+[`LiveUpdates.diagnose()`](#diagnose-the-setup) reports them.
 
 ```dart
 LiveUpdateContent(
@@ -1153,42 +1162,39 @@ LiveUpdateContent(
 
 | Option | iOS | Android |
 | --- | --- | --- |
-| `LiveUpdateContent.caption` | One more line below the body, in a smaller font: in the standard layout, the headers of the other layouts and, with the standard or timer layout and no secondary row, the expanded Dynamic Island. `IosIslandContent.caption` shows it in a small area. | The notification text when there is no body; otherwise the sub text on Android 16+ (Live Update and ongoing modes), or another line of the expanded notification (classic mode and Android 15 and earlier). A custom layout shows it in `live_update_caption`. |
+| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | The notification text when there is no body; otherwise the sub text on Android 16+ (Live Update and ongoing modes), or another line of the expanded notification (classic mode and Android 15 and earlier). A custom layout shows it in `live_update_caption`. |
 | `IosLiveUpdateOptions.secondaryRow` | The metrics, stepper or journey as a row below the standard layout (or the header of the timer layout), above the buttons. | Not available: Android already shows the metrics, steps and journey (as text, progress segments or Android 17 `MetricStyle`). |
 | `IosLiveUpdateOptions.expandedTrailing` | What the trailing side of the expanded Dynamic Island shows (default: the timer, else the progress in percent). | Not available (no Dynamic Island). |
-| `IosLiveUpdateOptions.lockScreenTrailing` | What the standard layout shows next to the title (default: the timer). | Not available: the system draws the notification header (the timer is its chronometer). |
+| `IosLiveUpdateOptions.lockScreenTrailing` | What the standard layout shows next to the title (default: the timer). | Not available: live_updates uses the system notification templates (the timer is the notification's chronometer). |
 | `IosLiveUpdateOptions.showThumbnail` | `false` hides the image or icon on the Lock Screen. | Not available: the large icon is `image`, so leave out `image` instead. |
-| `IosLiveUpdateOptions.bodyMaxLines` | Lines of the body in the standard layout, 1 to 3 (default 2, or 1 with a caption or a secondary row). | Not available: the system decides how many lines show. |
+| `IosLiveUpdateOptions.bodyMaxLines` | Lines of the body in the standard layout, 1 to 3 (default 2, or 1 with a caption or a secondary row). | Not available: live_updates uses the system notification templates. |
 
-- **Generate the widget again:** the options are drawn by the generated
-  widget files, so after updating live_updates run
-  `dart run live_updates:create ios` again (it keeps the files that are
-  yours to edit). Older widget files ignore the new options;
-  [`LiveUpdates.diagnose()`](#diagnose-the-setup) reports them.
-- **Height:** the Lock Screen view is at most 160 points high
-  ([source][ios-hig-specs]), and the system may truncate taller content
-  ([source][ios-activitykit]). The standard layout with a
-  caption, a metrics row and two buttons just fits at the default text
-  size, so with a secondary row keep the other parts short, and prefer
-  `bodyMaxLines: 1`. Check your content in the
-  [Xcode previews](#xcode-previews) and on a device with larger text.
-- **Fallbacks:** a `secondaryRow` without its data adds no row and is
-  ignored by the metrics, stepper and journey layouts, which already show
-  their data; with `IosLiveUpdateRow.journey` the standard layout leaves
-  out its own progress bar. A small-area choice without its data shows the
-  default. `lockScreenTrailing` does not use `title` or `progress`, and a
-  choice other than `timer` replaces the timer of the standard layout.
-  [`check()`](#check-content-in-tests) reports a secondary row or a
-  small-area choice that is not shown.
+- **Height:** the standard layout with a caption, a metrics row and two
+  buttons just fits the Lock Screen height limit (see
+  [Platform limits](#platform-limits)) at the default text size. With a
+  secondary row, keep the other parts short and prefer `bodyMaxLines: 1`.
+  Check the [Xcode previews](#xcode-previews) and a device with larger
+  text.
+- **Fallbacks:**
+  - `secondaryRow` adds a row only to the standard and timer layouts, and
+    only when its data is set. With `IosLiveUpdateRow.journey`, the
+    standard layout leaves out its own progress bar.
+  - A `compactLeading`, `compactTrailing`, `minimal`, `expandedTrailing` or
+    `lockScreenTrailing` choice whose data is missing shows the default.
+  - `lockScreenTrailing` ignores `IosIslandContent.title` and
+    `IosIslandContent.progress`, which the row already shows; any other
+    choice replaces the timer. A body or caption chosen there moves next to
+    the title.
+  - [`check()`](#check-content-in-tests) reports a row or choice that is
+    not shown.
 - **Hidden and ended content:** like the body, the caption shows on the
   Lock Screen unless the system hides sensitive content there; then a
   `publicContent` is shown without the caption and the secondary row. From
   `endAt` on, `endedContent` has neither. `showThumbnail` and `bodyMaxLines`
   still apply there.
-- **Android:** Live Updates allow only the standard, `BigTextStyle`,
-  `CallStyle`, `ProgressStyle` and `MetricStyle` templates and no custom
-  views ([source][android-live-update]), so live_updates places the caption
-  in the text of those templates.
+- **Android:** Live Updates allow only system templates and no custom
+  views ([source][android-live-update]), so the caption goes into their
+  text.
 
 ### Customizing the iOS widget
 
@@ -1421,8 +1427,8 @@ the canvas.
 The samples, one per built-in layout and one with a caption and a
 secondary row, are in `LiveUpdatesViews.swift`
 (`LiveUpdatesAttributes.ContentState.previewStandard`, `previewTimer`,
-`previewMetrics`, `previewStepper`, `previewJourney` and `previewCaption`),
-in debug builds only. They use SF Symbols instead of images, since images come from the App
+`previewMetrics`, `previewStepper`, `previewJourney` and
+`previewCaption`), in debug builds only. They use SF Symbols instead of images, since images come from the App
 Group of the running app. The previews need iOS 17 in the canvas
 ([source][apple-widget-preview]); they are marked `@available(iOS 17.0, *)`,
 so the widget still supports iOS 16.2.
@@ -1545,8 +1551,10 @@ void main() {
 It reports what this package does with the content and the documented
 limits, for example:
 
-- an iOS layout whose data is missing (it falls back to `standard`), and a
-  Dynamic Island choice whose data is missing;
+- an iOS layout whose data is missing (it falls back to `standard`), a
+  `secondaryRow` that is not shown, and a choice for a small area (Dynamic
+  Island, `lockScreenTrailing`) whose data is missing or that the area does
+  not use;
 - more than three metrics, more than three buttons (Android), a
   `criticalMetric` that is not one of the shown metrics (Android), a
   `steps.current` outside the labels, empty stage

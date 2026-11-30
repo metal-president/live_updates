@@ -35,7 +35,7 @@ On the server:
 ## One content JSON
 
 Build the content once. Keys are those of `LiveUpdateContent` (see the
-package README): `title`, `body`, `progress`, `route`, `timerEnd` /
+package README): `title`, `body`, `caption`, `progress`, `route`, `timerEnd` /
 `timerStart` (seconds since 1970), `metrics`, `steps`, `journey`, `actions`,
 `extra`, `publicContent` (what a locked device shows while it hides
 sensitive content: `{"title": ..., "body": ..., "keepProgress": true,
@@ -46,8 +46,9 @@ sensitive content: `{"title": ..., "body": ..., "keepProgress": true,
 "secret"` or `androidLayout` / `androidExpandedLayout` (a custom layout of
 the app, which shows `extra` values; see "Customizing the Android
 notification" in the package README), and the iOS options `layout` /
-`compactLeading` / `compactTrailing` / `minimal` / `tintArgb` /
-`backgroundArgb` / `foregroundArgb`. Each platform ignores the keys it does not use. iOS
+`compactLeading` / `compactTrailing` / `minimal` / `expandedTrailing` /
+`lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /
+`tintArgb` / `backgroundArgb` / `foregroundArgb`. Each platform ignores the keys it does not use. iOS
 requires `title`, and `extra` must map strings to strings, or the activity
 rejects the content.
 
@@ -174,8 +175,9 @@ activity token for that key (or the push-to-start token to start one).
   `end` stays on the Lock Screen: leave out `actions`, `timerStart` and
   `timerEnd` (and timer or stopwatch metrics), as `LiveUpdate.end` does.
 - A push replaces the whole content state: send every field that should stay,
-  including `extra`, `layout`, `metrics`, `steps`, `journey`,
-  `publicContent`, `endedContent`, `compactTrailing` and `minimal`.
+  including `extra`, `caption`, `layout`, `secondaryRow`, `metrics`,
+  `steps`, `journey`, `publicContent`, `endedContent`, `compactTrailing`,
+  `minimal` and the other iOS options.
 - Delete the activity token once the update has ended; it cannot be used
   again.
 

@@ -1222,6 +1222,13 @@ public class LiveUpdatesBridgeTest {
                 "{\"title\":\"Trip\",\"body\":\"\",\"caption\":\"Order #1234\"}"));
     assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
     assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    // A long caption is cut as the detail text is.
+    String longCaption = new String(new char[200]).replace('\0', 'x');
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"B\",\"caption\":\"" + longCaption + "\"}"));
+    assertTrue(text(n, Notification.EXTRA_SUB_TEXT).length() <= 81);
     // A caption that is not a string (from a remote payload) is left out.
     n =
         shown(

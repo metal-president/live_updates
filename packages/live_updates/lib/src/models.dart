@@ -56,7 +56,8 @@ final class LiveUpdateContent {
   /// on Android 16+ (except [AndroidLiveUpdateMode.classic]) the others are
   /// the sub text, otherwise more lines of the expanded notification. A
   /// custom layout shows it in the `TextView` with the id
-  /// `live_update_caption`.
+  /// `live_update_caption`. Android uses at most 80 characters of it in the
+  /// notification text (as for the text made from steps and the journey).
   ///
   /// Like the body, it is shown on the Lock Screen unless the system hides
   /// sensitive content there: with a [publicContent], that content is shown
@@ -972,8 +973,9 @@ final class IosLiveUpdateOptions {
   /// Most lines of the body in the standard layout's Lock Screen row,
   /// clamped to 1–3. `null` is 2, or 1 when the content has a
   /// [LiveUpdateContent.caption] or a [secondaryRow] applies, so that the
-  /// presentation stays within the height the system allows (taller content
-  /// is cut off). The headers of the other layouts always show one line.
+  /// presentation stays within the height the system allows (the system may
+  /// truncate taller content). The headers of the other layouts always show
+  /// one line.
   /// Android has no counterpart: the system decides how many lines show.
   final int? bodyMaxLines;
 

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.7
 
 - `IosLiveUpdateOptions.expandedLeading`: what the leading side of the
   expanded Dynamic Island shows (default: the icon), with the same choices

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.5
 
 - `LiveUpdateContent.caption`: one more short line, such as an order
   number. iOS shows it below the body in the built-in layouts (and

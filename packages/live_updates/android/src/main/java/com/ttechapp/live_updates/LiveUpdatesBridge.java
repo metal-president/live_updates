@@ -1808,7 +1808,7 @@ public final class LiveUpdatesBridge {
     Object captionValue = content.opt("caption");
     String caption =
         captionValue instanceof String && !((String) captionValue).isEmpty()
-            ? (String) captionValue
+            ? clip((String) captionValue)
             : null;
     String detail = custom != null ? null : detailText(content, !metrics);
     List<String> lines = new ArrayList<>();

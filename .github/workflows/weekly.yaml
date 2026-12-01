@@ -5,7 +5,7 @@ name: Weekly
 # stable release. Pull request CI runs on the stable version in .fvmrc only.
 on:
   schedule:
-    - cron: "0 3 * * 1"
+    - cron: "23 0 * * 4"
   workflow_dispatch:
 
 permissions:

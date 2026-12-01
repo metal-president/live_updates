@@ -1,0 +1,98 @@
+name: Weekly
+
+# The analysis, the tests and the example builds on the latest Flutter beta,
+# once a week and on demand, to find breaking changes before they reach a
+# stable release. Pull request CI runs on the stable version in .fvmrc only.
+on:
+  schedule:
+    - cron: "23 0 * * 4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze-test-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: beta
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze packages tool
+      - name: Check README code examples
+        run: |
+          dart run tool/check_readme_snippets.dart
+          flutter analyze build/readme_snippets
+      # For the tests of the create ios script (test/add_target_test.dart).
+      - run: gem install --user-install --no-document xcodeproj --version 1.27.0
+      - run: flutter test
+        working-directory: packages/live_updates
+      - run: flutter test
+        working-directory: packages/live_updates_fcm
+
+  build-android-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: beta
+      - run: flutter --version
+      - run: flutter build apk --debug
+        working-directory: packages/live_updates/example
+
+  build-ios-beta:
+    runs-on: macos-latest
+    # A hung beta toolchain must not hold a macOS runner for hours.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        dependency-manager: [swiftpm, cocoapods]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: beta
+      - run: flutter --version
+      - run: xcodebuild -version
+      - run: flutter build ios --simulator --debug
+        if: matrix.dependency-manager == 'swiftpm'
+        working-directory: packages/live_updates/example
+      # A new app with Swift Package Manager turned off, so the plugins
+      # are built with CocoaPods as such an app builds them.
+      - name: Build a new app with CocoaPods
+        if: matrix.dependency-manager == 'cocoapods'
+        run: |
+          flutter config --no-enable-swift-package-manager
+          app="$RUNNER_TEMP/cocoapods_app"
+          flutter create --platforms=ios --org com.example --project-name cocoapods_app "$app"
+          # Depend on every plugin of this checkout that has a podspec.
+          python3 - "$app/pubspec.yaml" packages/*/ios/*.podspec <<'PY'
+          import os, sys
+          names = sorted({spec.split('/')[1] for spec in sys.argv[2:]})
+          deps = ''.join(f'  {n}:\n    path: {os.getcwd()}/packages/{n}\n' for n in names)
+          path = sys.argv[1]
+          text = open(path).read().replace('dependencies:\n', 'dependencies:\n' + deps, 1)
+          open(path, 'w').write(text + '\ndependency_overrides:\n' + deps)
+          PY
+          cd "$app"
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' ios/Runner.xcodeproj/project.pbxproj
+          flutter build ios --simulator --debug
+          # pod install ran only if the build used CocoaPods.
+          test -f ios/Podfile.lock

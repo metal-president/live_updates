@@ -7,14 +7,14 @@
 
   <application>
     <receiver
-      android:name="com.ttechapp.live_updates.LiveUpdatesDismissReceiver"
+      android:name="com.t_tech_app.live_updates.LiveUpdatesDismissReceiver"
       android:exported="false" />
     <receiver
-      android:name="com.ttechapp.live_updates.LiveUpdatesActionReceiver"
+      android:name="com.t_tech_app.live_updates.LiveUpdatesActionReceiver"
       android:exported="false" />
     <!-- Scheduled live updates: alarms, and events that drop or move them. -->
     <receiver
-      android:name="com.ttechapp.live_updates.LiveUpdatesScheduleReceiver"
+      android:name="com.t_tech_app.live_updates.LiveUpdatesScheduleReceiver"
       android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />

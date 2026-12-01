@@ -79,7 +79,7 @@ enum LiveUpdateDiagnosticCheck {
   /// [LiveUpdateContent.endAt].
   exactAlarms,
 
-  /// Android: the `com.ttechapp.live_updates.default_icon` meta-data.
+  /// Android: the `com.t_tech_app.live_updates.default_icon` meta-data.
   defaultIcon,
 }
 
@@ -218,6 +218,9 @@ bool _listEquals<T>(List<T> a, List<T> b) {
   }
   return true;
 }
+
+const _defaultIconMeta = 'com.t_tech_app.live_updates.default_icon';
+const _formerDefaultIconMeta = 'com.ttechapp.live_updates.default_icon';
 
 const _ok = LiveUpdateDiagnosticStatus.ok;
 const _warning = LiveUpdateDiagnosticStatus.warning;
@@ -718,9 +721,26 @@ LiveUpdateDiagnostics androidDiagnostics(
       add(
         LiveUpdateDiagnosticCheck.defaultIcon,
         _warning,
-        'The com.ttechapp.live_updates.default_icon meta-data is not a '
-            'drawable or mipmap, so the app icon is used for content without an icon.',
+        'The $_defaultIconMeta meta-data is not a drawable or mipmap, so the '
+            'app icon is used for content without an icon.',
         'Set it to android:resource="@drawable/...".',
+      );
+    case 'formerName':
+      add(
+        LiveUpdateDiagnosticCheck.defaultIcon,
+        _warning,
+        'The default icon meta-data uses its former name, '
+            '$_formerDefaultIconMeta, which is still read for now.',
+        'Rename it to $_defaultIconMeta.',
+      );
+    case 'formerNameInvalid':
+      add(
+        LiveUpdateDiagnosticCheck.defaultIcon,
+        _warning,
+        'The $_formerDefaultIconMeta meta-data is not a drawable or mipmap, '
+            'so the app icon is used for content without an icon.',
+        'Rename it to $_defaultIconMeta and set it to '
+            'android:resource="@drawable/...".',
       );
     default:
       add(

@@ -312,28 +312,28 @@ public final class LiveUpdatesBridge: NSObject {
     return activity.id
   }
 
-  /// UserDefaults key with the ids of activities this app ended, so a later
-  /// `dismissed` state is not mistaken for the user's dismissal (kept across
-  /// launches, pruned to the activities the system still lists).
-  static let endedIdsKey = "live_updates.endedIds"
+  /// Stored ids of activities this app ended, so a later `dismissed` state
+  /// is not mistaken for the user's dismissal (kept across launches, pruned
+  /// to the activities the system still lists).
+  static let endedIdsName = "endedIds"
   private static let endedLock = NSLock()
 
   static func noteEndedByApp(_ id: String) {
     endedLock.lock()
     defer { endedLock.unlock() }
-    var ids = Set(UserDefaults.standard.stringArray(forKey: endedIdsKey) ?? [])
+    var ids = Set(storedValue(endedIdsName) as? [String] ?? [])
     if #available(iOS 16.2, *) {
       let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
       ids = ids.filter { listed.contains($0) }
     }
     ids.insert(id)
-    UserDefaults.standard.set(Array(ids), forKey: endedIdsKey)
+    store(endedIdsName, Array(ids))
   }
 
   static func endedByApp(_ id: String) -> Bool {
     endedLock.lock()
     defer { endedLock.unlock() }
-    return UserDefaults.standard.stringArray(forKey: endedIdsKey)?.contains(id) ?? false
+    return (storedValue(endedIdsName) as? [String])?.contains(id) ?? false
   }
 
   /// Ends `activity` and removes it from the screen at once.
@@ -659,9 +659,6 @@ public final class LiveUpdatesBridge: NSObject {
     }
   }
 
-  /// UserDefaults key where presses wait until Dart listens (persisted so a
-  /// press that launched the app in the background is not lost).
-  static let pendingActionsKey = "live_updates.pendingActions"
   private static var actionHandler: ((String) -> Void)?
   /// Activities whose presses Dart takes; `nil` for all (`onAction`). Other
   /// presses stay queued for the background handler.
@@ -707,11 +704,8 @@ public final class LiveUpdatesBridge: NSObject {
   /// the background handler.
   @objc public static func requeueActions(_ presses: [String]) {
     onMain {
-      let defaults = UserDefaults.standard
       // In front: they were pressed before anything queued since.
-      defaults.set(
-        presses + (defaults.stringArray(forKey: pendingActionsKey) ?? []),
-        forKey: pendingActionsKey)
+      pendingActions = presses + pendingActions
       drainActions()
       if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
     }
@@ -746,17 +740,16 @@ public final class LiveUpdatesBridge: NSObject {
 
   /// Whether presses wait for the background handler (no Dart listener).
   static var hasQueuedBackgroundActions: Bool {
-    (UserDefaults.standard.stringArray(forKey: pendingActionsKey) ?? []).contains { !dartTakes($0) }
+    pendingActions.contains { !dartTakes($0) }
   }
 
   /// Hands Dart the queued presses it takes; the rest stay queued.
   static func drainActions() {
     guard let handler = actionHandler else { return }
-    let defaults = UserDefaults.standard
-    let pending = defaults.stringArray(forKey: pendingActionsKey) ?? []
+    let pending = pendingActions
     let taken = pending.filter(dartTakes)
     guard !taken.isEmpty else { return }
-    defaults.set(pending.filter { !dartTakes($0) }, forKey: pendingActionsKey)
+    pendingActions = pending.filter { !dartTakes($0) }
     taken.forEach(handler)
   }
 
@@ -784,10 +777,7 @@ public final class LiveUpdatesBridge: NSObject {
       case let state = activity.content.state,
       state.actions.contains(where: { $0.id == actionId })
     else { return false }
-    let defaults = UserDefaults.standard
-    var pending = defaults.stringArray(forKey: pendingActionsKey) ?? []
-    pending.append("\(activityId)\n\(actionId)")
-    defaults.set(pending, forKey: pendingActionsKey)
+    pendingActions.append("\(activityId)\n\(actionId)")
     drainActions()
     if !startBackground {
       // Open-app press: the app's onAction listener should take it. If none
@@ -811,28 +801,27 @@ public final class LiveUpdatesBridge: NSObject {
 
   // MARK: - Background action handler
 
-  static let dispatcherKey = "live_updates.backgroundDispatcher"
-  static let handlerKey = "live_updates.backgroundHandler"
+  static let dispatcherName = "backgroundDispatcher"
+  static let handlerName = "backgroundHandler"
 
   /// Stores the Dart callback handles of the background action handler.
   @objc public static func setBackgroundActionHandler(_ dispatcher: Int64, handler: Int64) {
-    UserDefaults.standard.set(dispatcher, forKey: dispatcherKey)
-    UserDefaults.standard.set(handler, forKey: handlerKey)
+    store(dispatcherName, dispatcher)
+    store(handlerName, handler)
   }
 
   /// Raw callback handle of the background handler, or 0.
   @objc public static func backgroundActionHandler() -> Int64 {
-    Int64(UserDefaults.standard.integer(forKey: handlerKey))
+    (storedValue(handlerName) as? NSNumber)?.int64Value ?? 0
   }
 
   /// Removes and returns queued presses as `"<activity id>\n<action id>"`.
   @objc public static func takeQueuedActions() -> [String] {
     // The queue is also written on the main thread (enqueueAction).
     guard Thread.isMainThread else { return DispatchQueue.main.sync { takeQueuedActions() } }
-    let defaults = UserDefaults.standard
-    let pending = defaults.stringArray(forKey: pendingActionsKey) ?? []
+    let pending = pendingActions
     // Presses a Dart listener of the app takes are left to it.
-    defaults.set(pending.filter(dartTakes), forKey: pendingActionsKey)
+    pendingActions = pending.filter(dartTakes)
     takeCount += 1
     return pending.filter { !dartTakes($0) }
   }
@@ -846,7 +835,7 @@ public final class LiveUpdatesBridge: NSObject {
   }
 
   static func startBackgroundHandler() -> NSNumber {
-    let dispatcher = Int64(UserDefaults.standard.integer(forKey: dispatcherKey))
+    let dispatcher = (storedValue(dispatcherName) as? NSNumber)?.int64Value ?? 0
     guard dispatcher != 0,
       let runner = NSClassFromString("LiveUpdatesBackgroundRunner") as AnyObject?,
       let started = runner.perform(

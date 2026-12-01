@@ -669,7 +669,7 @@ final class LiveUpdateActionEvent {
 ///    come first),
 /// 2. [LiveUpdateContent.icon],
 /// 3. the platform default: on Android the drawable named by the
-///    `com.ttechapp.live_updates.default_icon` meta-data in the app
+///    `com.t_tech_app.live_updates.default_icon` meta-data in the app
 ///    manifest, else the app icon; on iOS a system symbol.
 ///
 /// When the chosen icon cannot be shown (a resource or asset that does not

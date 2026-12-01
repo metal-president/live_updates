@@ -459,6 +459,14 @@ void main() {
         of(_android(defaultIcon: 'unset')),
         containsPair(_C.defaultIcon, _S.ok),
       );
+      expect(
+        of(_android(defaultIcon: 'formerName')),
+        containsPair(_C.defaultIcon, _S.warning),
+      );
+      expect(
+        of(_android(defaultIcon: 'formerNameInvalid')),
+        containsPair(_C.defaultIcon, _S.warning),
+      );
     });
   });
 

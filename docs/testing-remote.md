@@ -24,7 +24,7 @@ with the steps below.
 ### Prerequisites
 
 - An Apple Developer account, the example's bundle id
-  (`com.ttechapp.liveUpdatesExample`, change it to one you own) and an APNs
+  (`com.t-tech-app.liveUpdatesExample`, change it to one you own) and an APNs
   auth key (`AuthKey_<KEYID>.p8`) with its Key ID and your Team ID.
 - The **Push Notifications** capability on the Runner target, and a signing
   team for both Runner and LiveUpdatesWidget.
@@ -43,7 +43,7 @@ with the steps below.
    cd packages/live_updates
    dart run tool/send_push.dart apns --sandbox \
      --team-id <TEAM_ID> --key-id <KEY_ID> --key AuthKey_<KEY_ID>.p8 \
-     --bundle-id com.ttechapp.liveUpdatesExample \
+     --bundle-id com.t-tech-app.liveUpdatesExample \
      --token <push-to-start token> --event start \
      --alert-title "Order placed" \
      --content '{"title":"Order #1","body":"Preparing","progress":0.1,"route":"/orders/1"}'
@@ -80,7 +80,7 @@ with the steps below.
 Tap handling alone can be checked on a simulator without APNs:
 
 ```bash
-xcrun simctl openurl booted "liveupdates-com.ttechapp.liveUpdatesExample://tap?route=%2Forders%2F42"
+xcrun simctl openurl booted "liveupdates-com.t-tech-app.liveUpdatesExample://tap?route=%2Forders%2F42"
 ```
 
 ### Troubleshooting
@@ -101,7 +101,7 @@ Notifications). It cannot be enabled from Xcode.
    ```bash
    dart run tool/send_push.dart apns-channel --action create --sandbox \
      --team-id <TEAM_ID> --key-id <KEY_ID> --key AuthKey_<KEY_ID>.p8 \
-     --bundle-id com.ttechapp.liveUpdatesExample
+     --bundle-id com.t-tech-app.liveUpdatesExample
    ```
 
    Add `--store-latest` to keep the latest message for up to 8 hours (for
@@ -125,7 +125,7 @@ Notifications). It cannot be enabled from Xcode.
 ### Prerequisites
 
 - A Firebase project with an Android app for the example's application id
-  (`com.ttechapp.live_updates_example`).
+  (`com.t_tech_app.live_updates_example`).
 - In the example: `flutterfire configure` (or add `google-services.json`), add
   `firebase_core`, `firebase_messaging` and `live_updates_fcm`, then:
 

@@ -560,9 +560,12 @@ Each place shows the first icon that is set:
 
   ```xml
   <meta-data
-      android:name="com.ttechapp.live_updates.default_icon"
+      android:name="com.t_tech_app.live_updates.default_icon"
       android:resource="@drawable/ic_stat_parcel" />
   ```
+
+  Versions before 0.6.0 named it `com.ttechapp.live_updates.default_icon`.
+  That name is still read, and `LiveUpdates.diagnose()` asks you to rename it.
 
 - **Not found:** an icon that cannot be shown (a missing resource or asset,
   a symbol as the Android small icon, or an asset a push names before the

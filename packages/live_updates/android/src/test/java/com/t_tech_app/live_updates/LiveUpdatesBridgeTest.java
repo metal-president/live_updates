@@ -1,4 +1,4 @@
-package com.ttechapp.live_updates;
+package com.t_tech_app.live_updates;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -913,6 +913,23 @@ public class LiveUpdatesBridgeTest {
         LiveUpdatesBridge.start(
             "{\"title\":\"A\",\"icon\":{\"native\":\"ic_dialog_info\"},\"androidSmallIcon\":\"ic_x\"}");
     assertEquals(android.R.drawable.ic_menu_add, shown(id).getSmallIcon().getResId());
+  }
+
+  @Test
+  public void theFormerNameOfTheDefaultIconMetaDataIsStillRead() throws Exception {
+    android.os.Bundle meta = new android.os.Bundle();
+    meta.putInt(LiveUpdatesBridge.FORMER_DEFAULT_ICON_META, android.R.drawable.ic_menu_add);
+    shadowOf(app.getPackageManager())
+        .getInternalMutablePackageInfo(app.getPackageName())
+        .applicationInfo
+        .metaData = meta;
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    assertEquals(android.R.drawable.ic_menu_add, shown(id).getSmallIcon().getResId());
+    // The current name wins.
+    meta.putInt(LiveUpdatesBridge.DEFAULT_ICON_META, android.R.drawable.ic_menu_delete);
+    LiveUpdatesBridge.engineAttached(app); // Reads the meta-data again.
+    id = LiveUpdatesBridge.start("{\"title\":\"B\"}");
+    assertEquals(android.R.drawable.ic_menu_delete, shown(id).getSmallIcon().getResId());
   }
 
   @Test

@@ -14,7 +14,7 @@ Future<void> main() async {
   );
   await JniGenerator(
     input: Input(
-      classes: ['com.ttechapp.live_updates.LiveUpdatesBridge'],
+      classes: ['com.t_tech_app.live_updates.LiveUpdatesBridge'],
       sourcePath: [root.resolve('android/src/main/java/')],
       androidSdk: AndroidSdk(
         addGradleDeps: true,

@@ -1,4 +1,4 @@
-package com.ttechapp.live_updates;
+package com.t_tech_app.live_updates;
 
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;

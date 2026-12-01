@@ -47,7 +47,7 @@ flutter:
   plugin:
     platforms:
       android:
-        package: com.ttechapp.live_updates
+        package: com.t_tech_app.live_updates
         pluginClass: LiveUpdatesPlugin
       ios:
         pluginClass: LiveUpdatesPlugin

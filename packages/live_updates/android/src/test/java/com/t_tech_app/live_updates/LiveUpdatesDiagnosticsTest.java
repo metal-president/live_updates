@@ -1,4 +1,4 @@
-package com.ttechapp.live_updates;
+package com.t_tech_app.live_updates;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -80,6 +80,19 @@ public class LiveUpdatesDiagnosticsTest {
     // A string resource cannot be a small icon.
     meta.putInt(LiveUpdatesBridge.DEFAULT_ICON_META, android.R.string.ok);
     assertEquals("invalid", LiveUpdatesBridge.defaultIconState(app));
+  }
+
+  @Test
+  public void reportsTheFormerNameOfTheDefaultIconMetaData() throws Exception {
+    Bundle meta = new Bundle();
+    meta.putInt(LiveUpdatesBridge.FORMER_DEFAULT_ICON_META, android.R.drawable.ic_dialog_alert);
+    app.getApplicationInfo().metaData = meta;
+    assertEquals("formerName", LiveUpdatesBridge.defaultIconState(app));
+    meta.putInt(LiveUpdatesBridge.FORMER_DEFAULT_ICON_META, android.R.string.ok);
+    assertEquals("formerNameInvalid", LiveUpdatesBridge.defaultIconState(app));
+    // The current name wins.
+    meta.putInt(LiveUpdatesBridge.DEFAULT_ICON_META, android.R.drawable.ic_dialog_alert);
+    assertEquals("valid", LiveUpdatesBridge.defaultIconState(app));
   }
 
   @Test

@@ -1,4 +1,4 @@
-package com.ttechapp.live_updates;
+package com.t_tech_app.live_updates;
 
 import android.Manifest;
 import android.app.Activity;
@@ -38,7 +38,6 @@ final class LiveUpdatesScheduler {
   static final String EXTRA_KEY = "com.ttechapp.live_updates.KEY";
 
   private static final String LOG_TAG = "live_updates";
-  private static final String PREFS = "com.ttechapp.live_updates";
   private static final String PREF_SCHEDULES = "schedules";
   /** Live update id -> {@code {"at", "json" (stale content, "" for none), "remote"}}. */
   private static final String PREF_ENDS = "ends";
@@ -418,7 +417,7 @@ final class LiveUpdatesScheduler {
   }
 
   private static SharedPreferences prefs(Context c) {
-    return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    return LiveUpdatesStore.prefs(c);
   }
 
   private static JSONObject read(Context c) {

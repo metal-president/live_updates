@@ -1,3 +1,38 @@
+## 0.6.0
+
+- **Breaking (Android):** the Java and Kotlin package of the plugin moves
+  from `com.ttechapp.live_updates` to `com.t_tech_app.live_updates`, after
+  the t-tech-app.com domain. Apps need no change (Flutter generates the
+  plugin registration), but keep rules or code that name the old package,
+  such as `LiveUpdatesBridge.EXTRA_ROUTE`, need the new name. Live updates
+  shown while the app is updated keep their content, but their buttons and
+  swipe-to-dismiss tracking work again only once the app updates or
+  replaces them. Scheduled live updates are set again after the update.
+- Android: the default icon meta-data is now
+  `com.t_tech_app.live_updates.default_icon`. The former name is still read,
+  and `LiveUpdates.diagnose()` warns about it.
+- Android: data the plugin keeps (scheduled live updates, dismissed keys,
+  queued button presses) that an app backup restored on another device is
+  dropped before first use. Before, scheduled live updates of the old device
+  appeared on the new one (at once when their time had passed), and keys
+  dismissed there stayed hidden.
+- iOS: what the plugin keeps (queued button presses, scheduled live
+  updates, the activities the app ended, the background handler) moves from
+  UserDefaults to files that backups leave out, so presses made on one
+  device no longer run on a device restored from its backup. The privacy
+  manifest no longer declares UserDefaults. Nothing is carried over from
+  earlier versions: presses still queued when the app updates are not run,
+  the background handler applies again once the app has registered it at
+  its next launch, and a live update scheduled before the update (iOS 26)
+  still starts on time but is not listed by `scheduled()` and, when it
+  starts, does not replace a live update with the same key. Likewise,
+  `startOrUpdate` does not bring back a key whose live update the app
+  ended before the update while the system still lists it as dismissed.
+- Example app: the Android application ID is
+  `com.t_tech_app.live_updates_example` and the iOS bundle ID
+  `com.t-tech-app.liveUpdatesExample` (App Group
+  `group.com.t-tech-app.liveUpdatesExample`).
+
 ## 0.5.7
 
 - `IosLiveUpdateOptions.expandedLeading`: what the leading side of the

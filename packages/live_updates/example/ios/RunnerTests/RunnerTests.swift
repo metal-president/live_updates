@@ -224,16 +224,15 @@ struct ContentStateDecodingTests {
 @Suite(.serialized)
 struct PressRoutingTests {
   init() {
-    let defaults = UserDefaults.standard
-    defaults.removeObject(forKey: LiveUpdatesBridge.pendingActionsKey)
+    LiveUpdatesBridge.pendingActions = []
     // No background handler: queued presses stay in the queue for checking.
-    defaults.removeObject(forKey: LiveUpdatesBridge.dispatcherKey)
+    LiveUpdatesBridge.store(LiveUpdatesBridge.dispatcherName, nil)
     LiveUpdatesBridge.engineDetached(1001)
     LiveUpdatesBridge.engineDetached(1002)
   }
 
   private var queued: [String] {
-    UserDefaults.standard.stringArray(forKey: LiveUpdatesBridge.pendingActionsKey) ?? []
+    LiveUpdatesBridge.pendingActions
   }
 
   /// Presses go to Dart only while the app is active (the test host is).
@@ -266,9 +265,21 @@ struct PressRoutingTests {
   }
 
   @Test func requeuedPressesGoFirst() async throws {
-    UserDefaults.standard.set(["u\nsecond"], forKey: LiveUpdatesBridge.pendingActionsKey)
+    LiveUpdatesBridge.pendingActions = ["u\nsecond"]
     LiveUpdatesBridge.requeueActions(["u\nfirst"])
     #expect(queued == ["u\nfirst", "u\nsecond"])
+  }
+
+  @Test func theQueueIsKeptOutOfBackups() throws {
+    LiveUpdatesBridge.pendingActions = ["u\nx"]
+    let url = try #require(LiveUpdatesBridge.storeURL(LiveUpdatesBridge.pendingActionsName))
+    let folder = url.deletingLastPathComponent()
+    let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+    #expect(values.isExcludedFromBackup == true)
+    #expect(FileManager.default.fileExists(atPath: url.path))
+    #expect(queued == ["u\nx"])
+    LiveUpdatesBridge.pendingActions = []
+    #expect(!FileManager.default.fileExists(atPath: url.path))
   }
 
   @Test func aDetachedEngineNoLongerTakesPresses() async throws {
@@ -301,7 +312,7 @@ struct PressRoutingTests {
 @MainActor
 struct ForgedURLTests {
   init() {
-    UserDefaults.standard.removeObject(forKey: LiveUpdatesBridge.pendingActionsKey)
+    LiveUpdatesBridge.pendingActions = []
   }
 
   @Test func otherSchemesAreNotHandled() {
@@ -312,7 +323,7 @@ struct ForgedURLTests {
     let url = URL(
       string: LiveUpdatesBridge.tapScheme + "://action?activity=forged&action=cancel")!
     #expect(LiveUpdatesBridge.handleURL(url))
-    #expect(UserDefaults.standard.stringArray(forKey: LiveUpdatesBridge.pendingActionsKey) == nil)
+    #expect(LiveUpdatesBridge.pendingActions.isEmpty)
   }
 
   @Test func aRouteNoActivityCarriesIsNotDelivered() {
@@ -380,7 +391,7 @@ struct ScheduleTests {
   }
 
   @Test func nothingScheduledIsAnEmptyList() throws {
-    UserDefaults.standard.removeObject(forKey: LiveUpdatesBridge.schedulesKey)
+    LiveUpdatesBridge.store(LiveUpdatesBridge.schedulesName, nil)
     let list = try JSONSerialization.jsonObject(
       with: Data(LiveUpdatesBridge.scheduledJson().utf8))
     #expect((list as? [Any])?.isEmpty == true)

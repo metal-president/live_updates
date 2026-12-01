@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DEVICE="${1:-}"
 ADB="${ADB:-adb}"
-PKG=com.ttechapp.live_updates_example
+PKG=com.t_tech_app.live_updates_example
 # A launch that never reports the Dart VM service hangs flutter test
 # forever, so each attempt gets ATTEMPT_SECONDS and there are three tries.
 ATTEMPT_SECONDS="${ATTEMPT_SECONDS:-600}"

@@ -1,4 +1,4 @@
-group = "com.ttechapp.live_updates"
+group = "com.t_tech_app.live_updates"
 version = "0.0.1"
 
 buildscript {
@@ -26,7 +26,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ttechapp.live_updates"
+    namespace = "com.t_tech_app.live_updates"
 
     compileSdk = 36
 

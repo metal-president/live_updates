@@ -1,4 +1,4 @@
-package com.ttechapp.live_updates;
+package com.t_tech_app.live_updates;
 
 import android.Manifest;
 import android.app.Activity;
@@ -10,7 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -58,6 +57,10 @@ import org.json.JSONObject;
  */
 @Keep
 public final class LiveUpdatesBridge {
+  // Intent actions and extras, and the names of stored data, keep the
+  // package's former name (com.ttechapp), so that intents and data of
+  // earlier versions still work after an update.
+
   /** Intent extra carrying the tap route. */
   public static final String EXTRA_ROUTE = "com.ttechapp.live_updates.ROUTE";
 
@@ -67,7 +70,10 @@ public final class LiveUpdatesBridge {
   static final String TAG_PREFIX = "live_updates/";
 
   /** Manifest meta-data naming the drawable used when no icon is given. */
-  static final String DEFAULT_ICON_META = "com.ttechapp.live_updates.default_icon";
+  static final String DEFAULT_ICON_META = "com.t_tech_app.live_updates.default_icon";
+
+  /** The former name of {@link #DEFAULT_ICON_META}, still read when that one is not set. */
+  static final String FORMER_DEFAULT_ICON_META = "com.ttechapp.live_updates.default_icon";
 
   private static final String LOG_TAG = "live_updates";
 
@@ -127,7 +133,6 @@ public final class LiveUpdatesBridge {
   @Nullable private static Set<String> actionFilter;
   private static final Object actionLock = new Object();
 
-  private static final String PREFS = "com.ttechapp.live_updates";
   private static final String PREF_PENDING_ACTIONS = "pendingActions";
   private static final String PREF_DISMISSED = "dismissedIds";
   private static final String PREF_INTENT_TOKEN = "intentToken";
@@ -745,7 +750,7 @@ public final class LiveUpdatesBridge {
   }
 
   private static SharedPreferences prefs(Context c) {
-    return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    return LiveUpdatesStore.prefs(c);
   }
 
   private static org.json.JSONArray readArray(SharedPreferences prefs, String key) {
@@ -2227,29 +2232,22 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * The drawable named by the {@link #DEFAULT_ICON_META} meta-data, else the app icon. A
-   * meta-data value that is not a drawable or mipmap is ignored with a warning: the system rejects
-   * a notification whose small icon cannot be loaded.
+   * The drawable named by the {@link #DEFAULT_ICON_META} meta-data (or {@link
+   * #FORMER_DEFAULT_ICON_META}), else the app icon. A meta-data value that is not a drawable or
+   * mipmap is ignored with a warning: the system rejects a notification whose small icon cannot be
+   * loaded.
    */
   static Icon defaultIcon(Context c) {
     int res = defaultIconRes;
     if (res == 0) {
-      try {
-        ApplicationInfo info =
-            c.getPackageManager()
-                .getApplicationInfo(c.getPackageName(), PackageManager.GET_META_DATA);
-        if (info.metaData != null && info.metaData.containsKey(DEFAULT_ICON_META)) {
-          res = info.metaData.getInt(DEFAULT_ICON_META, 0);
-          if (!isDrawable(c, res)) {
-            Log.w(
-                LOG_TAG,
-                DEFAULT_ICON_META
-                    + " must be android:resource=\"@drawable/...\"; using the app icon.");
-            res = 0;
-          }
+      android.os.Bundle meta = appMetaData(c);
+      String name = defaultIconMetaName(meta);
+      if (name != null) {
+        res = meta.getInt(name, 0);
+        if (!isDrawable(c, res)) {
+          Log.w(LOG_TAG, name + " must be android:resource=\"@drawable/...\"; using the app icon.");
+          res = 0;
         }
-      } catch (PackageManager.NameNotFoundException e) {
-        // Our own package: cannot happen.
       }
       if (res == 0) res = c.getApplicationInfo().icon;
       // An app without an icon: a system drawable, so the notification is still valid.
@@ -2262,16 +2260,35 @@ public final class LiveUpdatesBridge {
   /**
    * {@code "unset"} without the {@link #DEFAULT_ICON_META} meta-data, {@code "valid"} when it
    * names a drawable or mipmap, else {@code "invalid"} (the app icon is used, see {@link
-   * #defaultIcon}).
+   * #defaultIcon}). With only {@link #FORMER_DEFAULT_ICON_META}: {@code "formerName"} or {@code
+   * "formerNameInvalid"}.
    */
   static String defaultIconState(Context c) {
+    android.os.Bundle meta = appMetaData(c);
+    String name = defaultIconMetaName(meta);
+    if (name == null) return "unset";
+    boolean valid = isDrawable(c, meta.getInt(name, 0));
+    if (name.equals(FORMER_DEFAULT_ICON_META)) return valid ? "formerName" : "formerNameInvalid";
+    return valid ? "valid" : "invalid";
+  }
+
+  /** The default icon meta-data the app sets: the current name first, else the former one. */
+  @Nullable
+  private static String defaultIconMetaName(@Nullable android.os.Bundle meta) {
+    if (meta == null) return null;
+    if (meta.containsKey(DEFAULT_ICON_META)) return DEFAULT_ICON_META;
+    if (meta.containsKey(FORMER_DEFAULT_ICON_META)) return FORMER_DEFAULT_ICON_META;
+    return null;
+  }
+
+  @Nullable
+  private static android.os.Bundle appMetaData(Context c) {
     try {
-      ApplicationInfo info =
-          c.getPackageManager().getApplicationInfo(c.getPackageName(), PackageManager.GET_META_DATA);
-      if (info.metaData == null || !info.metaData.containsKey(DEFAULT_ICON_META)) return "unset";
-      return isDrawable(c, info.metaData.getInt(DEFAULT_ICON_META, 0)) ? "valid" : "invalid";
+      return c.getPackageManager()
+          .getApplicationInfo(c.getPackageName(), PackageManager.GET_META_DATA)
+          .metaData;
     } catch (PackageManager.NameNotFoundException e) {
-      return "unset"; // Our own package: cannot happen.
+      return null; // Our own package: cannot happen.
     }
   }
 

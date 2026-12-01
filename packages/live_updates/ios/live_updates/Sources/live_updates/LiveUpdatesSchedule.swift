@@ -10,8 +10,8 @@ import Foundation
 /// the start date and the request JSON of each scheduled activity
 /// (`schedulesKey`) and replaces the activity to change it.
 extension LiveUpdatesBridge {
-  /// UserDefaults key: activity id -> ["key", "at" (epoch seconds), "json"].
-  static let schedulesKey = "live_updates.schedules"
+  /// Stored as activity id -> ["key", "at" (epoch seconds), "json"].
+  static let schedulesName = "schedules"
 
   private static var scheduleUnavailableError: NSError {
     failure(.unsupported, "Scheduling live updates requires iOS 26 or later.")
@@ -269,9 +269,9 @@ extension LiveUpdatesBridge {
 
   static var storedSchedules: [String: [String: Any]] {
     get {
-      UserDefaults.standard.dictionary(forKey: schedulesKey) as? [String: [String: Any]] ?? [:]
+      storedValue(schedulesName) as? [String: [String: Any]] ?? [:]
     }
-    set { UserDefaults.standard.set(newValue, forKey: schedulesKey) }
+    set { store(schedulesName, newValue.isEmpty ? nil : newValue) }
   }
 
   /// Protects the images that `json` names (`image`, `endedContent.image`,

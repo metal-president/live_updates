@@ -1,0 +1,67 @@
+name: Weekly
+
+# The analysis, the tests and the example builds on the latest Flutter beta,
+# once a week and on demand, to find breaking changes before they reach a
+# stable release. Pull request CI runs on the stable version in .fvmrc only.
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze-test-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: beta
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze packages tool
+      # For the tests of the create ios script (test/add_target_test.dart).
+      - run: gem install --user-install --no-document xcodeproj --version 1.27.0
+      - run: flutter test
+        working-directory: packages/live_updates
+      - run: flutter test
+        working-directory: packages/live_updates_fcm
+
+  build-android-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: beta
+      - run: flutter --version
+      - run: flutter build apk --debug
+        working-directory: packages/live_updates/example
+
+  build-ios-beta:
+    runs-on: macos-latest
+    # A hung beta toolchain must not hold a macOS runner for hours.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: beta
+      - run: flutter --version
+      - run: xcodebuild -version
+      - run: flutter build ios --simulator --debug
+        working-directory: packages/live_updates/example

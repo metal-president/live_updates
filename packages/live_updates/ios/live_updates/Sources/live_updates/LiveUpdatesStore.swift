@@ -18,8 +18,10 @@ extension LiveUpdatesBridge {
     return try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
   }
 
-  /// Stores `value` (JSON types) under `name`; `nil` removes it.
-  static func store(_ name: String, _ value: Any?) {
+  /// Stores `value` (JSON types) under `name`; `nil` removes it. When the
+  /// file cannot be written (such as before the first unlock after a
+  /// restart), the earlier value stays, unless `dropOnFailure`.
+  static func store(_ name: String, _ value: Any?, dropOnFailure: Bool = false) {
     storeLock.lock()
     defer { storeLock.unlock() }
     guard let url = storeURL(name) else { return }
@@ -31,8 +33,7 @@ extension LiveUpdatesBridge {
       let data = try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
       try data.write(to: url, options: .atomic)
     } catch {
-      // An outdated value (such as presses already run) is worse than none.
-      try? FileManager.default.removeItem(at: url)
+      if dropOnFailure { try? FileManager.default.removeItem(at: url) }
     }
   }
 
@@ -64,7 +65,8 @@ extension LiveUpdatesBridge {
   /// changes them on the main thread.
   static var pendingActions: [String] {
     get { storedValue(pendingActionsName) as? [String] ?? [] }
-    set { store(pendingActionsName, newValue.isEmpty ? nil : newValue) }
+    // Presses left in an outdated queue would run again: drop it instead.
+    set { store(pendingActionsName, newValue.isEmpty ? nil : newValue, dropOnFailure: true) }
   }
 
   static let pendingActionsName = "pendingActions"

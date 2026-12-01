@@ -25,7 +25,9 @@
   the background handler applies again once the app has registered it at
   its next launch, and a live update scheduled before the update (iOS 26)
   still starts on time but is not listed by `scheduled()` and, when it
-  starts, does not replace a live update with the same key.
+  starts, does not replace a live update with the same key. Likewise,
+  `startOrUpdate` does not bring back a key whose live update the app
+  ended before the update while the system still lists it as dismissed.
 - Example app: the Android application ID is
   `com.t_tech_app.live_updates_example` and the iOS bundle ID
   `com.t-tech-app.liveUpdatesExample` (App Group

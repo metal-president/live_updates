@@ -16,8 +16,7 @@ Every release of the packages in this repository follows these steps.
    <!-- repo-specific: platforms -->
    Also check the templates. Platforms and SDKs to follow: iOS / Xcode,
    Android / API level, Flutter / Dart, firebase_messaging and FFIgen /
-   JNIgen, verified against the official Apple, Android, Firebase and Flutter
-   documentation.
+   JNIgen.
    <!-- /repo-specific -->
 3. **Dependency review.** For every dependency, read the changelog of each
    version between the lower bound and the newest version, and the security

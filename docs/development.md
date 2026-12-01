@@ -70,11 +70,11 @@ Tests:
 
 ```bash
 # Dart tests (the tests of the iOS create script need the xcodeproj gem)
-cd packages/live_updates && fvm flutter test
-cd packages/live_updates_fcm && fvm flutter test
+(cd packages/live_updates && fvm flutter test)
+(cd packages/live_updates_fcm && fvm flutter test)
 # JVM tests (Robolectric) and Android lint
-cd packages/live_updates/example && fvm flutter build apk --config-only && cd android
-./gradlew :live_updates:testDebugUnitTest :live_updates:lintDebug
+(cd packages/live_updates/example && fvm flutter build apk --config-only &&
+  cd android && ./gradlew :live_updates:testDebugUnitTest :live_updates:lintDebug)
 ```
 
 The Swift tests (`RunnerTests`) run from the example's Xcode workspace on an
@@ -195,12 +195,13 @@ CI (`.github/workflows/ci.yaml`) runs these jobs on the stable Flutter in
 `android-unit-test`, `ios-unit-test`, and `build-ios` and
 `build-ios-xcode-27`, each with Swift Package Manager and CocoaPods. The
 integration tests (`.github/workflows/integration.yaml`) run on iOS
-simulators and Android emulators. For pull requests that change only
-`*.md` files and `docs/`, a `changes` job runs first; only `analyze-test`
-does real work, and the required `build-ios` checks run on Linux with every
-step skipped so they still report. The weekly workflow
+simulators and Android emulators. For pull requests that change only `*.md`
+files and `docs/`, a `changes` job runs first; only `analyze-test` does real
+work, and the required `build-ios` checks run on Linux with every step
+skipped so they still report. The weekly workflow
 (`.github/workflows/weekly.yaml`) runs the analysis, the tests and the
-Android and iOS example builds on the latest Flutter beta.
+Android and iOS (Swift Package Manager and CocoaPods) example builds on the
+latest Flutter beta.
 <!-- /repo-specific -->
 
 ## History and commits

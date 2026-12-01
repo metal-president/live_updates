@@ -18,8 +18,9 @@
   dismissed there stayed hidden.
 - iOS: what the plugin keeps (queued button presses, scheduled live
   updates, the activities the app ended, the background handler) moves from
-  UserDefaults to files that backups leave out, so presses made on one
-  device no longer run on a device restored from its backup. The privacy
+  UserDefaults to files in a folder marked to be excluded from backups, so
+  that presses made on one device do not run on a device restored from its
+  backup (the mark is guidance to iOS, not a guarantee). The privacy
   manifest no longer declares UserDefaults. Nothing is carried over from
   earlier versions: presses still queued when the app updates are not run,
   the background handler applies again once the app has registered it at
@@ -32,6 +33,8 @@
   `com.t_tech_app.live_updates_example` and the iOS bundle ID
   `com.t-tech-app.liveUpdatesExample` (App Group
   `group.com.t-tech-app.liveUpdatesExample`).
+- What to change: see
+  [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md).
 
 ## 0.5.7
 

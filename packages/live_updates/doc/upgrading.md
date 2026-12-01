@@ -6,6 +6,22 @@ with a new minor version. After every update, also follow
 `dart run live_updates:create ios` again). If you skip versions,
 apply each section from your current version upward, oldest first.
 
+## From 0.5.x to 0.6.0
+
+- **Android package name:** the plugin's Java and Kotlin package is now
+  `com.t_tech_app.live_updates` (was `com.ttechapp.live_updates`). Most
+  apps need no change. Update keep rules (ProGuard / R8) and code that name
+  the old package, such as `LiveUpdatesBridge.EXTRA_ROUTE`.
+- **Android default icon:** rename the meta-data
+  `com.ttechapp.live_updates.default_icon` in `AndroidManifest.xml` to
+  `com.t_tech_app.live_updates.default_icon`. The old name still works for
+  now, and `LiveUpdates.diagnose()` warns about it.
+- **Right after the app update:** on Android, the buttons of live updates
+  already shown work again once the app updates or replaces them. On iOS,
+  presses still waiting and the record of scheduled live updates are not
+  carried over, and the background handler applies again once the app has
+  registered it at its next launch. See the CHANGELOG for details.
+
 ## From 0.5.6 to 0.5.7
 
 - **Not breaking; only for `IosLiveUpdateOptions.expandedLeading`:** the

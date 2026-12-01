@@ -37,6 +37,9 @@ jobs:
         working-directory: packages/live_updates
       - run: flutter test
         working-directory: packages/live_updates_fcm
+      # The recipes' content checks (example/test/recipes_test.dart).
+      - run: flutter test
+        working-directory: packages/live_updates/example
       - run: dart pub publish --dry-run
         working-directory: packages/live_updates
 

@@ -434,6 +434,10 @@ LiveUpdateContent(
 | `stepper` | stages as dots, the current one highlighted | `steps` | Android 16+ progress segments and points; "2/4 Preparing" in the text |
 | `journey` | from and to with the progress between them | `journey`, `progress` | "Shop → Home" in the text |
 
+For delivery tracking, ride hailing, timers, workouts and match scores
+built from these layouts, see
+[doc/recipes.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/recipes.md).
+
 Similar content on each platform (the example app; iOS 27 Lock Screen,
 Android 17 notification shade):
 

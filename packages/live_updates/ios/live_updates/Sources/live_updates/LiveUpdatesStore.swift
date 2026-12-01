@@ -4,8 +4,10 @@ import Foundation
 /// live updates, the activities the app ended and the background handler.
 ///
 /// Each value is a JSON file in `Application Support/live_updates`, a folder
-/// that backups leave out: a backup restored on another device must not run
-/// presses made on this one or carry over its activities.
+/// marked `isExcludedFromBackup` (guidance to the system, not a guarantee):
+/// a backup restored on another device should not run presses made on this
+/// one or carry over its activities. The mark is set again at each launch,
+/// since some file operations reset it.
 extension LiveUpdatesBridge {
   private static let storeLock = NSLock()
   private static var storeFolder: URL?

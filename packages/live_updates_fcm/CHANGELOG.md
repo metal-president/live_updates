@@ -1,3 +1,8 @@
+## 0.6.0
+
+- Requires live_updates 0.6.0. No changes to this package's API or
+  behavior.
+
 ## 0.5.2
 
 - Docs: when to call `FirebaseMessaging.instance.register()` (README and

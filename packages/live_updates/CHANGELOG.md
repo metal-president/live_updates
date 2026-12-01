@@ -1,3 +1,11 @@
+## Unreleased
+
+- Docs: [doc/recipes.md](doc/recipes.md) shows delivery tracking, ride
+  hailing, a cooking timer, parking, a workout and a match score, each built
+  only from `LiveUpdateContent` and the built-in layouts. The example app's
+  Samples screen can show each one and move it on with Next; its code is in
+  `example/lib/recipes/`.
+
 ## 0.6.0
 
 - **Breaking (Android):** the Java and Kotlin package of the plugin moves

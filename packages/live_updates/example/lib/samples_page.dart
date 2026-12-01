@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:live_updates/live_updates.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'recipes/recipe.dart';
 
 /// A sample live update to check on a simulator or emulator.
 class Sample {
@@ -223,8 +227,9 @@ final samples = <Sample>[
   ),
 ];
 
-/// Shows, updates and ends the [samples] on the device, with the result of
-/// [LiveUpdateContent.check] for each, and [LiveUpdates.diagnose] on top.
+/// Shows, updates and ends the [samples] and [recipes] on the device, with
+/// the result of [LiveUpdateContent.check] for each, and
+/// [LiveUpdates.diagnose] on top.
 class SamplesPage extends StatefulWidget {
   const SamplesPage({super.key});
 
@@ -235,6 +240,17 @@ class SamplesPage extends StatefulWidget {
 class _SamplesPageState extends State<SamplesPage> {
   String _diagnostics = 'Tap Diagnose to check the setup.';
   String _status = '';
+
+  /// Button presses of the shown recipes, by recipe key.
+  final _recipeActions = <String, StreamSubscription<String>>{};
+
+  @override
+  void dispose() {
+    for (final s in _recipeActions.values) {
+      s.cancel();
+    }
+    super.dispose();
+  }
 
   Future<void> _diagnose() async {
     final d = await LiveUpdates.diagnose();
@@ -268,6 +284,65 @@ class _SamplesPageState extends State<SamplesPage> {
     await (await LiveUpdates.find(s.key))?.end(dismissAfter: Duration.zero);
   });
 
+  /// Shows the recipe from its first state, replacing it if it is shown.
+  Future<void> _showRecipe(Recipe r) => _run('show ${r.name}', () async {
+    if (!await LiveUpdates.requestPermission()) {
+      throw StateError('not allowed or not supported on this device');
+    }
+    r.reset();
+    await _postRecipe(r);
+  });
+
+  /// Moves the recipe on and posts it, or shows it from its first state when
+  /// it is not running (never shown, ended or removed).
+  Future<void> _nextRecipe(Recipe r) async {
+    if (await LiveUpdates.find(r.key) == null) return _showRecipe(r);
+    if (!r.next()) {
+      if (mounted) setState(() => _status = '${r.name}: no next state');
+      return;
+    }
+    await _run('${r.name}: next', () => _postRecipe(r));
+  }
+
+  /// Posts the recipe's content and listens to its buttons. The update may
+  /// be a new one (with a new id) when the previous one had ended.
+  Future<void> _postRecipe(Recipe r) async {
+    final update = await LiveUpdates.startOrUpdate(r.key, r.content());
+    if (!mounted) return;
+    unawaited(_recipeActions[r.key]?.cancel());
+    _recipeActions[r.key] = update.actions.listen(
+      (actionId) => _onRecipeAction(r, actionId),
+    );
+  }
+
+  void _onRecipeAction(Recipe r, String actionId) {
+    if (r.finishesOn(actionId)) {
+      // The example page also ends an update on 'cancel'; ending twice is
+      // harmless.
+      unawaited(_endRecipe(r));
+    } else if (r.onAction(actionId)) {
+      unawaited(_run('${r.name}: $actionId', () => _postRecipe(r)));
+    }
+  }
+
+  Future<void> _endRecipe(Recipe r) => _run('end ${r.name}', () async {
+    await _recipeActions.remove(r.key)?.cancel();
+    await (await LiveUpdates.find(r.key))?.end(dismissAfter: Duration.zero);
+    r.reset();
+  });
+
+  Future<void> _endAll() => _run('end all', () async {
+    final subs = [..._recipeActions.values];
+    _recipeActions.clear();
+    for (final s in subs) {
+      await s.cancel();
+    }
+    for (final r in recipes) {
+      r.reset();
+    }
+    await LiveUpdates.endAll();
+  });
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Samples')),
@@ -287,10 +362,20 @@ class _SamplesPageState extends State<SamplesPage> {
         if (_status.isNotEmpty) ListTile(dense: true, title: Text(_status)),
         const Divider(),
         for (final s in samples) _SampleTile(s, _show, _end),
+        const Divider(),
+        const ListTile(
+          title: Text('Recipes'),
+          subtitle: Text(
+            'Use cases built from the layouts above (lib/recipes/). Next '
+            'moves each one on as an event of the app would.',
+          ),
+        ),
+        for (final r in recipes)
+          _RecipeTile(r, _showRecipe, _nextRecipe, _endRecipe),
         ListTile(
           title: const Text('End all'),
           trailing: OutlinedButton(
-            onPressed: () => _run('end all', LiveUpdates.endAll),
+            onPressed: _endAll,
             child: const Text('End all'),
           ),
         ),
@@ -325,6 +410,44 @@ class _SampleTile extends StatelessWidget {
           ),
           OutlinedButton(
             onPressed: () => end(sample),
+            child: const Text('End'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecipeTile extends StatelessWidget {
+  const _RecipeTile(this.recipe, this.show, this.next, this.end);
+
+  final Recipe recipe;
+  final Future<void> Function(Recipe) show;
+  final Future<void> Function(Recipe) next;
+  final Future<void> Function(Recipe) end;
+
+  @override
+  Widget build(BuildContext context) {
+    final issues = recipe.content().check(key: recipe.key);
+    return ListTile(
+      title: Text(recipe.name),
+      subtitle: Text(
+        [recipe.description, for (final i in issues) '• $i'].join('\n'),
+      ),
+      isThreeLine: true,
+      trailing: Wrap(
+        spacing: 4,
+        children: [
+          FilledButton(
+            onPressed: () => show(recipe),
+            child: const Text('Show'),
+          ),
+          OutlinedButton(
+            onPressed: () => next(recipe),
+            child: const Text('Next'),
+          ),
+          OutlinedButton(
+            onPressed: () => end(recipe),
             child: const Text('End'),
           ),
         ],

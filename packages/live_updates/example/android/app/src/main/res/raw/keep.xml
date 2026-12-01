@@ -2,4 +2,4 @@
 <!-- Drawables named only from Dart (LiveUpdateIcon.native) are invisible to
      resource shrinking in release builds; keep them explicitly. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_parcel,@drawable/ic_stat_car,@drawable/ic_stat_timer,@drawable/ic_stat_parking,@drawable/ic_stat_workout,@drawable/ic_stat_score" />
+    tools:keep="@drawable/ic_stat_parcel" />

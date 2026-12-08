@@ -669,9 +669,9 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   Future<void> endAll() async {
     _record('endAll');
     for (final u in _updates) {
+      // A dismissed one is forgotten too, so its key shows again (as on
+      // both platforms); it was already reported dismissed.
       if (u._state == null) continue;
-      // A key the user dismissed stays hidden, as on Android.
-      if (u._state == LiveUpdateState.dismissed && !u._ended) continue;
       final wasRunning = u._running;
       u
         .._ended = true
@@ -895,7 +895,8 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   }
 
   /// As both platforms: a running update with [key] is updated, a dismissed
-  /// one is left alone until the app ends it, and an ended one is replaced.
+  /// one is left alone until the app ends it or calls endAll, and an ended
+  /// one is replaced.
   FakeLiveUpdate _startOrUpdate(
     String key,
     LiveUpdateContent content, {

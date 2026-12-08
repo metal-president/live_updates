@@ -196,12 +196,22 @@ void main() {
     expect(states, [LiveUpdateState.stale, LiveUpdateState.ended]);
   });
 
-  test('a dismissed key stays hidden after endAll', () async {
+  test('endAll forgets a dismissed key', () async {
     final u = await LiveUpdates.startOrUpdate('k', _content);
     fake.simulateState(u.id, LiveUpdateState.dismissed);
+    final events = <String>[];
+    final sub = LiveUpdatesPlatform.instance.events.listen(
+      (e) => events.add(e.$2),
+    );
     await LiveUpdates.endAll();
-    expect(await LiveUpdates.stateOf('k'), LiveUpdateState.dismissed);
-    expect(await LiveUpdates.startOrUpdate('k', _next), u);
+    await pumpEventQueue();
+    await sub.cancel();
+    expect(events, isEmpty);
+    expect(await u.state(), isNull);
+    expect(await LiveUpdates.stateOf('k'), isNull);
+    final again = await LiveUpdates.startOrUpdate('k', _next);
+    expect(again, isNot(u));
+    expect(await again.state(), LiveUpdateState.active);
   });
 
   test('a key is not reported once the update is gone', () async {

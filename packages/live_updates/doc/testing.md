@@ -51,11 +51,13 @@ stricter), so `LiveUpdates.active()`, `find()`,
 `stateOf()`, `scheduled()` and `LiveUpdate.state()` answer as on a device:
 
 - `startOrUpdate` with a running key updates it; one that ended is
-  replaced; one the user dismissed stays hidden until the app ends it.
+  replaced; one the user dismissed stays hidden until the app ends it or
+  calls `endAll`.
 - `end` keeps the update as `LiveUpdateState.ended`;
   `dismissAfter: Duration.zero` and `endAll` remove it (its state becomes
   `null`). Ending an update the user dismissed removes it and leaves its
-  content as it was; `endAll` leaves it dismissed, as Android does.
+  content as it was; `endAll` removes it too, so `startOrUpdate` shows its
+  key again.
 - `update` throws a `LiveUpdateException` once the update has ended or the
   user dismissed it.
 - Content whose `endAt` has passed when it is shown is

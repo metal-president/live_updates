@@ -3,6 +3,8 @@ package com.t_tech_app.live_updates;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -501,16 +503,64 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
-  public void aSwipeReportedAfterAQuickRepostIsIgnored() throws Exception {
+  public void aSwipeReportedAfterAQuickRepostWins() throws Exception {
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
     LiveUpdatesBridge.startOrUpdate("order-quick", "{\"title\":\"A\"}");
     Intent delete = new Intent(shadowOf(shown("order-quick").deleteIntent).getSavedIntent());
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-quick", LiveUpdatesBridge.NOTIFICATION_ID);
     // Posted again a moment later (still counted as shown), before the broadcast comes.
     LiveUpdatesBridge.startOrUpdate("order-quick", "{\"title\":\"B\"}");
+    assertNotNull(shown("order-quick"));
     new LiveUpdatesDismissReceiver().onReceive(app, delete);
-    assertEquals("active", LiveUpdatesBridge.stateOf("order-quick"));
-    LiveUpdatesBridge.update("order-quick", "{\"title\":\"C\"}");
-    assertEquals("C", shown("order-quick").extras.getString(Notification.EXTRA_TITLE));
+    assertEquals("dismissed", LiveUpdatesBridge.stateOf("order-quick"));
+    assertNull(shown("order-quick"));
+    assertEquals("dismissed:order-quick", events.get(events.size() - 1));
+    assertThrows(
+        IllegalStateException.class,
+        () -> LiveUpdatesBridge.update("order-quick", "{\"title\":\"C\"}"));
+  }
+
+  @Test
+  public void aSwipeReportedAfterAQuickUpdateWins() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown(id).deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.update(id, "{\"title\":\"B\"}");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("dismissed", LiveUpdatesBridge.stateOf(id));
+    assertNull(shown(id));
+  }
+
+  @Test
+  public void aTimeoutReportedAfterAQuickRepostIsIgnored() throws Exception {
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    // Removed at endAt, a second from now: within the receiver's slack of its timeout at once.
+    long end = System.currentTimeMillis() + 1000;
+    LiveUpdatesBridge.startOrUpdate(
+        "order-to",
+        "{\"title\":\"A\",\"endAt\":" + (end / 1000.0) + ",\"removeAtEnd\":true}");
+    Intent delete = new Intent(shadowOf(shown("order-to").deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-to", LiveUpdatesBridge.NOTIFICATION_ID);
+    // Posted again at the timeout, before the broadcast comes.
+    LiveUpdatesBridge.startOrUpdate("order-to", "{\"title\":\"B\"}");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("active", LiveUpdatesBridge.stateOf("order-to"));
+    assertEquals("B", shown("order-to").extras.getString(Notification.EXTRA_TITLE));
+    assertFalse(eventsOf(events, "order-to").contains("ended:order-to"));
+  }
+
+  @Test
+  public void aSwipeReportedAfterEndAndANewStartOfTheKeyIsIgnored() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("order-new", "{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown("order-new").deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-new", LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.end("order-new", null, 0);
+    LiveUpdatesBridge.startOrUpdate("order-new", "{\"title\":\"B\"}");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("active", LiveUpdatesBridge.stateOf("order-new"));
+    assertEquals("B", shown("order-new").extras.getString(Notification.EXTRA_TITLE));
   }
 
   @Test

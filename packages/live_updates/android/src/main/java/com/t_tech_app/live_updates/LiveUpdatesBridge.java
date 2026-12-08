@@ -725,25 +725,42 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * The token for the delete intent of {@code id}: the stored one while the system lists it as
-   * running, else a new one (also right after a swipe, which the system unlists at once). The
-   * delete intent of an id is replaced at each post, so a removal broadcast carries the token of
-   * the update the user removed.
+   * The timeout (epoch ms, see DismissReceiver) of the update {@code id} as posted last in this
+   * process, while its removal token is stored. Guarded by {@link #actionLock}.
    */
-  private static String removalToken(Context c, String id) {
-    String stored = readObject(prefs(c), PREF_REMOVAL_TOKENS).optString(id, "");
-    if (!stored.isEmpty() && activeNotification(c, id) != null) return stored;
-    return UUID.randomUUID().toString();
+  private static final Map<String, Long> removalDeadlines = new HashMap<>();
+
+  /**
+   * The token for the delete intent of {@code id}: the stored one, else a new one. A token is
+   * forgotten when the update ends (end, endAll, a counted removal) and when a remote start shows
+   * the id again, so a removal broadcast that comes late counts only for the update the user
+   * removed, also if the app posted it again in the meantime (the system unlists a swiped update
+   * at once, before the broadcast comes). Also new at or within the receiver's slack of the
+   * timeout of the update as posted last: a post at that moment (for example at the end of a
+   * countdown) is new, and the timeout reported late must not remove it.
+   */
+  private static String removalToken(Context c, String id, long now) {
+    synchronized (actionLock) {
+      String stored = readObject(prefs(c), PREF_REMOVAL_TOKENS).optString(id, "");
+      Long deadline = removalDeadlines.get(id);
+      boolean timedOut =
+          deadline != null
+              && deadline > 0
+              && now >= deadline - LiveUpdatesDismissReceiver.DEADLINE_SLACK_MS;
+      return stored.isEmpty() || timedOut ? UUID.randomUUID().toString() : stored;
+    }
   }
 
   /**
-   * Stores the token of the posted update {@code id}, at once (commit): a removal whose token is
-   * not stored is not counted. Tokens of updates removed without a broadcast (for example after a
-   * reboot) are dropped once there are many, the oldest first: not sooner, as a swipe is reported
-   * a moment after the update is no longer listed.
+   * Stores the token of the update {@code id} about to be posted, at once (commit), and its
+   * timeout ({@code deadline}, or 0): a removal whose token is not stored is not counted. Tokens
+   * of updates removed without a broadcast (for example after a reboot) are dropped once there are
+   * many, the oldest first: not sooner, as a swipe is reported a moment after the update is no
+   * longer listed.
    */
-  private static void storeRemovalToken(Context c, String id, String token) {
+  private static void storeRemovalToken(Context c, String id, String token, long deadline) {
     synchronized (actionLock) {
+      removalDeadlines.put(id, deadline);
       JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
       if (token.equals(tokens.optString(id, ""))) return;
       tokens.remove(id);
@@ -758,6 +775,7 @@ public final class LiveUpdatesBridge {
         for (String key : gone) {
           if (tokens.length() < MAX_DISMISSED / 2) break;
           tokens.remove(key);
+          removalDeadlines.remove(key);
         }
       }
       try {
@@ -771,6 +789,7 @@ public final class LiveUpdatesBridge {
 
   private static void forgetRemovalToken(Context c, String id) {
     synchronized (actionLock) {
+      removalDeadlines.remove(id);
       JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
       if (tokens.remove(id) != null) {
         prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).apply();
@@ -780,11 +799,13 @@ public final class LiveUpdatesBridge {
 
   /**
    * The delete intent of {@code id} came (see DismissReceiver): a timeout, else the user's swipe.
-   * It counts only with the token of the update as last posted ({@code null}: posted by an
-   * earlier version). Otherwise the broadcast came late: the app ended the update since (end,
-   * endAll), or the key was shown again. The removal is then not recorded (a key must not stay
-   * hidden after endAll) or reported, as the update was already reported ended, or the key runs
-   * again.
+   * It counts only with the stored token ({@code null}: posted by an earlier version). Otherwise
+   * the broadcast came late: the app ended the update since (end, endAll), a remote start showed
+   * the id again, or the app posted it again at its timeout (see {@link #removalToken}). The
+   * removal is then not recorded (a key must not stay hidden after endAll) or reported, as the
+   * update was already reported ended, or the id runs again. A removal that counts wins over a
+   * post made after it, before the broadcast came: that post is removed too, as the update is
+   * reported dismissed or ended.
    */
   static void removed(Context c, String id, @Nullable String token, boolean timeout) {
     if (token != null) {
@@ -792,8 +813,16 @@ public final class LiveUpdatesBridge {
         JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
         if (!token.equals(tokens.optString(id, ""))) return;
         tokens.remove(id);
+        removalDeadlines.remove(id);
         prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).apply();
       }
+    }
+    // If posted again since the removal, that post goes too. As after end(), the system may list
+    // the id for a moment more.
+    manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
+    synchronized (recentlyPosted) {
+      recentlyPosted.remove(id);
+      recentlyEnded.put(id, SystemClock.uptimeMillis());
     }
     if (timeout) {
       timedOut(c, id);
@@ -809,6 +838,7 @@ public final class LiveUpdatesBridge {
    */
   private static void forgetAllRemovals(Context c) {
     synchronized (actionLock) {
+      removalDeadlines.clear();
       prefs(c).edit().remove(PREF_DISMISSED).remove(PREF_REMOVAL_TOKENS).apply();
     }
   }
@@ -1177,6 +1207,8 @@ public final class LiveUpdatesBridge {
             Log.w(LOG_TAG, "A remote live update was not shown: " + reason);
             return true;
           }
+          // A swipe of what was shown before, reported late, must not remove this one.
+          forgetRemovalToken(c, id);
           post(id, warnIfUntitled(new JSONObject(content)), true);
           return true;
         }
@@ -1227,6 +1259,7 @@ public final class LiveUpdatesBridge {
   /** Called by the dismiss receiver when a timeout removed the update. */
   static void timedOut(Context c, String id) {
     forgetPostsInProcess(id);
+    forgetRemovalToken(c, id);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
     synchronized (staleIds) {
@@ -1626,7 +1659,9 @@ public final class LiveUpdatesBridge {
       b.setTimeoutAfter(timeout);
       deadline = now + timeout;
     }
-    String removalToken = removalToken(c, id);
+    String removalToken = removalToken(c, id, now);
+    // Before the post: a removal of what is posted always finds its token.
+    storeRemovalToken(c, id, removalToken, deadline);
     b.setDeleteIntent(LiveUpdatesDismissReceiver.intent(c, id, deadline, removalToken));
     // update() keeps the marker of the shown notification.
     android.os.Bundle extras = new android.os.Bundle();
@@ -1649,8 +1684,6 @@ public final class LiveUpdatesBridge {
       manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
     }
     manager(c).notify(TAG_PREFIX + id, NOTIFICATION_ID, b.build());
-    // After the post: an endAll in between forgets the tokens before it removes what was posted.
-    storeRemovalToken(c, id, removalToken);
     if (staleNow) markStale(id);
     if (activeAgain) emit("active", id);
   }

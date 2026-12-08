@@ -13,11 +13,12 @@ public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
   private static final String EXTRA_DEADLINE = "com.ttechapp.live_updates.DEADLINE";
   private static final String EXTRA_TOKEN = "com.ttechapp.live_updates.REMOVAL_TOKEN";
   /** Timeouts may fire a little early or late. */
-  private static final long DEADLINE_SLACK_MS = 2_000;
+  static final long DEADLINE_SLACK_MS = 2_000;
 
   /**
    * {@code deadline}: when the notification times out (epoch ms), or 0. {@code token}: tells this
-   * post of {@code id} from later ones (see {@link LiveUpdatesBridge#removed}).
+   * update {@code id} from one shown after it ended, after a remote start or at its timeout (see
+   * {@link LiveUpdatesBridge#removed}).
    */
   static PendingIntent intent(Context c, String id, long deadline, String token) {
     Intent intent =

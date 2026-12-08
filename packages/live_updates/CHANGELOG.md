@@ -5,7 +5,8 @@
   user logs out and back in. Before, such a key stayed hidden after
   `endAll` until the app ended it with `LiveUpdate.end` or a remote `start`
   came for it. A swipe that the system reports only after `endAll`, `end` or
-  a new start of the key no longer hides the key or the new update either.
+  a remote `start` of the key no longer hides the key or the new update
+  either.
   An app that calls `endAll` at every start (see "When the app is closed"
   in the README) should start keys again only for activities the user
   still wants to follow.
@@ -13,6 +14,10 @@
   for a live update reported started since the app was launched that is no
   longer shown, for example because the user turned off the app's
   notifications, as `LiveUpdate.end` does.
+- Android: when the user swipes a live update away just as the app updates
+  it, the swipe wins, as on iOS: the update is removed and reported
+  `dismissed`. Before, the new content stayed shown after the swipe while
+  later updates failed.
 - New `package:live_updates/testing.dart` with `FakeLiveUpdates`, an
   in-memory backend for unit and widget tests. It records the calls made
   through `LiveUpdates`, keeps live updates and schedules by the rules both

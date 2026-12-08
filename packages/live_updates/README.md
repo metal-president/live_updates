@@ -1567,9 +1567,10 @@ Widget orderPreview(LiveUpdateContent content) => SingleChildScrollView(
 `LiveUpdatePreview` shows one surface; `hideSensitiveContent`, `stale`,
 `now` and `androidVersion` show other states. It is not what the device
 draws: fonts, sizes, colors, how text is cut, system symbols, app resource
-icons and custom layouts differ, and Android device makers change how
-notifications look. A line says so unless you pass `showDisclaimer: false`.
-Check the result on a device. For golden tests, pass a fixed `now`.
+icons, file images (drawn as a placeholder) and custom layouts differ, and
+Android device makers change how notifications look. A line says so unless
+you pass `showDisclaimer: false`. Check the result on a device. For golden
+tests, pass a fixed `now`.
 
 ### Check content in tests
 

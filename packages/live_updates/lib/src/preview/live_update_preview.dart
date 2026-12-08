@@ -762,26 +762,20 @@ class _StepperRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            for (var i = first; i < last; i++) ...[
-              if (i > first)
-                Expanded(
-                  child: Container(
-                    height: 3,
-                    color: i <= current ? accent : off,
-                  ),
-                ),
-              Container(
-                width: i == current ? 14 : 9,
-                height: i == current ? 14 : 9,
-                decoration: BoxDecoration(
-                  color: i <= current ? accent : off,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
-          ],
+        // Painted, so that the dots shrink instead of overflowing when
+        // the preview is very narrow.
+        SizedBox(
+          height: 14,
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _StepsPainter(
+              count: last - first,
+              current: current - first,
+              done: accent,
+              todo: off,
+              rtl: Directionality.of(context) == TextDirection.rtl,
+            ),
+          ),
         ),
         const SizedBox(height: 6),
         Row(
@@ -801,6 +795,64 @@ class _StepperRow extends StatelessWidget {
       ],
     );
   }
+}
+
+class _StepsPainter extends CustomPainter {
+  _StepsPainter({
+    required this.count,
+    required this.current,
+    required this.done,
+    required this.todo,
+    required this.rtl,
+  });
+
+  final int count;
+  final int current;
+  final Color done;
+  final Color todo;
+  final bool rtl;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (count == 0) return;
+    // Dots of 9 (the current one 14) with lines between, smaller when the
+    // dots alone do not fit.
+    final natural = 9.0 * (count - 1) + 14;
+    final scale = math.min(1.0, size.width / natural);
+    final dots = [
+      for (var i = 0; i < count; i++) (i == current ? 14 : 9) * scale,
+    ];
+    final gap = count > 1
+        ? (size.width - dots.fold<double>(0, (a, b) => a + b)) / (count - 1)
+        : 0.0;
+    final y = size.height / 2;
+    final paint = Paint();
+    var x = 0.0;
+    double at(double v) => rtl ? size.width - v : v;
+    for (var i = 0; i < count; i++) {
+      final color = i <= current ? done : todo;
+      if (i > 0 && gap > 0) {
+        canvas.drawRect(
+          Rect.fromPoints(Offset(at(x - gap), y - 1.5), Offset(at(x), y + 1.5)),
+          paint..color = color,
+        );
+      }
+      canvas.drawCircle(
+        Offset(at(x + dots[i] / 2), y),
+        dots[i] / 2,
+        paint..color = color,
+      );
+      x += dots[i] + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StepsPainter old) =>
+      old.count != count ||
+      old.current != current ||
+      old.done != done ||
+      old.todo != todo ||
+      old.rtl != rtl;
 }
 
 class _JourneyRow extends StatelessWidget {
@@ -1361,11 +1413,10 @@ class _IslandIcon extends StatelessWidget {
 class _Picture extends StatelessWidget {
   const _Picture._(this.image, this.size);
 
+  // A file would need dart:io, which the preview does not use so that it
+  // also runs on the web: it is drawn as a placeholder of the same size.
   static _Picture? maybe(LiveUpdateImage? image, double size) =>
-      image != null &&
-          (image.assetName != null || image.bytes != null || image.url != null)
-      ? _Picture._(image, size)
-      : null;
+      image == null ? null : _Picture._(image, size);
 
   final LiveUpdateImage image;
   final double size;
@@ -1850,6 +1901,15 @@ class _AndroidChip extends StatelessWidget {
   final bool removed;
   final DateTime now;
 
+  /// Android 17 `MetricStyle` shows the critical metric in the chip.
+  String? _criticalMetric(LiveUpdateContent c) {
+    if (!state.metricStyle) return null;
+    for (final (i, m) in state.styledMetrics) {
+      if (i == c.criticalMetric) return [metricText(m, now), ?m.unit].join(' ');
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = _AndroidColors(
@@ -1870,7 +1930,9 @@ class _AndroidChip extends StatelessWidget {
     // With the contents hidden only the icon is left.
     final text = state.contentsHidden
         ? null
-        : c.android?.shortCriticalText ?? state.chronometer(now);
+        : c.android?.shortCriticalText ??
+              _criticalMetric(c) ??
+              state.chronometer(now);
     // Bounded, so that the text can shrink in a narrow space.
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 160),

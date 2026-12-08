@@ -614,6 +614,53 @@ void main() {
       expect(find.text('App'), findsOneWidget);
     });
 
+    testWidgets('the Android 17 chip shows the critical metric', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Run',
+          metrics: [
+            LiveUpdateMetric.integer('Steps', 1200),
+            LiveUpdateMetric.decimal('Distance', 2.4, unit: 'km'),
+          ],
+          criticalMetric: 1,
+        ),
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+        android: 17,
+      );
+      expect(find.text('2.4 km'), findsOneWidget);
+    });
+
+    testWidgets('steps and file images fit 100 logical pixels', (tester) async {
+      final c = LiveUpdateContent(
+        title: 'Order',
+        image: const LiveUpdateImage.file('/tmp/none.png'),
+        steps: LiveUpdateSteps([
+          for (var i = 0; i < 9; i++) 'Step $i',
+        ], current: 4),
+        ios: const IosLiveUpdateOptions(layout: IosLiveUpdateLayout.stepper),
+      );
+      for (final surface in LiveUpdatePreviewSurface.values) {
+        await _pump(tester, c, surface, width: 100);
+        expect(tester.takeException(), isNull, reason: surface.name);
+      }
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Order',
+          steps: c.steps,
+          ios: const IosLiveUpdateOptions(
+            secondaryRow: IosLiveUpdateRow.stepper,
+          ),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+        width: 100,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the Android header shows when without a timer', (
       tester,
     ) async {

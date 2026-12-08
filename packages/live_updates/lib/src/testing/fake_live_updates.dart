@@ -100,7 +100,9 @@ final class FakeLiveUpdate {
 
   /// The state that [LiveUpdate.state] reports, or `null` once it is no
   /// longer shown (ended with `dismissAfter: Duration.zero`, by
-  /// [LiveUpdates.endAll], or replaced by a new one with the same key).
+  /// [LiveUpdates.endAll], replaced by a new one with the same key, or
+  /// swiped away after it ended: [FakeLiveUpdates.simulateState] with
+  /// [LiveUpdateState.dismissed]).
   LiveUpdateState? get state => _state;
 
   /// Whether it ended: by [LiveUpdate.end], [LiveUpdates.endAll], or

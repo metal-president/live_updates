@@ -20,6 +20,13 @@
   one made before the app listens), button presses, state changes, remote
   starts, due schedules, push tokens and failures. See
   [doc/testing.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/testing.md).
+- New `package:live_updates/preview.dart` with `LiveUpdatePreview` and
+  `LiveUpdatePreviewGallery`: approximate, Flutter-drawn previews of
+  content on the iOS Lock Screen, in the Dynamic Island (compact, minimal,
+  expanded), as an Android notification (collapsed, expanded) and as the
+  Android status bar chip, with the plugin's rules for what each one shows.
+  They are labeled as approximate unless `showDisclaimer` is `false`; the
+  device remains the reference.
 
 ## 0.6.0
 

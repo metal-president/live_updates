@@ -1627,8 +1627,13 @@ class _Thumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _Picture.maybe(state.image, size) ??
-      _IconGlyph(icon: state.iosIcon ?? state.icon, size: size, color: tint);
+      _Picture.maybe(state.image, size, circle: state.circleImage) ??
+      _IconGlyph(
+        icon: state.iosIcon ?? state.icon,
+        size: size,
+        color: tint,
+        circle: state.circleImage,
+      );
 }
 
 /// Dynamic Island icon: the island icon, else the image, else the icon.
@@ -1641,27 +1646,38 @@ class _IslandIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final circle = state.circleImage;
     if (state.islandIcon case final icon?) {
-      return _IconGlyph(icon: icon, size: size, color: tint);
+      return _IconGlyph(icon: icon, size: size, color: tint, circle: circle);
     }
-    return _Picture.maybe(state.image, size) ??
-        _IconGlyph(icon: state.iosIcon ?? state.icon, size: size, color: tint);
+    return _Picture.maybe(state.image, size, circle: circle) ??
+        _IconGlyph(
+          icon: state.iosIcon ?? state.icon,
+          size: size,
+          color: tint,
+          circle: circle,
+        );
   }
 }
 
-/// A [LiveUpdateImage] clipped to a rounded square: assets, bytes and
-/// network images are drawn, files are a placeholder ([maybe] is `null`
-/// only without an image).
+/// A [LiveUpdateImage] clipped to a rounded square, or with [circle] to a
+/// circle ([LiveUpdateContent.imageShape]): assets, bytes and network
+/// images are drawn, files are a placeholder ([maybe] is `null` only
+/// without an image).
 class _Picture extends StatelessWidget {
-  const _Picture._(this.image, this.size);
+  const _Picture._(this.image, this.size, this.circle);
 
   // A file would need dart:io, which the preview does not use so that it
   // also runs on the web: it is drawn as a placeholder of the same size.
-  static _Picture? maybe(LiveUpdateImage? image, double size) =>
-      image == null ? null : _Picture._(image, size);
+  static _Picture? maybe(
+    LiveUpdateImage? image,
+    double size, {
+    bool circle = false,
+  }) => image == null ? null : _Picture._(image, size, circle);
 
   final LiveUpdateImage image;
   final double size;
+  final bool circle;
 
   @override
   Widget build(BuildContext context) {
@@ -1685,21 +1701,29 @@ class _Picture extends StatelessWidget {
       ),
       _ => placeholder,
     };
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: SizedBox.square(dimension: size, child: picture),
-    );
+    final square = SizedBox.square(dimension: size, child: picture);
+    return circle
+        ? ClipOval(child: square)
+        : ClipRRect(borderRadius: BorderRadius.circular(8), child: square);
   }
 }
 
-/// An icon: a Flutter asset is drawn; a system symbol or an app resource,
-/// which Flutter cannot draw, is a round badge with its first letter.
+/// An icon: a Flutter asset is drawn (with [circle], filling a circle, as
+/// iOS does for picture icons with [LiveUpdateContent.imageShape]); a
+/// system symbol or an app resource, which Flutter cannot draw, is a round
+/// badge with its first letter.
 class _IconGlyph extends StatelessWidget {
-  const _IconGlyph({required this.icon, required this.size, this.color});
+  const _IconGlyph({
+    required this.icon,
+    required this.size,
+    this.color,
+    this.circle = false,
+  });
 
   final LiveUpdateIcon? icon;
   final double size;
   final Color? color;
+  final bool circle;
 
   @override
   Widget build(BuildContext context) {
@@ -1724,14 +1748,15 @@ class _IconGlyph extends StatelessWidget {
       ),
     );
     if (icon?.assetName case final asset?) {
-      return SizedBox.square(
+      final picture = SizedBox.square(
         dimension: size,
         child: Image.asset(
           asset,
-          fit: BoxFit.contain,
+          fit: circle ? BoxFit.cover : BoxFit.contain,
           errorBuilder: (_, _, _) => badge,
         ),
       );
+      return circle ? ClipOval(child: picture) : picture;
     }
     return badge;
   }
@@ -1805,7 +1830,11 @@ class _AndroidNotification extends StatelessWidget {
     final actions = state.ended || state.contentsHidden
         ? const <LiveUpdateAction>[]
         : c.actions.take(3).toList();
-    final picture = _Picture.maybe(c.image, 40);
+    final picture = _Picture.maybe(
+      c.image,
+      40,
+      circle: c.imageShape == LiveUpdateImageShape.circle,
+    );
     final progress = state.progress;
     Widget content;
     if (removed || state.secret) {

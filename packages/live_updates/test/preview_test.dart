@@ -965,6 +965,56 @@ void main() {
       expect(find.text('Over'), findsNothing);
     });
 
+    testWidgets('imageShape cuts the image and picture icons to a circle', (
+      tester,
+    ) async {
+      const image = LiveUpdateImage.file('/tmp/none.png');
+      final round = LiveUpdateContent(
+        title: 'Alex',
+        image: image,
+        imageShape: LiveUpdateImageShape.circle,
+      );
+      const surfaces = [
+        LiveUpdatePreviewSurface.iosLockScreen,
+        LiveUpdatePreviewSurface.iosIslandCompact,
+        LiveUpdatePreviewSurface.androidNotification,
+      ];
+      for (final surface in surfaces) {
+        await _pump(tester, round, surface);
+        expect(find.byType(ClipOval), findsOneWidget, reason: surface.name);
+        await _pump(tester, round.copyWith(imageShape: .standard), surface);
+        expect(find.byType(ClipOval), findsNothing, reason: surface.name);
+      }
+      // A Flutter asset icon is a picture on iOS; Android cuts only the
+      // large icon (the image), never the small icon.
+      final icon = LiveUpdateContent(
+        title: 'Alex',
+        icon: const LiveUpdateIcon.asset('assets/none.png'),
+        imageShape: LiveUpdateImageShape.circle,
+      );
+      await _pump(tester, icon, LiveUpdatePreviewSurface.iosLockScreen);
+      expect(find.byType(ClipOval), findsOneWidget);
+      await _pump(tester, icon, LiveUpdatePreviewSurface.iosIslandMinimal);
+      expect(find.byType(ClipOval), findsOneWidget);
+      await _pump(tester, icon, LiveUpdatePreviewSurface.androidNotification);
+      expect(find.byType(ClipOval), findsNothing);
+      // The ended content keeps the shape.
+      final ended = LiveUpdateContent(
+        title: 'Alex',
+        endAt: _now.subtract(const Duration(minutes: 1)),
+        endedContent: const LiveUpdateEndedContent(title: 'Over', image: image),
+        imageShape: LiveUpdateImageShape.circle,
+      );
+      for (final surface in [
+        LiveUpdatePreviewSurface.iosLockScreen,
+        LiveUpdatePreviewSurface.androidNotificationExpanded,
+      ]) {
+        await _pump(tester, ended, surface, stale: true);
+        expect(find.text('Over'), findsOneWidget, reason: surface.name);
+        expect(find.byType(ClipOval), findsOneWidget, reason: surface.name);
+      }
+    });
+
     testWidgets('the gallery shows every surface once with one disclaimer', (
       tester,
     ) async {

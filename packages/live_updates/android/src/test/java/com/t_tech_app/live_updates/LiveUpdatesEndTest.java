@@ -480,7 +480,9 @@ public class LiveUpdatesEndTest {
         "{\"title\":\"Order\",\"endAt\":" + seconds(endAt)
             + ",\"endedContent\":{\"title\":\"Delivered\"}}";
     LiveUpdatesBridge.startOrUpdate(id, content);
-    Intent delete = shadowOf(shown(id).deleteIntent).getSavedIntent();
+    // A copy: the system sends the intent as it is at the swipe, while the
+    // saved one takes the extras of the next post of the key.
+    Intent delete = new Intent(shadowOf(shown(id).deleteIntent).getSavedIntent());
     // Swiped away by the user; endAll runs and the key starts again before
     // the broadcast comes.
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);

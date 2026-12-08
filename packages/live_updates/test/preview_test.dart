@@ -674,6 +674,34 @@ void main() {
         tester.getRect(find.text('CD')).right,
         greaterThan(row.right - 40),
       );
+      // A trailing timer sits at the trailing edge.
+      for (final rtl in [false, true]) {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 370,
+                child: LiveUpdatePreview(
+                  content: LiveUpdateContent(
+                    title: 'Bus',
+                    timer: LiveUpdateTimer.countdown(_in15),
+                  ),
+                  surface: LiveUpdatePreviewSurface.iosLockScreen,
+                  now: _now,
+                  showDisclaimer: false,
+                ),
+              ),
+            ),
+          ),
+        );
+        final card = tester.getRect(find.byType(LiveUpdatePreview));
+        final timer = tester.getRect(find.text('15:00'));
+        rtl
+            ? expect(timer.left, lessThan(card.left + 40))
+            : expect(timer.right, greaterThan(card.right - 40));
+      }
       // A short title leaves the trailing caption whole.
       const caption = 'Platform 4';
       await _pump(

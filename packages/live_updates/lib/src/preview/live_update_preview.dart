@@ -1111,15 +1111,17 @@ class _IosExpanded extends StatelessWidget {
                 switch (leading) {
                   null ||
                   'icon' => _IslandIcon(state: s, size: 36, tint: s.tint),
-                  final choice => ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 72),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: _IslandItem(
-                        state: s,
-                        content: choice,
-                        now: now,
-                        large: true,
+                  final choice => Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 72),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: _IslandItem(
+                          state: s,
+                          content: choice,
+                          now: now,
+                          large: true,
+                        ),
                       ),
                     ),
                   ),
@@ -1136,9 +1138,11 @@ class _IosExpanded extends StatelessWidget {
                 ),
                 if (trailing != null) ...[
                   const SizedBox(width: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 96),
-                    child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 96),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                    ),
                   ),
                 ],
               ],
@@ -1414,7 +1418,10 @@ class _RenderRowLayout extends RenderBox
       if (i >= n || i == fillIndex) continue;
       final size = measure(
         children[i],
-        BoxConstraints(maxWidth: math.min(left, cap)),
+        BoxConstraints(
+          maxWidth: math.min(left, cap),
+          maxHeight: constraints.maxHeight,
+        ),
       );
       sizes[i] = size;
       if (bounded) left = math.max(0.0, left - size.width);
@@ -1423,7 +1430,11 @@ class _RenderRowLayout extends RenderBox
       final rest = bounded ? left + reserve : minFill;
       sizes[fillIndex] = measure(
         children[fillIndex],
-        BoxConstraints.tightFor(width: rest),
+        BoxConstraints(
+          minWidth: rest,
+          maxWidth: rest,
+          maxHeight: constraints.maxHeight,
+        ),
       );
     }
     for (var i = 0; i < n; i++) {
@@ -1460,7 +1471,7 @@ class _RenderRowLayout extends RenderBox
     final fillIndex = fill != null && fill! < n ? fill! : null;
     // Up to the fill (or all but the last) from the start, the rest from
     // the end.
-    final split = fillIndex ?? (n - 1);
+    final split = fillIndex ?? math.max(0, n - 2);
     var x = 0.0;
     for (var i = 0; i <= split && i < n; i++) {
       _place(children[i], sizes[i], x);
@@ -1486,9 +1497,25 @@ class _RenderRowLayout extends RenderBox
   double computeMinIntrinsicWidth(double height) => 0;
 
   @override
-  double computeMaxIntrinsicWidth(double height) =>
-      _children.fold<double>(0, (w, c) => w + c.getMaxIntrinsicWidth(height)) +
-      gap * math.max(0, childCount - 1);
+  double computeMaxIntrinsicWidth(double height) {
+    final children = _children;
+    final n = children.length;
+    final fillIndex = fill != null && fill! < n ? fill : null;
+    var widest = 0.0;
+    var sum = 0.0;
+    for (final i in order) {
+      if (i >= n || i == fillIndex) continue;
+      final w = children[i].getMaxIntrinsicWidth(height);
+      widest = math.max(widest, w);
+      sum += w;
+    }
+    final fillWidth = fillIndex == null
+        ? 0.0
+        : math.max(minFill, children[fillIndex].getMaxIntrinsicWidth(height));
+    // With half caps, each item gets at most half of what the fill leaves.
+    final items = halfCaps && fillIndex != null ? 2 * widest : sum;
+    return items + fillWidth + gap * math.max(0, n - 1);
+  }
 
   @override
   double computeMinIntrinsicHeight(double width) => _sizeFor(

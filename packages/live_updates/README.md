@@ -1880,8 +1880,11 @@ differently.
   are left out of it, so a countdown does not run past zero. This applies to
   `end` and remote `end` payloads; an update removed by `maxDuration`,
   `timeoutAfter`, `removeAtEnd` or at the end of a countdown is removed at
-  once. Unlike iOS, Android
-  does not report `dismissed` when the ended notification goes away.
+  once. If the user swiped the live update away just before it ends, the
+  ended notification is removed when the system reports the swipe (not
+  after a process restart, or within two seconds of a timeout). Unlike
+  iOS, Android does not report `dismissed` when the ended notification goes
+  away.
   `dismissAfter` longer than 4 hours is capped at 4 hours; `Duration.zero`
   removes it at once. Below Android 8.0 the system cannot remove a
   notification later, so only `finalContent` stays there, until the user

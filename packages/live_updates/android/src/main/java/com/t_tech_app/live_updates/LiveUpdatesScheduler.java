@@ -287,6 +287,15 @@ final class LiveUpdatesScheduler {
 
   /** The end alarm of {@code id} fired. */
   static void fireEnd(Context c, String id) {
+    // The bridge's lock first, as for every change of a shown update: an update of the content
+    // (which sets a new end) cannot come between taking the entry and showing the stale content.
+    // (Reached from scheduleEnd() too, through armEnd(), while the bridge holds the lock.)
+    synchronized (LiveUpdatesBridge.stateLock) {
+      fireEndLocked(c, id);
+    }
+  }
+
+  private static void fireEndLocked(Context c, String id) {
     JSONObject entry;
     synchronized (lock) {
       JSONObject all = read(c, PREF_ENDS);
@@ -334,6 +343,14 @@ final class LiveUpdatesScheduler {
 
   /** The alarm for {@code key} fired: posts its content with startOrUpdate. */
   static void fire(Context c, String key) {
+    // The bridge's lock first (see fireEnd): a cancel cannot come between taking the entry and
+    // showing it.
+    synchronized (LiveUpdatesBridge.stateLock) {
+      fireLocked(c, key);
+    }
+  }
+
+  private static void fireLocked(Context c, String key) {
     JSONObject entry;
     synchronized (lock) {
       JSONObject all = read(c);

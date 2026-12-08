@@ -1,3 +1,24 @@
+## Unreleased
+
+- Android: when the user swipes a live update away just before the app
+  ends it (`LiveUpdate.end` or a remote `end`), the ended notification is
+  removed as soon as the system reports the swipe, usually a moment later.
+  This does not apply if the app's process restarted in between, or if the
+  swipe came within two seconds of the time the system removes the live
+  update on its own (for example with `timeoutAfter`, or `endAt` with
+  `removeAtEnd`), which counts as that removal. Before, if the app had
+  posted the live update a moment earlier (for example with an update every
+  second), the end could bring its content back as an ended notification,
+  which stayed for the `dismissAfter` time (four hours by default).
+- Android: starting, updating and ending live updates, `endAll`,
+  schedules and swipes now take effect one after another when they happen
+  at the same moment (for example a remote payload handled in a background
+  isolate while the app calls `LiveUpdates.endAll()`). Before, they could
+  interleave: a live update started during `endAll` could stay shown with
+  its swipe ignored, a remote `start` racing a swipe could be removed and
+  its key hidden, and an update with a later `endAt` racing the alarm of
+  the earlier one could show the earlier content's `endedContent`.
+
 ## 0.7.0
 
 - **Behavior change (Android):** after `LiveUpdates.endAll()`,

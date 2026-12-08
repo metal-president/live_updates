@@ -1,3 +1,15 @@
+## Unreleased
+
+- Android: `LiveUpdates.endAll()` also forgets the keys the user dismissed,
+  as on iOS, so `startOrUpdate` shows them again, for example after the
+  user logs out and back in. Before, such a key stayed hidden until the app
+  ended it with `LiveUpdate.end`, also after `endAll`. A swipe that the
+  system reports only after `endAll` no longer hides the key either.
+- Android: `LiveUpdates.endAll()` also reports `ended` for a live update
+  reported started since the app was launched that is no longer shown, for
+  example because the user turned off the app's notifications, as
+  `LiveUpdate.end` does.
+
 ## 0.6.0
 
 - **Breaking (Android):** the Java and Kotlin package of the plugin moves

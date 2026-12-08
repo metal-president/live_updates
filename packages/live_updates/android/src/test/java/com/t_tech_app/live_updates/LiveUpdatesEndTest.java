@@ -472,6 +472,33 @@ public class LiveUpdatesEndTest {
   }
 
   @Test
+  public void aSwipeReportedAfterTheKeyStartedAgainIsIgnored() throws Exception {
+    // A key of its own: endAll also ends updates that earlier tests left known.
+    String id = "order-again";
+    long endAt = System.currentTimeMillis() + 20 * MINUTE;
+    String content =
+        "{\"title\":\"Order\",\"endAt\":" + seconds(endAt)
+            + ",\"endedContent\":{\"title\":\"Delivered\"}}";
+    LiveUpdatesBridge.startOrUpdate(id, content);
+    Intent delete = shadowOf(shown(id).deleteIntent).getSavedIntent();
+    // Swiped away by the user; endAll runs and the key starts again before
+    // the broadcast comes.
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.startOrUpdate(id, content);
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    // The new update is left alone: running, with its endAt alarm.
+    assertEquals("active", LiveUpdatesBridge.stateOf(id));
+    assertEquals(1, shadowOf(alarms).getScheduledAlarms().size());
+    LiveUpdatesBridge.update(id, "{\"title\":\"On the way\"}");
+    assertEquals("On the way", shown(id).extras.getString(Notification.EXTRA_TITLE));
+    List<String> mine = new ArrayList<>();
+    for (String e : events) if (e.endsWith(":" + id)) mine.add(e);
+    assertEquals(Arrays.asList("started:" + id, "ended:" + id, "started:" + id), mine);
+  }
+
+  @Test
   public void withoutExactAlarmsTheEndedContentUsesAWindow() throws Exception {
     ShadowAlarmManager.setCanScheduleExactAlarms(false);
     long endAt = System.currentTimeMillis() + 20 * MINUTE;

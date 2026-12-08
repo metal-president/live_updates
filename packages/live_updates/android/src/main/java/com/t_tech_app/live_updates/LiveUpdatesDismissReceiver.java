@@ -11,6 +11,7 @@ import androidx.annotation.Keep;
 public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
   private static final String EXTRA_ID = "com.ttechapp.live_updates.ID";
   private static final String EXTRA_DEADLINE = "com.ttechapp.live_updates.DEADLINE";
+  private static final String EXTRA_END_ALL_COUNT = "com.ttechapp.live_updates.END_ALL_COUNT";
   /** Timeouts may fire a little early or late. */
   private static final long DEADLINE_SLACK_MS = 2_000;
 
@@ -20,7 +21,8 @@ public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
         new Intent(c, LiveUpdatesDismissReceiver.class)
             .setAction("com.ttechapp.live_updates.DISMISSED")
             .putExtra(EXTRA_ID, id)
-            .putExtra(EXTRA_DEADLINE, deadline);
+            .putExtra(EXTRA_DEADLINE, deadline)
+            .putExtra(EXTRA_END_ALL_COUNT, LiveUpdatesBridge.endAllCount(c));
     intent.setData(LiveUpdatesBridge.intentUri("dismiss", id, ""));
     return PendingIntent.getBroadcast(
         c, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -30,14 +32,20 @@ public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
   public void onReceive(Context context, Intent intent) {
     String id = intent.getStringExtra(EXTRA_ID);
     if (id == null) return;
+    Context app = context.getApplicationContext();
+    // Without the count (posted by an earlier version) it was posted before any counted endAll.
+    long endAllCount = intent.getLongExtra(EXTRA_END_ALL_COUNT, 0);
+    // Removed before an endAll that ran since: endAll ended it and forgot it.
+    if (LiveUpdatesBridge.removedBeforeEndAll(app, endAllCount)) return;
     long deadline = intent.getLongExtra(EXTRA_DEADLINE, 0);
     if (deadline > 0 && System.currentTimeMillis() >= deadline - DEADLINE_SLACK_MS) {
       // Removed by AndroidLiveUpdateOptions.timeoutAfter, not by the user:
       // the key can be started again.
-      LiveUpdatesBridge.timedOut(context.getApplicationContext(), id);
+      LiveUpdatesBridge.timedOut(app, id);
       return;
     }
-    LiveUpdatesBridge.markDismissed(context.getApplicationContext(), id);
-    LiveUpdatesBridge.emit("dismissed", id);
+    if (LiveUpdatesBridge.markDismissed(app, id, endAllCount)) {
+      LiveUpdatesBridge.emit("dismissed", id);
+    }
   }
 }

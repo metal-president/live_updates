@@ -135,6 +135,7 @@ public final class LiveUpdatesBridge {
 
   private static final String PREF_PENDING_ACTIONS = "pendingActions";
   private static final String PREF_DISMISSED = "dismissedIds";
+  private static final String PREF_END_ALL_COUNT = "endAllCount";
   private static final String PREF_INTENT_TOKEN = "intentToken";
   private static final String PREF_BG_DISPATCHER = "backgroundDispatcher";
   private static final String PREF_BG_HANDLER = "backgroundHandler";
@@ -333,7 +334,7 @@ public final class LiveUpdatesBridge {
    */
   static String startOrUpdate(String key, String json, boolean strict) throws JSONException {
     Context c = requireContext();
-    // A key the user dismissed stays hidden until the app ends it.
+    // A key the user dismissed stays hidden until the app ends it (or calls endAll).
     if (isDismissed(c, key)) return key;
     // Nothing can be shown: fail, as start() and update() do. A schedule
     // posts nothing then, so no update is reported started.
@@ -388,8 +389,8 @@ public final class LiveUpdatesBridge {
   /**
    * State of the live update {@code id} as the system shows it: {@code active}, {@code stale}
    * (past its endAt), {@code ended} (the notification kept after the end) or, when it is not
-   * shown, {@code dismissed} if the user swiped it away (remembered until the app ends it); else
-   * {@code null}. The id of a keyed update is its key.
+   * shown, {@code dismissed} if the user swiped it away (remembered until the app ends it or calls
+   * endAll); else {@code null}. The id of a keyed update is its key.
    */
   @Nullable
   public static String stateOf(@NonNull String id) {
@@ -697,25 +698,70 @@ public final class LiveUpdatesBridge {
 
   /** Records that the user swiped the update away (see DismissReceiver). */
   static void markDismissed(Context c, String id) {
+    markDismissed(c, id, endAllCount(c));
+  }
+
+  /**
+   * Records that the user swiped the update away (see DismissReceiver). {@code endAllCount}: the
+   * {@link #endAllCount} when it was posted. Returns {@code false}, and does nothing, when endAll
+   * ran since (see {@link #removedBeforeEndAll}).
+   */
+  static boolean markDismissed(Context c, String id, long endAllCount) {
+    synchronized (actionLock) {
+      if (removedBeforeEndAll(c, endAllCount)) return false;
+      List<String> ids = readStrings(c, PREF_DISMISSED);
+      ids.remove(id);
+      ids.add(id);
+      while (ids.size() > MAX_DISMISSED) ids.remove(0);
+      writeStrings(c, PREF_DISMISSED, ids);
+      // Before the event is reported: an endAll from now on does not report it ended.
+      synchronized (known) {
+        known.remove(id);
+      }
+    }
     forgetPostsInProcess(id);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
     synchronized (staleIds) {
       staleIds.remove(id);
     }
-    synchronized (actionLock) {
-      List<String> ids = readStrings(c, PREF_DISMISSED);
-      ids.remove(id);
-      ids.add(id);
-      while (ids.size() > MAX_DISMISSED) ids.remove(0);
-      writeStrings(c, PREF_DISMISSED, ids);
-    }
+    return true;
+  }
+
+  /**
+   * Whether an update whose delete intent carries {@code endAllCount} was posted before an endAll
+   * that ran since. Its removal (a swipe or a timeout) is then not recorded or reported: the
+   * broadcast came late, endAll ended the update (as far as this process knew it) and forgot it,
+   * and the key may have been started again since. What it left stays harmless: an end alarm does
+   * nothing for an update that is not shown, and a new start resets the start time.
+   */
+  static boolean removedBeforeEndAll(Context c, long endAllCount) {
+    return endAllCount != endAllCount(c);
+  }
+
+  /** How many times endAll ran (dismiss intents carry it, see {@link #markDismissed}). */
+  static long endAllCount(Context c) {
+    return prefs(c).getLong(PREF_END_ALL_COUNT, 0);
   }
 
   private static void clearDismissed(Context c, String id) {
     synchronized (actionLock) {
       List<String> ids = readStrings(c, PREF_DISMISSED);
       if (ids.remove(id)) writeStrings(c, PREF_DISMISSED, ids);
+    }
+  }
+
+  /**
+   * Forgets every dismissal and counts the endAll call, first in endAll: an update posted after
+   * this carries the new count. Nothing is reported: each one already reported dismissed.
+   */
+  private static void clearAllDismissed(Context c) {
+    synchronized (actionLock) {
+      prefs(c)
+          .edit()
+          .remove(PREF_DISMISSED)
+          .putLong(PREF_END_ALL_COUNT, endAllCount(c) + 1)
+          .apply();
     }
   }
 
@@ -1303,10 +1349,22 @@ public final class LiveUpdatesBridge {
     LiveUpdatesScheduler.cancel(requireContext(), key);
   }
 
-  /** Removes every live update of this app, also ended ones (not the scheduled ones). */
+  /**
+   * Removes every live update of this app, also ended ones (not the scheduled ones), and forgets
+   * the keys the user dismissed, so startOrUpdate shows them again (as on iOS, where endAll ends
+   * the dismissed activities too). Reports {@code ended} for each running one, also when it is not
+   * shown (as far as this process knows).
+   */
   public static void endAll() throws JSONException {
-    for (String id : activeIds()) end(id, null, 0);
     Context c = requireContext();
+    clearAllDismissed(c);
+    // Also the updates reported started that are not listed, such as one removed when the user
+    // turned notifications off, or one the user swiped away whose dismissal is not reported yet.
+    Set<String> ids = new LinkedHashSet<>(Arrays.asList(activeIds()));
+    synchronized (known) {
+      ids.addAll(known);
+    }
+    for (String id : ids) end(id, null, 0);
     List<String> kept;
     synchronized (keptEnded) {
       kept = new ArrayList<>(keptEnded);

@@ -39,7 +39,8 @@ fvm flutter pub get
 | `lib/src/cli/`, `bin/create.dart` | `dart run live_updates:create`, which generates the iOS widget extension and the Android notification layouts. |
 | `ios/live_updates/Sources/` | The Swift code (Swift Package Manager and CocoaPods). |
 | `android/src/main/` | The Kotlin plugin class and the Java bridge. |
-| `doc/` | Upgrading notes and screenshots. |
+| `lib/testing.dart`, `lib/src/testing/` | `FakeLiveUpdates`, the public test fake. It extends the platform interface: implement new platform methods there too. |
+| `doc/` | Upgrading notes, the testing guide and screenshots. |
 
 ## Bindings
 

@@ -1,0 +1,436 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/live_updates_platform_interface.dart';
+import 'package:live_updates/testing.dart';
+
+const _content = LiveUpdateContent(title: 'Preparing');
+const _next = LiveUpdateContent(title: 'On the way', progress: .5);
+const _buttons = LiveUpdateContent(
+  title: 'Timer',
+  actions: [
+    LiveUpdateAction(id: 'pause', title: 'Pause'),
+    LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+  ],
+);
+
+void main() {
+  late FakeLiveUpdates fake;
+  setUp(() {
+    fake = FakeLiveUpdates(clock: () => DateTime(2026, 12, 1, 12))..install();
+    addTearDown(fake.uninstall);
+  });
+
+  test('install and uninstall swap the backend', () {
+    final other = FakeLiveUpdates()..install();
+    expect(LiveUpdatesPlatform.instance, same(other));
+    expect(fake.uninstall, throwsStateError);
+    other.uninstall();
+    expect(LiveUpdatesPlatform.instance, same(fake));
+    fake.uninstall();
+    expect(LiveUpdatesPlatform.instance, isNot(same(fake)));
+  });
+
+  test('records start, update and end and keeps the state', () async {
+    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    await u.update(_next);
+    expect(await u.state(), LiveUpdateState.active);
+    expect(await LiveUpdates.active(), [u]);
+    await u.end(dismissAfter: const Duration(minutes: 1));
+
+    expect(fake.calls.map((c) => c.method), ['start', 'update', 'end']);
+    expect(fake.calls.first.arguments['pushUpdates'], isTrue);
+    final record = fake.byId(u.id)!;
+    expect(record.contents, [_content, _next]);
+    expect(record.content, _next);
+    expect(record.ended, isTrue);
+    expect(record.dismissAfter, const Duration(minutes: 1));
+    expect(await u.state(), LiveUpdateState.ended);
+    expect(await LiveUpdates.active(), isEmpty);
+    await expectLater(u.update(_content), throwsA(isA<LiveUpdateException>()));
+  });
+
+  test('end with Duration.zero removes the update', () async {
+    final u = await LiveUpdates.start(_content);
+    await u.end(
+      finalContent: const LiveUpdateContent(title: 'Delivered'),
+      dismissAfter: Duration.zero,
+    );
+    expect(await u.state(), isNull);
+    expect(fake.byId(u.id)!.finalContent?.title, 'Delivered');
+  });
+
+  test('startOrUpdate updates by key, replaces ended ones', () async {
+    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    final b = await LiveUpdates.startOrUpdate('order-1', _next);
+    expect(b, a);
+    expect(b.key, 'order-1');
+    expect(await LiveUpdates.find('order-1'), a);
+    expect(fake.byKey('order-1')!.content, _next);
+
+    await a.end();
+    expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.ended);
+    expect(await LiveUpdates.find('order-1'), isNull);
+    final c = await LiveUpdates.startOrUpdate('order-1', _content);
+    expect(c, isNot(a));
+    expect(await a.state(), isNull);
+    expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.active);
+  });
+
+  test('a dismissed key stays hidden until the app ends it', () async {
+    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    final states = a.states.first;
+    fake.simulateState(a.id, LiveUpdateState.dismissed);
+    expect(await states, LiveUpdateState.dismissed);
+    expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.dismissed);
+
+    expect(await LiveUpdates.startOrUpdate('order-1', _next), a);
+    expect(fake.byId(a.id)!.content, _content);
+
+    await a.end();
+    final b = await LiveUpdates.startOrUpdate('order-1', _next);
+    expect(b, isNot(a));
+  });
+
+  test('updating a stale update makes it active again', () async {
+    final u = await LiveUpdates.start(_content);
+    fake.simulateState(u.id, LiveUpdateState.stale);
+    expect(await u.state(), LiveUpdateState.stale);
+    final states = u.states.first;
+    await u.update(_next);
+    expect(await states, LiveUpdateState.active);
+  });
+
+  test('onStarted reports local and remote starts', () async {
+    final started = LiveUpdates.onStarted.take(2).toList();
+    await LiveUpdates.start(_content);
+    fake.simulateRemoteStart(_next, key: 'remote');
+    final [local, remote] = await started;
+    expect(local.key, isNull);
+    expect(remote.key, 'remote');
+    expect(fake.byKey('remote')!.remote, isTrue);
+  });
+
+  test('a tap before anyone listens reaches the first listener', () async {
+    fake.simulateTap('/orders/1');
+    expect(await LiveUpdates.onTap.first, '/orders/1');
+  });
+
+  test('button presses go to listeners, else to the queue', () async {
+    final u = await LiveUpdates.start(_buttons);
+    final v = await LiveUpdates.start(_buttons);
+    expect(fake.simulateAction(u.id, 'cancel'), isFalse);
+    expect(fake.simulateAction(v.id, 'pause'), isFalse);
+    expect(fake.queuedActions, [
+      LiveUpdateActionEvent(updateId: u.id, actionId: 'cancel'),
+      LiveUpdateActionEvent(updateId: v.id, actionId: 'pause'),
+    ]);
+
+    // A queued press reaches the listener that takes it first, in order.
+    final own = u.actions.take(2).toList();
+    expect(fake.simulateAction(u.id, 'pause'), isTrue);
+    expect(await own, ['cancel', 'pause']);
+    expect(fake.queuedActions.single.updateId, v.id);
+
+    final global = LiveUpdates.onAction.take(2).toList();
+    expect(fake.simulateAction(v.id, 'cancel'), isTrue);
+    expect((await global).map((e) => e.actionId), ['pause', 'cancel']);
+    expect(fake.queuedActions, isEmpty);
+  });
+
+  test('presses go to the background handler when one is set', () async {
+    await LiveUpdates.setBackgroundActionHandler(_onAction);
+    final u = await LiveUpdates.start(_buttons);
+    expect(fake.simulateAction(u.id, 'pause'), isFalse);
+    expect(fake.backgroundActions, [
+      LiveUpdateActionEvent(updateId: u.id, actionId: 'pause'),
+    ]);
+    expect(fake.queuedActions, isEmpty);
+  });
+
+  test('only buttons of a running update can be pressed', () async {
+    final u = await LiveUpdates.start(_buttons);
+    expect(() => fake.simulateAction(u.id, 'nope'), throwsStateError);
+    expect(() => fake.simulateAction('nope', 'pause'), throwsStateError);
+    await u.end();
+    expect(() => fake.simulateAction(u.id, 'pause'), throwsStateError);
+  });
+
+  test('push tokens are replayed to new listeners', () async {
+    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab'));
+    expect(await u.pushTokens.first, const LiveUpdatePushToken('ab'));
+    fake.simulatePushToStartToken(const LiveUpdatePushToken('cd'));
+    expect(
+      await LiveUpdates.pushToStartTokens.first,
+      const LiveUpdatePushToken('cd'),
+    );
+  });
+
+  test('content past its end time is stale', () async {
+    final past = DateTime(2026, 12, 1, 11);
+    final u = await LiveUpdates.start(
+      LiveUpdateContent(title: 'Parking', endAt: past),
+    );
+    expect(await u.state(), LiveUpdateState.stale);
+    final states = u.states.first;
+    await u.update(
+      LiveUpdateContent(
+        title: 'Parking',
+        endAt: past.add(const Duration(hours: 2)),
+      ),
+    );
+    expect(await states, LiveUpdateState.active);
+  });
+
+  test('a state that does not change is not reported again', () async {
+    final u = await LiveUpdates.start(_content);
+    final states = <LiveUpdateState>[];
+    final sub = u.states.listen(states.add);
+    addTearDown(sub.cancel);
+    fake
+      ..simulateState(u.id, LiveUpdateState.stale)
+      ..simulateState(u.id, LiveUpdateState.stale);
+    await u.end();
+    fake.simulateState(u.id, LiveUpdateState.ended);
+    await pumpEventQueue();
+    expect(states, [LiveUpdateState.stale, LiveUpdateState.ended]);
+  });
+
+  test('a dismissed key stays hidden after endAll', () async {
+    final u = await LiveUpdates.startOrUpdate('k', _content);
+    fake.simulateState(u.id, LiveUpdateState.dismissed);
+    await LiveUpdates.endAll();
+    expect(await LiveUpdates.stateOf('k'), LiveUpdateState.dismissed);
+    expect(await LiveUpdates.startOrUpdate('k', _next), u);
+  });
+
+  test('a key is not reported once the update is gone', () async {
+    final u = await LiveUpdates.startOrUpdate('k', _content);
+    await u.end(dismissAfter: Duration.zero);
+    expect(await LiveUpdatesPlatform.instance.keyForId(u.id), isNull);
+  });
+
+  test('startOrUpdate makes a stale update active again', () async {
+    final u = await LiveUpdates.startOrUpdate('k', _content);
+    fake.simulateState(u.id, LiveUpdateState.stale);
+    final states = u.states.first;
+    await LiveUpdates.startOrUpdate('k', _next);
+    expect(await states, LiveUpdateState.active);
+    expect(await LiveUpdates.stateOf('k'), LiveUpdateState.active);
+  });
+
+  test('ending a dismissed update removes it', () async {
+    final u = await LiveUpdates.startOrUpdate('k', _content);
+    fake.simulateState(u.id, LiveUpdateState.dismissed);
+    await expectLater(u.update(_next), throwsA(isA<LiveUpdateException>()));
+    await u.end(finalContent: _next);
+    expect(await u.state(), isNull);
+    expect(await LiveUpdates.stateOf('k'), isNull);
+    expect(fake.byId(u.id)!.content, _content);
+    expect(fake.byId(u.id)!.finalContent, _next);
+  });
+
+  test('a remote start shows a key the user dismissed', () async {
+    final u = await LiveUpdates.startOrUpdate('k', _content);
+    fake.simulateState(u.id, LiveUpdateState.dismissed);
+    final started = LiveUpdates.onStarted.first;
+    final remote = fake.simulateRemoteStart(_next, key: 'k');
+    expect(remote.id, isNot(u.id));
+    expect((await started).id, remote.id);
+    expect(await LiveUpdates.stateOf('k'), LiveUpdateState.active);
+  });
+
+  test('push tokens need pushUpdates', () async {
+    final u = await LiveUpdates.start(_content);
+    expect(
+      () => fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab')),
+      throwsStateError,
+    );
+  });
+
+  test('push tokens of an ended update are done at once', () async {
+    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    await u.end();
+    expect(await u.pushTokens.toList(), isEmpty);
+    expect(
+      () => fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab')),
+      throwsStateError,
+    );
+  });
+
+  test('ending closes the push token stream', () async {
+    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    final tokens = u.pushTokens.toList();
+    fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab'));
+    await u.end();
+    expect(await tokens, [const LiveUpdatePushToken('ab')]);
+  });
+
+  test('schedules are kept until due', () async {
+    final at = DateTime(2026, 12, 1, 13);
+    final s = await LiveUpdates.schedule('timer', _content, at: at);
+    expect(await LiveUpdates.findScheduled('timer'), s);
+    expect(fake.schedules.single.content, _content);
+
+    await s.reschedule(content: _next);
+    expect(fake.schedules.single.content, _next);
+    expect(await LiveUpdates.find('timer'), isNull);
+
+    final started = LiveUpdates.onStarted.first;
+    fake.simulateScheduleDue('timer');
+    expect((await started).key, 'timer');
+    expect(fake.byKey('timer')!.content, _next);
+    expect(await LiveUpdates.scheduled(), isEmpty);
+    await expectLater(s.cancel(), completes);
+    expect(() => fake.simulateScheduleDue('timer'), throwsStateError);
+  });
+
+  test('a schedule in the past is shown now', () async {
+    await LiveUpdates.schedule('now', _content, at: DateTime(2026, 12, 1, 11));
+    expect(fake.schedules, isEmpty);
+    expect(await LiveUpdates.find('now'), isNotNull);
+  });
+
+  test('rescheduling a missing key and unsupported scheduling throw', () async {
+    final s = await LiveUpdates.schedule(
+      'k',
+      _content,
+      at: DateTime(2026, 12, 2),
+    );
+    await LiveUpdates.cancelScheduled('k');
+    await expectLater(s.reschedule(), throwsA(isA<LiveUpdateException>()));
+
+    fake.schedulingSupported = false;
+    expect(await LiveUpdates.canSchedule(), isFalse);
+    await expectLater(
+      LiveUpdates.schedule('k', _content, at: DateTime(2026, 12, 2)),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.reason,
+          'reason',
+          LiveUpdateFailure.unsupported,
+        ),
+      ),
+    );
+  });
+
+  test('endAll ends everything and cancels schedules', () async {
+    final u = await LiveUpdates.start(_content);
+    await LiveUpdates.schedule('k', _content, at: DateTime(2026, 12, 2));
+    final states = u.states.first;
+    await LiveUpdates.endAll();
+    expect(await states, LiveUpdateState.ended);
+    expect(await u.state(), isNull);
+    expect(fake.schedules, isEmpty);
+    expect(fake.calls.map((c) => c.method).skip(2), [
+      'cancelAllScheduled',
+      'endAll',
+    ]);
+  });
+
+  test('failure makes a call throw', () async {
+    fake.failure = (call) => call.method == 'start'
+        ? const LiveUpdateException('off', reason: LiveUpdateFailure.disabled)
+        : null;
+    await expectLater(
+      LiveUpdates.start(_content),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.reason,
+          'reason',
+          LiveUpdateFailure.disabled,
+        ),
+      ),
+    );
+    expect(fake.callsTo('start'), hasLength(1));
+    expect(fake.liveUpdates, isEmpty);
+  });
+
+  test('settings, permission and promotion follow the flags', () async {
+    expect(await LiveUpdates.isSupported(), isTrue);
+    expect(await LiveUpdates.requestPermission(), isTrue);
+    fake.permissionGranted = false;
+    expect(await LiveUpdates.requestPermission(), isFalse);
+
+    final u = await LiveUpdates.start(_content);
+    expect(await u.isPromoted(), isFalse);
+    fake.promotedNotificationsAllowed = true;
+    expect(await LiveUpdates.canPostPromotedNotifications(), isTrue);
+    expect(await u.isPromoted(), isTrue);
+
+    fake.settingsOpen = false;
+    expect(await LiveUpdates.openSettings(), isFalse);
+    expect(fake.callsTo('openSettings'), hasLength(1));
+  });
+
+  test('handleRemotePayload is recorded and recognized', () async {
+    expect(
+      await LiveUpdates.handleRemotePayload({
+        'live_updates_event': 'update',
+        'live_updates_id': 'order-1',
+        'live_updates_content': '{"title":"x"}',
+      }),
+      isTrue,
+    );
+    expect(
+      await LiveUpdates.handleRemotePayload({
+        'live_updates_event': 'end',
+        'live_updates_id': 'order-1',
+      }),
+      isTrue,
+    );
+    expect(
+      await LiveUpdates.handleRemotePayload({
+        'live_updates_event': 'end',
+        'live_updates_id': 42,
+      }),
+      isTrue,
+    );
+    // start and update need content.
+    expect(
+      await LiveUpdates.handleRemotePayload({
+        'live_updates_event': 'start',
+        'live_updates_id': 'order-1',
+      }),
+      isFalse,
+    );
+    expect(await LiveUpdates.handleRemotePayload({'other': 1}), isFalse);
+    expect(fake.callsTo('handleRemotePayload'), hasLength(5));
+  });
+
+  test('diagnose returns the configured diagnostics', () async {
+    final d = await LiveUpdates.diagnose(androidChannelId: 'orders');
+    expect(d, same(fake.diagnostics));
+    expect(fake.calls.single.arguments['androidChannelId'], 'orders');
+  });
+
+  test('background handler registration is recorded', () async {
+    expect(fake.hasBackgroundActionHandler, isFalse);
+    await LiveUpdates.setBackgroundActionHandler(_onAction);
+    expect(fake.hasBackgroundActionHandler, isTrue);
+    final args = fake.callsTo('setBackgroundActionHandler').single.arguments;
+    expect(args['handler'], isA<int>());
+  });
+
+  test('states simulated for an update that is not shown throw', () async {
+    expect(
+      () => fake.simulateState('nope', LiveUpdateState.dismissed),
+      throwsStateError,
+    );
+    final u = await LiveUpdates.start(_content);
+    await u.end();
+    expect(
+      () => fake.simulateState(u.id, LiveUpdateState.stale),
+      throwsStateError,
+    );
+    fake.simulateState(u.id, LiveUpdateState.dismissed);
+    await LiveUpdates.endAll();
+    expect(
+      () => fake.simulateState(u.id, LiveUpdateState.dismissed),
+      throwsStateError,
+    );
+  });
+}
+
+@pragma('vm:entry-point')
+Future<void> _onAction(LiveUpdateActionEvent event) async {}

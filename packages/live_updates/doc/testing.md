@@ -1,0 +1,143 @@
+# Testing code that uses live_updates
+
+`package:live_updates/testing.dart` has `FakeLiveUpdates`, an in-memory
+backend for `LiveUpdates`. With it, unit and widget tests run without a
+device: they check what your code shows and simulate what the user, the
+system and your server do.
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/testing.dart';
+
+Future<void> trackOrder(String orderId) => LiveUpdates.startOrUpdate(
+  orderId,
+  LiveUpdateContent(title: 'Preparing', route: '/orders/$orderId'),
+);
+
+void main() {
+  late FakeLiveUpdates fake;
+
+  setUp(() {
+    fake = FakeLiveUpdates()..install();
+    addTearDown(fake.uninstall);
+  });
+
+  test('shows the order on the Lock Screen', () async {
+    await trackOrder('order-1');
+
+    expect(fake.byKey('order-1')?.content.title, 'Preparing');
+    expect(fake.calls.single.method, 'startOrUpdate');
+  });
+
+  test('opens the order when the user taps it', () async {
+    await trackOrder('order-1');
+    final route = fake.byKey('order-1')!.content.route!;
+
+    // A tap made before the app listens, such as the one that launched it,
+    // reaches the first listener.
+    fake.simulateTap(route);
+
+    expect(await LiveUpdates.onTap.first, '/orders/order-1');
+  });
+}
+```
+
+## What the fake keeps
+
+The fake keeps the live updates and schedules that your code creates, by
+the rules both platforms share (where they differ, by Android's, which are
+stricter), so `LiveUpdates.active()`, `find()`,
+`stateOf()`, `scheduled()` and `LiveUpdate.state()` answer as on a device:
+
+- `startOrUpdate` with a running key updates it; one that ended is
+  replaced; one the user dismissed stays hidden until the app ends it.
+- `end` keeps the update as `LiveUpdateState.ended`;
+  `dismissAfter: Duration.zero` and `endAll` remove it (its state becomes
+  `null`). Ending an update the user dismissed removes it and leaves its
+  content as it was; `endAll` leaves it dismissed, as Android does.
+- `update` throws a `LiveUpdateException` once the update has ended or the
+  user dismissed it.
+- Content whose `endAt` has passed when it is shown is
+  `LiveUpdateState.stale`; new content with a later (or no) `endAt` makes
+  it active again.
+- `schedule` with a time that is not in the future shows the update now.
+  Pass `clock` to the constructor to set what "now" is. The fake reads it
+  only when content is shown or a schedule is made: time does not pass on
+  its own. Move time forward with `simulateState(id,
+  LiveUpdateState.stale)` and `simulateScheduleDue(key)`.
+
+Inspect them with `liveUpdates`, `byId`, `byKey` and `schedules`. Each
+`FakeLiveUpdate` has its current `content`, every content shown
+(`contents`), its `state` and how it was ended (`finalContent`,
+`dismissAfter`).
+
+`calls` lists the calls your code made (`start`, `update`, `schedule`,
+`requestPermission`, `openSettings` and others) with their arguments;
+queries such as `isSupported` are not recorded. `callsTo('update')` filters
+them and `clearCalls()` forgets them.
+
+## Simulating events
+
+| Method | Stands in for | Reported on |
+| --- | --- | --- |
+| `simulateTap(route)` | The user taps an update | `LiveUpdates.onTap` |
+| `simulateAction(id, action)` | The user presses a button | `LiveUpdates.onAction`, `LiveUpdate.actions` |
+| `simulateState(id, state)` | The user dismisses it, or it becomes stale | `LiveUpdate.states` |
+| `simulateRemoteStart(content, key:)` | Push-to-start or a remote payload | `LiveUpdates.onStarted`* |
+| `simulateScheduleDue(key)` | The time of a schedule comes | `LiveUpdates.onStarted`* |
+| `simulatePushToken(id, token)` | iOS issues a push token (needs `pushUpdates: true`) | `LiveUpdate.pushTokens` |
+| `simulatePushToStartToken(token)` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens` |
+
+\* Only when a new update is shown: a running update with the same key is
+updated instead. A remote start also shows a key the user dismissed; a
+schedule does not.
+
+`simulateAction` only accepts a button of a running update (one of its
+`content.actions`), and returns `false` when no listener takes the press.
+As on a device, the press then goes to the background action handler when
+the app registered one (`backgroundActions`); otherwise it is queued
+(`queuedActions`) and goes to the first listener that takes it, before
+later presses. The fake does not run the background handler: test it by
+calling it with a `LiveUpdateActionEvent`.
+
+`simulateState` reports only changes, and an update that ended or was
+dismissed cannot become active or stale again.
+
+## Device settings and failures
+
+Set these fields to test how your code reacts:
+
+- `supported`, `permissionGranted`: `isSupported()` returns `supported`,
+  and `requestPermission()` returns `supported && permissionGranted`.
+  They do not stop `start` from showing an update; use `failure` for
+  that.
+- `promotedNotificationsAllowed`: `canPostPromotedNotifications()`, and
+  `isPromoted()` of every running update.
+- `schedulingSupported`, `exactAlarmsAllowed`: `canSchedule()` (when
+  `false`, `schedule` throws with `LiveUpdateFailure.unsupported`) and
+  `canScheduleExactly()`.
+- `settingsOpen`: what `openSettings()` and `openExactAlarmSettings()`
+  return.
+- `diagnostics`: what `diagnose()` returns.
+
+`failure` makes one of the recorded calls (see `calls`) throw; queries
+such as `active()` answer from the fake's state and the fields above:
+
+```dart
+fake.failure = (call) => call.method == 'start'
+    ? const LiveUpdateException('off', reason: LiveUpdateFailure.disabled)
+    : null;
+```
+
+## Limits
+
+The fake does not model platform limits (such as how many Live Activities
+may run, or whether Android promotes an update), Android's `maxDuration`,
+`timeoutAfter` and `removeAtEnd`, layouts or how content looks. Check
+those on a device, with `LiveUpdates.diagnose()` and
+`LiveUpdateContent.check()`.
+
+`handleRemotePayload` only reports whether the data is a live_updates
+message, as Android does (iOS always returns `false`), without applying
+it.

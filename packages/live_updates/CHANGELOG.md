@@ -1,3 +1,13 @@
+## Unreleased
+
+- New `package:live_updates/testing.dart` with `FakeLiveUpdates`, an
+  in-memory backend for unit and widget tests. It records the calls made
+  through `LiveUpdates`, keeps live updates and schedules by the rules both
+  platforms share (Android's where they differ), and simulates taps (also
+  one made before the app listens), button presses, state changes, remote
+  starts, due schedules, push tokens and failures. See
+  [doc/testing.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/testing.md).
+
 ## 0.6.0
 
 - **Breaking (Android):** the Java and Kotlin package of the plugin moves

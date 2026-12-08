@@ -644,6 +644,91 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
+  public void aSwipeReportedAfterAQuickRemoteEndRemovesTheEndedNotification() throws Exception {
+    remote("start", "r-end-swipe", "{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown("r-end-swipe").deleteIntent).getSavedIntent());
+    manager.cancel(
+        LiveUpdatesBridge.TAG_PREFIX + "r-end-swipe", LiveUpdatesBridge.NOTIFICATION_ID);
+    remote("end", "r-end-swipe", null);
+    assertNotNull(shown("r-end-swipe"));
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertNull(shown("r-end-swipe"));
+  }
+
+  @Test
+  public void onlyTheNewestEndedUpdatesAreRemovedByALateSwipe() throws Exception {
+    int count = LiveUpdatesBridge.MAX_ENDED_REMOVAL_TOKENS + 1;
+    List<String> ids = new ArrayList<>();
+    List<Intent> deletes = new ArrayList<>();
+    for (int i = 0; i < count; i++) {
+      String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+      ids.add(id);
+      deletes.add(new Intent(shadowOf(shown(id).deleteIntent).getSavedIntent()));
+      manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+      LiveUpdatesBridge.end(id, null, -1);
+    }
+    // The oldest is no longer remembered: its ended notification stays.
+    new LiveUpdatesDismissReceiver().onReceive(app, deletes.get(0));
+    assertNotNull(shown(ids.get(0)));
+    new LiveUpdatesDismissReceiver().onReceive(app, deletes.get(count - 1));
+    assertNull(shown(ids.get(count - 1)));
+  }
+
+  private interface Call {
+    void run() throws Exception;
+  }
+
+  @Test
+  public void changesFromAnotherThreadWaitForTheOneRunning() throws Exception {
+    Intent delete =
+        new Intent(app, LiveUpdatesDismissReceiver.class)
+            .putExtra("com.ttechapp.live_updates.ID", "locked");
+    java.util.Map<String, Call> calls = new java.util.LinkedHashMap<>();
+    calls.put("start", () -> LiveUpdatesBridge.start("{\"title\":\"A\"}"));
+    calls.put(
+        "startOrUpdate", () -> LiveUpdatesBridge.startOrUpdate("locked", "{\"title\":\"A\"}"));
+    calls.put("update", () -> LiveUpdatesBridge.update("locked", "{\"title\":\"A\"}"));
+    calls.put("end", () -> LiveUpdatesBridge.end("locked", null, 0));
+    calls.put("endAll", LiveUpdatesBridge::endAll);
+    calls.put("handleRemotePayload", () -> remote("end", "locked", null));
+    long later = System.currentTimeMillis() + 3_600_000;
+    calls.put("schedule", () -> LiveUpdatesBridge.schedule("locked", "{}", later, false, 0));
+    calls.put("reschedule", () -> LiveUpdatesBridge.reschedule("locked", null, later));
+    calls.put("cancelScheduled", () -> LiveUpdatesBridge.cancelScheduled("locked"));
+    calls.put("cancelAllScheduled", LiveUpdatesBridge::cancelAllScheduled);
+    calls.put("removal broadcast", () -> new LiveUpdatesDismissReceiver().onReceive(app, delete));
+    calls.put("endAt alarm", () -> LiveUpdatesBridge.endAlarmFired(app, "locked", "", false));
+    calls.put("schedule alarm", () -> LiveUpdatesScheduler.fire(app, "locked"));
+    calls.put("end alarm", () -> LiveUpdatesScheduler.fireEnd(app, "locked"));
+    calls.put("alarms set again", () -> LiveUpdatesScheduler.restoreAll(app));
+    for (java.util.Map.Entry<String, Call> call : calls.entrySet()) {
+      Thread thread =
+          new Thread(
+              () -> {
+                try {
+                  call.getValue().run();
+                } catch (Exception e) {
+                  // Only whether it waits matters here.
+                }
+              });
+      Thread.State state;
+      synchronized (LiveUpdatesBridge.stateLock) {
+        thread.start();
+        long deadline = System.currentTimeMillis() + 5_000;
+        do {
+          Thread.sleep(5);
+          state = thread.getState();
+        } while (state != Thread.State.BLOCKED
+            && state != Thread.State.TERMINATED
+            && System.currentTimeMillis() < deadline);
+      }
+      thread.join(5_000);
+      assertEquals(call.getKey(), Thread.State.BLOCKED, state);
+      assertFalse(call.getKey(), thread.isAlive());
+    }
+  }
+
+  @Test
   public void aSwipeWithoutTokenFromAnEarlierVersionCounts() throws Exception {
     LiveUpdatesBridge.startOrUpdate("order-old", "{\"title\":\"A\"}");
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-old", LiveUpdatesBridge.NOTIFICATION_ID);

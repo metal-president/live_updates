@@ -221,6 +221,14 @@ final class LiveUpdatesScheduler {
 
   /** Sets every stored alarm again; runs those whose time has passed. */
   static void restoreAll(Context c) {
+    // The bridge's lock first (see fireEnd): a schedule moved meanwhile must not get the alarm of
+    // its earlier time back from the entries read here.
+    synchronized (LiveUpdatesBridge.stateLock) {
+      restoreAllLocked(c);
+    }
+  }
+
+  private static void restoreAllLocked(Context c) {
     List<String> keys = new ArrayList<>();
     JSONObject all;
     JSONObject ends;
@@ -289,7 +297,8 @@ final class LiveUpdatesScheduler {
   static void fireEnd(Context c, String id) {
     // The bridge's lock first, as for every change of a shown update: an update of the content
     // (which sets a new end) cannot come between taking the entry and showing the stale content.
-    // (Reached from scheduleEnd() too, through armEnd(), while the bridge holds the lock.)
+    // The lock is re-entrant: scheduleEnd() and restoreAll() reach this through armEnd() while
+    // they hold it.
     synchronized (LiveUpdatesBridge.stateLock) {
       fireEndLocked(c, id);
     }

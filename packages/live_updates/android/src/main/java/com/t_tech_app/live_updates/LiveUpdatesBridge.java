@@ -136,13 +136,15 @@ public final class LiveUpdatesBridge {
   /**
    * Serializes every operation that changes which live updates are shown or what is known about
    * them: start, update, startOrUpdate, end, endAll, remote payloads, the endAt alarm and removal
-   * broadcasts, and schedules (set, moved, cancelled, due). They come from Dart isolates (the
-   * app's, and background ones such as a messaging handler's, which can run on other threads) and
-   * from receivers on the main thread, and each one reads the shown state, removal tokens and
-   * dismissals before it posts or cancels. Taken before any other lock of this class and of
-   * LiveUpdatesScheduler. Events are emitted while it is held: listeners are asynchronous, so none
-   * of them runs here or blocks. Queries (stateOf, activeIds, keyForId) do not take it, so they
-   * can see an operation of another thread half done.
+   * broadcasts, and schedules (set, moved, cancelled, due, set again). Each one reads the shown
+   * state, removal tokens and dismissals before it posts or cancels. Most calls come on the main
+   * thread (receivers, and Dart on a Flutter engine's own isolate, which runs there by default),
+   * but not all: Dart from a spawned isolate, Dart in an app that turned the merged platform thread
+   * off, or Java on a messaging service's worker thread. Taken before any other lock of this class
+   * and of LiveUpdatesScheduler; re-entrant, as an operation can lead to another (endAll ends each
+   * update). Events are emitted while it is held: listeners are asynchronous, so none of them runs
+   * here or blocks. Queries (such as stateOf, activeIds, keyForId) do not take it, so they can see
+   * an operation of another thread half done.
    */
   static final Object stateLock = new Object();
 
@@ -754,10 +756,9 @@ public final class LiveUpdatesBridge {
    * removed, also if the app posted it again in the meantime (the system unlists a swiped update
    * at once, before the broadcast comes). Also new at or within the receiver's slack of the
    * timeout of the update as posted last: a post at that moment (for example at the end of a
-   * countdown) is new, and the timeout reported late must not remove it. So near the timeout a
-   * swipe cannot be told from it: a swipe made a moment before, reported only after such a post,
-   * is ignored (rare: the receiver also takes a swipe reported from that moment on as the
-   * timeout).
+   * countdown) is new, and the timeout reported late must not remove it. Within that slack a
+   * swipe cannot be told from the timeout: one reported after such a post is ignored, and the
+   * receiver counts one reported from then on as the timeout.
    */
   private static String removalToken(Context c, String id, long now) {
     synchronized (actionLock) {
@@ -807,19 +808,22 @@ public final class LiveUpdatesBridge {
     }
   }
 
-  /** Forgets the removal token of {@code id} and returns it ({@code null} if none was stored). */
+  /**
+   * Forgets the removal token of {@code id} and returns it; only if it is {@code expected}, unless
+   * that is {@code null}. Returns {@code null} when nothing was forgotten.
+   */
   @Nullable
-  private static String forgetRemovalToken(Context c, String id) {
+  private static String takeRemovalToken(Context c, String id, @Nullable String expected) {
     synchronized (actionLock) {
-      removalDeadlines.remove(id);
       JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
-      Object token = tokens.remove(id);
-      if (token != null) {
-        // At once (commit), as when it is stored: a removal reported after a process restart
-        // must not find it.
-        prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).commit();
-      }
-      return token instanceof String && !((String) token).isEmpty() ? (String) token : null;
+      String token = tokens.optString(id, "");
+      if (expected != null && !expected.equals(token)) return null;
+      removalDeadlines.remove(id);
+      if (tokens.remove(id) == null) return null;
+      // At once (commit), as when it is stored: a removal reported after a process restart must
+      // not find it.
+      prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).commit();
+      return token.isEmpty() ? null : token;
     }
   }
 
@@ -831,20 +835,26 @@ public final class LiveUpdatesBridge {
    * user has just swiped away, as an ended notification. A swipe then reported with this token
    * removes the ended notification (see {@link #removedBeforeEnd}). Forgotten when the id is
    * posted again (a removal of the earlier update must not remove the new one), when end() removes
-   * the notification, when a removal with it comes and by endAll; the oldest go once there are
-   * many (most are never used: the ended notification has no delete intent). Kept in memory only:
-   * after a process restart such a swipe is ignored and the ended notification stays.
+   * the notification, when a removal with it comes and by endAll. Most are never used (few swipes
+   * come just before an end), and the ended notification has no delete intent, so a swipe of it
+   * does not forget one either: the oldest go once there are many. Kept in memory only: after a
+   * process restart such a swipe is ignored and the ended notification stays.
    */
-  private static final Map<String, String> endedRemovalTokens = new java.util.LinkedHashMap<>();
+  private static final Map<String, String> endedRemovalTokens =
+      new java.util.LinkedHashMap<String, String>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+          return size() > MAX_ENDED_REMOVAL_TOKENS;
+        }
+      };
+
+  /** At most this many tokens of ended updates are remembered (see {@link #endedRemovalTokens}). */
+  static final int MAX_ENDED_REMOVAL_TOKENS = 200;
 
   private static void rememberEndedRemovalToken(String id, String token) {
+    // Newest last, also for an id remembered before.
     endedRemovalTokens.remove(id);
     endedRemovalTokens.put(id, token);
-    java.util.Iterator<String> oldest = endedRemovalTokens.keySet().iterator();
-    while (endedRemovalTokens.size() > MAX_DISMISSED) {
-      oldest.next();
-      oldest.remove();
-    }
   }
 
   /**
@@ -852,8 +862,8 @@ public final class LiveUpdatesBridge {
    * #endedRemovalTokens}). A swipe: the user removed the update before the end, so the ended
    * notification goes too, as on iOS. Nothing is reported (end() reported {@code ended}) or
    * recorded (the app ended the update, so its key is not hidden). A timeout: the ended
-   * notification stays, as when end() comes just before the timeout (the timeout only keeps a
-   * countdown from running below zero, and the app's end, often with final content, comes then).
+   * notification stays, as when end() comes just before the timeout (an app often ends an update
+   * with final content at the moment it times out, such as at the end of a countdown).
    */
   private static void removedBeforeEnd(Context c, String id, String token, boolean timeout) {
     if (!token.equals(endedRemovalTokens.get(id))) return;
@@ -882,23 +892,11 @@ public final class LiveUpdatesBridge {
    */
   static void removed(Context c, String id, @Nullable String token, boolean timeout) {
     synchronized (stateLock) {
-      if (token != null && !takeRemovalToken(c, id, token)) {
+      if (token != null && takeRemovalToken(c, id, token) == null) {
         removedBeforeEnd(c, id, token, timeout);
         return;
       }
       countRemoval(c, id, timeout);
-    }
-  }
-
-  /** Forgets the removal token of {@code id} if it is {@code token}; whether it was. */
-  private static boolean takeRemovalToken(Context c, String id, String token) {
-    synchronized (actionLock) {
-      JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
-      if (!token.equals(tokens.optString(id, ""))) return false;
-      tokens.remove(id);
-      removalDeadlines.remove(id);
-      prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).apply();
-      return true;
     }
   }
 
@@ -1047,7 +1045,7 @@ public final class LiveUpdatesBridge {
       keyedIds.remove(id);
     }
     clearDismissed(c, id);
-    String removalToken = forgetRemovalToken(c, id);
+    String removalToken = takeRemovalToken(c, id, null);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
     synchronized (staleIds) {
@@ -1286,11 +1284,11 @@ public final class LiveUpdatesBridge {
    */
   public static boolean handleRemotePayload(@NonNull String json) throws JSONException {
     synchronized (stateLock) {
-      return applyRemotePayload(json);
+      return handleRemotePayloadLocked(json);
     }
   }
 
-  private static boolean applyRemotePayload(String json) throws JSONException {
+  private static boolean handleRemotePayloadLocked(String json) throws JSONException {
     JSONObject data = new JSONObject(json);
     String event = data.optString("live_updates_event", "");
     String id = data.optString("live_updates_id", "");
@@ -1310,7 +1308,7 @@ public final class LiveUpdatesBridge {
             return true;
           }
           // A swipe of what was shown before, reported late, must not remove this one.
-          forgetRemovalToken(c, id);
+          takeRemovalToken(c, id, null);
           post(id, warnIfUntitled(new JSONObject(content)), true);
           return true;
         }
@@ -1361,7 +1359,7 @@ public final class LiveUpdatesBridge {
   /** Called by the dismiss receiver when a timeout removed the update. */
   static void timedOut(Context c, String id) {
     forgetPostsInProcess(id);
-    forgetRemovalToken(c, id);
+    takeRemovalToken(c, id, null);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
     synchronized (staleIds) {
@@ -1940,11 +1938,11 @@ public final class LiveUpdatesBridge {
   static void endAlarmFired(Context c, String id, String json, boolean remote) {
     if (context == null) context = c.getApplicationContext();
     synchronized (stateLock) {
-      makeStale(c, id, json, remote);
+      endAlarmFiredLocked(c, id, json, remote);
     }
   }
 
-  private static void makeStale(Context c, String id, String json, boolean remote) {
+  private static void endAlarmFiredLocked(Context c, String id, String json, boolean remote) {
     if (!isShown(id) || isDismissed(c, id)) return;
     if (!json.isEmpty()) {
       try {

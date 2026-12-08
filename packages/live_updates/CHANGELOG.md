@@ -2,9 +2,9 @@
 
 - `LiveUpdateContent.imageShape`: `LiveUpdateImageShape.circle` cuts the
   picture to a circle, as for a profile photo: on iOS the image and picture
-  icons (not SF Symbols or symbol images) in the Dynamic Island and the Lock
-  Screen thumbnail, on Android the large icon. It also applies to the ended
-  content's image. Pushes accept the same key (`"imageShape": "circle"`).
+  icons (not SF Symbols or symbol and template images) in the Dynamic Island
+  and the Lock Screen thumbnail, on Android the large icon. It also applies
+  to the ended content (its image, and on iOS its icon). Pushes accept the same key (`"imageShape": "circle"`).
 - **Upgrade note:** the widget template version is now 3. Apps keep
   working without changes; to use `imageShape` on iOS, run
   `dart run live_updates:create ios` again after updating (`diagnose()`

@@ -852,8 +852,8 @@ struct LiveUpdatesPhoto: View {
 /// An icon, else the default symbol. SF Symbols take `tint` (else the text
 /// color); asset catalog images and Flutter assets keep their own colors
 /// (asset catalog images set to render as template take the text color).
-/// With `circle`, an image (not an SF Symbol or symbol image) fills a
-/// circle.
+/// With `circle`, a picture fills a circle (not SF Symbols, nor symbol or
+/// template images from the asset catalog).
 struct LiveUpdatesIconView: View {
   let icon: LiveUpdatesIcon?
   let tint: Color?
@@ -862,7 +862,7 @@ struct LiveUpdatesIconView: View {
   var body: some View {
     let resolved = LiveUpdatesIconImage.resolve(icon) ?? .defaultSymbol
     let style = resolved.isSymbol ? AnyShapeStyle(tint ?? .primary) : AnyShapeStyle(.primary)
-    if circle && !resolved.isSymbol && !resolved.isSymbolImage {
+    if circle && !resolved.isSymbol && !resolved.keepsShape {
       LiveUpdatesCircle(resolved.view.resizable()).foregroundStyle(style)
     } else {
       resolved.view.resizable().scaledToFit().foregroundStyle(style)
@@ -890,9 +890,9 @@ struct LiveUpdatesCircle<Picture: View>: View {
 struct LiveUpdatesIconImage {
   let view: Image
   let isSymbol: Bool
-  /// A symbol image from the asset catalog: not cut to a circle, though it
-  /// keeps its own colors like other asset catalog images.
-  var isSymbolImage = false
+  /// A symbol image or a template image (one color) from the asset
+  /// catalog: a glyph, so it is not cut to a circle.
+  var keepsShape = false
 
   /// Shown when there is no icon or it cannot be found.
   static let defaultSymbol = LiveUpdatesIconImage(
@@ -907,7 +907,8 @@ struct LiveUpdatesIconImage {
     if let name = icon.native {
       if let image = UIImage(named: name) {
         return LiveUpdatesIconImage(
-          view: Image(uiImage: image), isSymbol: false, isSymbolImage: image.isSymbolImage)
+          view: Image(uiImage: image), isSymbol: false,
+          keepsShape: image.isSymbolImage || image.renderingMode == .alwaysTemplate)
       }
       log.warning("No image \(name) in the widget extension's asset catalog")
     } else if let asset = icon.asset {

@@ -93,9 +93,9 @@ final class LiveUpdateContent {
   /// Island and the Lock Screen thumbnail (the [image], and an
   /// [IosLiveUpdateOptions.islandIcon], [IosLiveUpdateOptions.icon] or
   /// [icon] that is an [LiveUpdateIcon.asset] or [LiveUpdateIcon.native]
-  /// image; SF Symbols and symbol images keep their shape), on Android the
-  /// large icon (the [image]). It also applies to the image of
-  /// [endedContent].
+  /// picture; SF Symbols and symbol or template images keep their shape),
+  /// on Android the large icon (the [image]). It also applies to
+  /// [endedContent] (its image, and on iOS its icon).
   ///
   /// [LiveUpdateImageShape.circle] fills a circle with the middle of the
   /// picture, as for a profile photo. Not the Android small icon or status

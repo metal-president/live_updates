@@ -514,10 +514,10 @@ reused when identical; files unused for a day are cleaned up.
 To show a picture in a circle, such as a profile photo, pass
 `imageShape: LiveUpdateImageShape.circle`. The middle of the picture fills
 the circle: on iOS for the image and picture icons (Flutter assets and asset
-catalog images, not SF Symbols or symbol images) in the Dynamic Island and the Lock Screen
-thumbnail, on Android for the large icon. The Android small icon and status
-bar chip keep the system's shape, and custom layouts draw pictures
-themselves (an iOS layout of your own can pass
+catalog pictures, not SF Symbols or symbol and template images) in the
+Dynamic Island and the Lock Screen thumbnail, on Android for the large icon.
+The Android small icon and status bar chip keep the system's shape, and
+custom layouts draw pictures themselves (an iOS layout of your own can pass
 `circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto`). iOS needs
 the widget files of this version: run `dart run live_updates:create ios`
 again after updating.

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.7.1
 
 - Android: when the user swipes a live update away just before the app ends
   it (`LiveUpdate.end` or a remote `end`), the ended notification (also one

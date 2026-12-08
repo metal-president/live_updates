@@ -22,8 +22,8 @@ final class LiveUpdate {
   LiveUpdatesPlatform get _platform => LiveUpdatesPlatform.instance;
 
   /// Replaces the shown content. Throws a [LiveUpdateException] when the
-  /// update has ended, and on Android also when the user dismissed it or
-  /// while notifications are turned off for the app or for its channel
+  /// update has ended or the user dismissed it, and on Android also while
+  /// notifications are turned off for the app or for its channel
   /// ([LiveUpdateFailure.disabled]).
   Future<void> update(LiveUpdateContent content) =>
       _platform.update(id, content);

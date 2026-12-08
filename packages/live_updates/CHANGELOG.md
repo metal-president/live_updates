@@ -13,8 +13,13 @@
   notifications), as `LiveUpdate.end` already did. This covers live updates
   started or updated since the app's process last started.
 - Android: a swipe that the system reports late no longer hides a key that
-  the app has ended or started again since (for live updates shown or
-  updated by this version).
+  the app has ended (`LiveUpdate.end`, `endAll`) or that a remote `start`
+  has shown again since (for live updates shown or updated by this
+  version).
+- Android: when the user swipes a live update away just as the app updates
+  it, the swipe wins, as on iOS: the update is removed and reported
+  `dismissed`. Before, the new content stayed shown after the swipe while
+  later updates failed.
 - New `package:live_updates/testing.dart` with `FakeLiveUpdates`, an
   in-memory backend for unit and widget tests. It records the calls made
   through `LiveUpdates`, keeps live updates and schedules by the rules both

@@ -343,6 +343,21 @@ void main() {
     );
   });
 
+  test('image shape', () {
+    expect(
+      const LiveUpdateContent(
+        title: 't',
+        imageShape: LiveUpdateImageShape.circle,
+      ).toJson()['imageShape'],
+      'circle',
+    );
+    // The standard shape sends nothing.
+    expect(
+      const LiveUpdateContent(title: 't').toJson(),
+      isNot(contains('imageShape')),
+    );
+  });
+
   test('caption and layout options', () {
     final json = const LiveUpdateContent(
       title: 't',

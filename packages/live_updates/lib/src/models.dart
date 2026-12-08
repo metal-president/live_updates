@@ -21,6 +21,7 @@ final class LiveUpdateContent {
     this.icon,
     this.route,
     this.image,
+    this.imageShape = LiveUpdateImageShape.standard,
     this.actions = const [],
     this.timer,
     this.metrics = const [],
@@ -87,6 +88,25 @@ final class LiveUpdateContent {
   /// On iOS it is shared with the widget extension through an App Group set
   /// up by `create ios`.
   final LiveUpdateImage? image;
+
+  /// The shape [image] and picture icons are cut to: on iOS in the Dynamic
+  /// Island and the Lock Screen thumbnail (the [image], and an
+  /// [IosLiveUpdateOptions.islandIcon], [IosLiveUpdateOptions.icon] or
+  /// [icon] that is an [LiveUpdateIcon.asset] or [LiveUpdateIcon.native]
+  /// picture; SF Symbols and symbol or template images keep their shape),
+  /// on Android the large icon (the [image]). It also applies to
+  /// [endedContent] (its image, and on iOS its icon).
+  ///
+  /// [LiveUpdateImageShape.circle] fills a circle with the middle of the
+  /// picture, as for a profile photo. Not the Android small icon or status
+  /// bar chip, which the system draws from a one-color mask, nor custom
+  /// layouts, which draw pictures themselves (an iOS layout of your own can
+  /// pass `circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto`).
+  ///
+  /// iOS needs the widget files that `dart run live_updates:create ios`
+  /// writes from this version on (widget template version 3); older ones
+  /// ignore it.
+  final LiveUpdateImageShape imageShape;
 
   /// Buttons. Presses arrive on [LiveUpdates.onAction] and
   /// [LiveUpdate.actions] while the app is in the foreground, else at the
@@ -266,6 +286,7 @@ final class LiveUpdateContent {
     LiveUpdateIcon? icon,
     String? route,
     LiveUpdateImage? image,
+    LiveUpdateImageShape? imageShape,
     List<LiveUpdateAction>? actions,
     LiveUpdateTimer? timer,
     List<LiveUpdateMetric>? metrics,
@@ -288,6 +309,7 @@ final class LiveUpdateContent {
     icon: icon ?? this.icon,
     route: route ?? this.route,
     image: image ?? this.image,
+    imageShape: imageShape ?? this.imageShape,
     actions: actions ?? this.actions,
     timer: timer ?? this.timer,
     metrics: metrics ?? this.metrics,
@@ -315,6 +337,7 @@ final class LiveUpdateContent {
       other.icon == icon &&
       other.route == route &&
       other.image == image &&
+      other.imageShape == imageShape &&
       listEquals(other.actions, actions) &&
       other.timer == timer &&
       listEquals(other.metrics, metrics) &&
@@ -333,7 +356,7 @@ final class LiveUpdateContent {
   @override
   int get hashCode => Object.hash(
     // Nested: Object.hash takes at most 20 values.
-    Object.hash(title, body, caption, progress, icon, route, image),
+    Object.hash(title, body, caption, progress, icon, route, image, imageShape),
     Object.hashAll(actions),
     timer,
     Object.hashAll(metrics),
@@ -1511,6 +1534,19 @@ final class AndroidCustomLayout {
 
   @override
   String toString() => 'AndroidCustomLayout($collapsed, expanded: $expanded)';
+}
+
+/// The shape of the picture of a live update
+/// ([LiveUpdateContent.imageShape]).
+///
+/// New values may be added in minor releases.
+enum LiveUpdateImageShape {
+  /// The platform's shape: on iOS a rounded square for the image (icons as
+  /// they are), on Android the system's large icon.
+  standard,
+
+  /// A circle filled with the middle of the picture.
+  circle,
 }
 
 /// What a secure Android lock screen shows of a notification

@@ -1742,8 +1742,8 @@ public final class LiveUpdatesBridge {
 
   /**
    * The notification shown from endAt on: {@code ended}'s title, body, icon (else the content's)
-   * and image with the channel, small icon option, color, tap route, lock screen setting, custom
-   * layout and time limits (maxDuration, timeoutAfter) of {@code content}.
+   * and image with the channel, small icon option, color, tap route, image shape, lock screen
+   * setting, custom layout and time limits (maxDuration, timeoutAfter) of {@code content}.
    */
   static JSONObject staleContent(JSONObject content, JSONObject ended) {
     JSONObject out = new JSONObject();
@@ -1758,6 +1758,7 @@ public final class LiveUpdatesBridge {
             "androidSmallIcon",
             "colorArgb",
             "route",
+            "imageShape",
             "androidLockScreenVisibility",
             "maxDurationMillis",
             "timeoutAfterMillis",
@@ -1854,6 +1855,9 @@ public final class LiveUpdatesBridge {
     if (custom == null && image != null && !image.contains("/")) {
       android.graphics.Bitmap bitmap =
           LiveUpdatesCustomLayout.decode(new java.io.File(imageDir(c), image).getPath());
+      if (bitmap != null && "circle".equals(optString(content, "imageShape"))) {
+        bitmap = circleBitmap(bitmap);
+      }
       if (bitmap != null) b.setLargeIcon(Icon.createWithBitmap(bitmap));
     }
     if (content.has("colorArgb")) b.setColor((int) content.optLong("colorArgb"));
@@ -2155,6 +2159,29 @@ public final class LiveUpdatesBridge {
 
   /** Longest window Android gives an inexact alarm: the ended content comes by then. */
   private static final long ENDED_CONTENT_GRACE_MS = 10 * 60_000;
+
+  /**
+   * {@code source} cut to a circle ({@code LiveUpdateContent.imageShape}): the middle square of the
+   * picture, transparent outside the circle.
+   */
+  static Bitmap circleBitmap(Bitmap source) {
+    int side = Math.min(source.getWidth(), source.getHeight());
+    if (side <= 0) return source;
+    Bitmap out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+    android.graphics.BitmapShader shader =
+        new android.graphics.BitmapShader(
+            source,
+            android.graphics.Shader.TileMode.CLAMP,
+            android.graphics.Shader.TileMode.CLAMP);
+    android.graphics.Matrix matrix = new android.graphics.Matrix();
+    matrix.setTranslate(
+        -(source.getWidth() - side) / 2f, -(source.getHeight() - side) / 2f);
+    shader.setLocalMatrix(matrix);
+    android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    paint.setShader(shader);
+    new android.graphics.Canvas(out).drawCircle(side / 2f, side / 2f, side / 2f, paint);
+    return out;
+  }
 
   /** Limits for remote payloads; the system draws far fewer anyway. */
   private static final int MAX_PROGRESS_PARTS = 20;

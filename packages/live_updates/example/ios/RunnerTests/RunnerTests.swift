@@ -715,6 +715,25 @@ struct LayoutOptionTests {
     #expect(ended.expandedLeading == "title")
     #expect(ended.lockScreenTrailing == nil)
   }
+
+  @Test func theImageShapeDecodesAndCarriesOver() throws {
+    let payload = try Payload.decode(#"{"title":"T","imageShape":"circle"}"#)
+    #expect(payload.content.state.imageShape == "circle")
+    #expect(payload.content.state.liveUpdatesCircleImage)
+    let state = try decode(
+      #"{"title":"T","imageShape":"circle","publicContent":{"title":"P"},"#
+        + #""endedContent":{"title":"E","image":"lu_a.png"}}"#)
+    #expect(state.liveUpdatesPublicState.liveUpdatesCircleImage)
+    #expect(state.liveUpdatesShown(isStale: true).liveUpdatesCircleImage)
+    // Absent, unknown or of the wrong type: the standard shape.
+    let plain = try decode(#"{"title":"T"}"#)
+    #expect(!plain.liveUpdatesCircleImage)
+    let unknown = try decode(#"{"title":"T","imageShape":"star"}"#)
+    #expect(!unknown.liveUpdatesCircleImage)
+    let wrong = try decode(#"{"title":"T","imageShape":1}"#)
+    #expect(wrong.title == "T")
+    #expect(wrong.imageShape == nil)
+  }
 }
 
 /// Facts for `LiveUpdates.diagnose()`, read from the example app (Runner),
@@ -741,7 +760,7 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 2)
+    #expect(widgets.first?["templateVersion"] as? Int == 3)
     // And the version its layout file states.
     #expect(widgets.first?["layoutVersion"] as? Int == 2)
   }

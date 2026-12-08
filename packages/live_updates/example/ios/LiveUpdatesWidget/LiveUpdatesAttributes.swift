@@ -84,6 +84,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     /// `IosLiveUpdateOptions.bodyMaxLines`, 1 to 3 (clamped when decoded), or
     /// `nil` for the default.
     public var bodyMaxLines: Int?
+    /// `LiveUpdateContent.imageShape`: "circle" cuts the image and picture
+    /// icons to a circle; `nil` (or another value) keeps the standard shape.
+    public var imageShape: String?
 
     public init(
       title: String, body: String? = nil, progress: Double? = nil,
@@ -99,7 +102,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       endedContent: LiveUpdatesEndedContent? = nil, caption: String? = nil,
       secondaryRow: String? = nil, expandedTrailing: String? = nil,
       lockScreenTrailing: String? = nil, showThumbnail: Bool? = nil, bodyMaxLines: Int? = nil,
-      expandedLeading: String? = nil
+      expandedLeading: String? = nil, imageShape: String? = nil
     ) {
       self.title = title
       self.body = body
@@ -133,6 +136,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.showThumbnail = showThumbnail
       self.bodyMaxLines = bodyMaxLines
       self.expandedLeading = expandedLeading
+      self.imageShape = imageShape
     }
 
     // Lenient decoding so APNs `content-state` may omit optional keys.
@@ -194,6 +198,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       showThumbnail = (try? c.decodeIfPresent(Bool.self, forKey: .showThumbnail)) ?? nil
       bodyMaxLines = ((try? c.decodeIfPresent(Int.self, forKey: .bodyMaxLines)) ?? nil)
         .map { max(1, min($0, 3)) }
+      imageShape = (try? c.decodeIfPresent(String.self, forKey: .imageShape)) ?? nil
     }
   }
 
@@ -225,7 +230,7 @@ extension LiveUpdatesAttributes.ContentState {
   /// and "body" show the public text; "caption" falls back, as there is no
   /// caption). No caption, image, buttons, layout data or secondary row.
   /// Without a `publicContent`, only the title, icons, colors, tap route and
-  /// those two options.
+  /// those two options. `imageShape` is kept for the icons.
   var liveUpdatesPublicState: Self {
     let p = publicContent
     let keepProgress = p?.keepProgress ?? false
@@ -243,7 +248,7 @@ extension LiveUpdatesAttributes.ContentState {
       tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
       expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
       showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines,
-      expandedLeading: island(expandedLeading))
+      expandedLeading: island(expandedLeading), imageShape: imageShape)
   }
 
   /// The content to show: `liveUpdatesEndedState` once the activity is
@@ -255,7 +260,7 @@ extension LiveUpdatesAttributes.ContentState {
 
   /// `endedContent`'s title, body, image and icon (else this content's icon)
   /// with this content's platform icons, colors, tap route, `showThumbnail`,
-  /// `bodyMaxLines` and layout-free choices for small areas ("title" and
+  /// `bodyMaxLines`, `imageShape` and layout-free choices for small areas ("title" and
   /// "body" show the ended text). No caption, progress, timer, buttons,
   /// layout data or secondary row.
   var liveUpdatesEndedState: Self {
@@ -272,8 +277,11 @@ extension LiveUpdatesAttributes.ContentState {
       tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
       expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
       showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines,
-      expandedLeading: island(expandedLeading))
+      expandedLeading: island(expandedLeading), imageShape: imageShape)
   }
+
+  /// Whether `imageShape` cuts the image and picture icons to a circle.
+  var liveUpdatesCircleImage: Bool { imageShape == "circle" }
 
   /// `layout` when its data is present ("timer" needs a timer, "metrics"
   /// metrics, "stepper" steps, "journey" a journey), else "standard". Other

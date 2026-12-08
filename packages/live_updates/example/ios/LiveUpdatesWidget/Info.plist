@@ -9,7 +9,7 @@
 	<key>LiveUpdatesAppGroup</key>
 	<string>$(LIVE_UPDATES_APP_GROUP)</string>
 	<key>LiveUpdatesTemplateVersion</key>
-	<integer>2</integer>
+	<integer>3</integer>
 	<key>LiveUpdatesWidget</key>
 	<true/>
 	<key>NSExtension</key>

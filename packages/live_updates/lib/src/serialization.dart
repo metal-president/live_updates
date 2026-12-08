@@ -17,6 +17,9 @@ extension LiveUpdateContentJson on LiveUpdateContent {
     if (progress case final p? when p.isFinite) 'progress': p.clamp(0, 1),
     'icon': ?icon?.toJson(),
     'route': ?route,
+    // Absent means standard.
+    if (imageShape != LiveUpdateImageShape.standard)
+      'imageShape': imageShape.name,
     // Seconds since 1970, as the widget reads them.
     if (timer?.start case final s?)
       'timerStart': s.millisecondsSinceEpoch / 1000,

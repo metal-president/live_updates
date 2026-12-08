@@ -776,27 +776,31 @@ struct LiveUpdatesActionLabel: View {
 
 /// Lock Screen thumbnail: the image passed as `LiveUpdateContent.image`,
 /// else the icon (`IosLiveUpdateOptions.icon`, else `LiveUpdateContent.icon`),
-/// else the default symbol. The layouts leave it out when
+/// else the default symbol, cut to a circle with `imageShape` "circle"
+/// (not SF Symbols). The layouts leave it out when
 /// `IosLiveUpdateOptions.showThumbnail` is false.
 struct LiveUpdatesThumbnail: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
 
   var body: some View {
-    if let image = LiveUpdatesPhoto(name: state.image) {
+    let circle = state.liveUpdatesCircleImage
+    if let image = LiveUpdatesPhoto(name: state.image, circle: circle) {
       image
     } else {
       let palette = LiveUpdatesPalette(state, luminanceReduced: luminanceReduced)
       LiveUpdatesIconView(
-        icon: state.iosIcon ?? state.icon, tint: palette.tint ?? palette.foreground)
+        icon: state.iosIcon ?? state.icon, tint: palette.tint ?? palette.foreground,
+        circle: circle)
     }
   }
 }
 
 /// Dynamic Island icon (compact and expanded leading side, and
 /// `IosIslandContent.icon`): `IosLiveUpdateOptions.islandIcon`, else the
-/// thumbnail's image or icon. An `islandIcon` that cannot be found shows the
-/// default symbol.
+/// thumbnail's image or icon, cut to a circle with `imageShape` "circle"
+/// (not SF Symbols). An `islandIcon` that cannot be found shows the default
+/// symbol.
 struct LiveUpdatesIslandIcon: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -807,49 +811,78 @@ struct LiveUpdatesIslandIcon: View {
     // The public state has no image.
     let state = isPublic ? self.state.liveUpdatesPublicState : self.state
     let tint = LiveUpdatesPalette(state, luminanceReduced: luminanceReduced).tint
+    let circle = state.liveUpdatesCircleImage
     Group {
       if let islandIcon = state.islandIcon {
-        LiveUpdatesIconView(icon: islandIcon, tint: tint)
-      } else if let image = LiveUpdatesPhoto(name: state.image) {
+        LiveUpdatesIconView(icon: islandIcon, tint: tint, circle: circle)
+      } else if let image = LiveUpdatesPhoto(name: state.image, circle: circle) {
         image
       } else {
-        LiveUpdatesIconView(icon: state.iosIcon ?? state.icon, tint: tint)
+        LiveUpdatesIconView(icon: state.iosIcon ?? state.icon, tint: tint, circle: circle)
       }
     }
     .liveUpdatesUnredacted(isPublic)
   }
 }
 
-/// The picture stored for `LiveUpdateContent.image`, or `nil`.
+/// The picture stored for `LiveUpdateContent.image`, or `nil`: in a
+/// rounded square, or with `circle` in a circle (`imageShape` "circle").
 struct LiveUpdatesPhoto: View {
   let image: UIImage
+  let circle: Bool
 
-  init?(name: String?) {
+  init?(name: String?, circle: Bool = false) {
     guard let url = LiveUpdatesImages.url(name),
       let image = UIImage(contentsOfFile: url.path)
     else { return nil }
     self.image = image
+    self.circle = circle
   }
 
   var body: some View {
-    Image(uiImage: image)
-      .resizable()
-      .scaledToFill()
-      .clipShape(RoundedRectangle(cornerRadius: 8))
+    let picture = Image(uiImage: image).resizable()
+    if circle {
+      LiveUpdatesCircle(picture)
+    } else {
+      picture.scaledToFill().clipShape(RoundedRectangle(cornerRadius: 8))
+    }
   }
 }
 
 /// An icon, else the default symbol. SF Symbols take `tint` (else the text
 /// color); asset catalog images and Flutter assets keep their own colors
 /// (asset catalog images set to render as template take the text color).
+/// With `circle`, an image (not an SF Symbol or symbol image) fills a
+/// circle.
 struct LiveUpdatesIconView: View {
   let icon: LiveUpdatesIcon?
   let tint: Color?
+  var circle = false
 
   var body: some View {
     let resolved = LiveUpdatesIconImage.resolve(icon) ?? .defaultSymbol
-    resolved.view.resizable().scaledToFit()
-      .foregroundStyle(resolved.isSymbol ? AnyShapeStyle(tint ?? .primary) : AnyShapeStyle(.primary))
+    let style = resolved.isSymbol ? AnyShapeStyle(tint ?? .primary) : AnyShapeStyle(.primary)
+    if circle && !resolved.isSymbol && !resolved.isSymbolImage {
+      LiveUpdatesCircle(resolved.view.resizable()).foregroundStyle(style)
+    } else {
+      resolved.view.resizable().scaledToFit().foregroundStyle(style)
+    }
+  }
+}
+
+/// `picture` filling the largest square that fits, cut to a circle.
+struct LiveUpdatesCircle<Picture: View>: View {
+  let picture: Picture
+
+  init(_ picture: Picture) {
+    self.picture = picture
+  }
+
+  var body: some View {
+    Color.clear
+      .aspectRatio(1, contentMode: .fit)
+      .overlay(picture.scaledToFill())
+      .clipShape(Circle())
   }
 }
 
@@ -857,6 +890,9 @@ struct LiveUpdatesIconView: View {
 struct LiveUpdatesIconImage {
   let view: Image
   let isSymbol: Bool
+  /// A symbol image from the asset catalog: not cut to a circle, though it
+  /// keeps its own colors like other asset catalog images.
+  var isSymbolImage = false
 
   /// Shown when there is no icon or it cannot be found.
   static let defaultSymbol = LiveUpdatesIconImage(
@@ -870,7 +906,8 @@ struct LiveUpdatesIconImage {
     guard let icon else { return nil }
     if let name = icon.native {
       if let image = UIImage(named: name) {
-        return LiveUpdatesIconImage(view: Image(uiImage: image), isSymbol: false)
+        return LiveUpdatesIconImage(
+          view: Image(uiImage: image), isSymbol: false, isSymbolImage: image.isSymbolImage)
       }
       log.warning("No image \(name) in the widget extension's asset catalog")
     } else if let asset = icon.asset {

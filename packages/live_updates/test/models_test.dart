@@ -27,6 +27,22 @@ void main() {
     expect(b, isNot(a));
   });
 
+  test('the image shape takes part in equality and copyWith', () {
+    const a = LiveUpdateContent(title: 'T');
+    final b = a.copyWith(imageShape: LiveUpdateImageShape.circle);
+    expect(b.imageShape, LiveUpdateImageShape.circle);
+    expect(b, isNot(a));
+    expect(b.hashCode, isNot(a.hashCode));
+    expect(b.copyWith(title: 'U').imageShape, LiveUpdateImageShape.circle);
+    expect(
+      b,
+      const LiveUpdateContent(
+        title: 'T',
+        imageShape: LiveUpdateImageShape.circle,
+      ),
+    );
+  });
+
   test('caption and layout options take part in equality', () {
     const a = LiveUpdateContent(
       title: 'T',

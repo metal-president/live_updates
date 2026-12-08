@@ -39,6 +39,7 @@ fvm flutter pub get
 | `lib/src/cli/`, `bin/create.dart` | `dart run live_updates:create`, which generates the iOS widget extension and the Android notification layouts. |
 | `ios/live_updates/Sources/` | The Swift code (Swift Package Manager and CocoaPods). |
 | `android/src/main/` | The Kotlin plugin class and the Java bridge. |
+| `lib/preview.dart`, `lib/src/preview/` | `LiveUpdatePreview`, Flutter-drawn approximations of the built-in iOS layouts and the Android notification. When the Swift views (`LiveUpdatesViews.swift`, `LiveUpdatesAttributes.swift`) or the Android notification builder change what is shown, update them too. |
 | `doc/` | Upgrading notes and screenshots. |
 
 ## Bindings

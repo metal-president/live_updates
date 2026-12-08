@@ -1,0 +1,774 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/preview.dart';
+import 'package:live_updates/src/preview/live_update_preview.dart'
+    show metricText;
+import 'package:live_updates/src/preview/preview_state.dart';
+
+final _now = DateTime(2026, 12, 8, 12);
+final _in15 = _now.add(const Duration(minutes: 15));
+
+Future<void> _pump(
+  WidgetTester tester,
+  LiveUpdateContent content,
+  LiveUpdatePreviewSurface surface, {
+  bool? stale,
+  bool hide = false,
+  int android = 16,
+  bool disclaimer = false,
+  double width = 400,
+}) async {
+  await tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: LiveUpdatePreview(
+            content: content,
+            surface: surface,
+            now: _now,
+            stale: stale,
+            hideSensitiveContent: hide,
+            androidVersion: android,
+            showDisclaimer: disclaimer,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  group('iOS state', () {
+    test('layouts fall back to standard without their data', () {
+      for (final layout in [
+        IosLiveUpdateLayout.timer,
+        IosLiveUpdateLayout.metrics,
+        IosLiveUpdateLayout.stepper,
+        IosLiveUpdateLayout.journey,
+      ]) {
+        final s = IosPreviewState.of(
+          LiveUpdateContent(
+            title: 't',
+            ios: IosLiveUpdateOptions(layout: layout),
+          ),
+        );
+        expect(s.layout, 'standard', reason: layout.value);
+      }
+      expect(
+        IosPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            ios: IosLiveUpdateOptions(
+              layout: IosLiveUpdateLayout.custom('mine'),
+            ),
+          ),
+        ).layout,
+        'mine',
+      );
+    });
+
+    test('secondary row only with standard or timer and its data', () {
+      const metrics = [LiveUpdateMetric.integer('Stops', 2)];
+      expect(
+        IosPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            metrics: metrics,
+            ios: IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.metrics),
+          ),
+        ).secondaryRow,
+        'metrics',
+      );
+      expect(
+        IosPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            ios: IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.metrics),
+          ),
+        ).secondaryRow,
+        isNull,
+      );
+      expect(
+        IosPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            metrics: metrics,
+            ios: IosLiveUpdateOptions(
+              layout: IosLiveUpdateLayout.metrics,
+              secondaryRow: IosLiveUpdateRow.metrics,
+            ),
+          ),
+        ).secondaryRow,
+        isNull,
+      );
+    });
+
+    test('body lines and small-area picks', () {
+      final s = IosPreviewState.of(
+        LiveUpdateContent(
+          title: 't',
+          body: 'b',
+          caption: 'c',
+          timer: LiveUpdateTimer.countdown(_in15),
+          extra: const {'gate': 'B12'},
+          ios: const IosLiveUpdateOptions(
+            compactTrailing: IosIslandContent.progress,
+            lockScreenTrailing: IosIslandContent.title,
+            expandedTrailing: IosIslandContent.extra('gate'),
+          ),
+        ),
+      );
+      expect(s.bodyLines, 1); // A caption makes the row tall.
+      expect(s.pick(s.compactTrailing, const ['progress', 'timer']), 'timer');
+      expect(s.lockScreenTrailingShown, 'timer');
+      expect(s.expandedTrailingShown, 'extra:gate');
+      expect(s.text('extra:gate'), 'B12');
+      expect(
+        IosPreviewState.of(const LiveUpdateContent(title: 't')).bodyLines,
+        2,
+      );
+    });
+
+    test('public and ended states', () {
+      final content = LiveUpdateContent(
+        title: 'Order for Alex',
+        body: 'Door code 1234',
+        progress: .5,
+        timer: LiveUpdateTimer.countdown(_in15),
+        extra: const {'k': 'v'},
+        publicContent: const LiveUpdatePublicContent(
+          title: 'Order',
+          keepTimer: false,
+        ),
+        endedContent: const LiveUpdateEndedContent(title: 'Delivered'),
+        ios: const IosLiveUpdateOptions(
+          compactTrailing: IosIslandContent.extra('k'),
+          minimal: IosIslandContent.title,
+        ),
+      );
+      final public = IosPreviewState.public(content);
+      expect(public.title, 'Order');
+      expect(public.body, isNull);
+      expect(public.progress, .5);
+      expect(public.hasTimer, isFalse);
+      expect(public.compactTrailing, isNull);
+      final ended = IosPreviewState.ended(content);
+      expect(ended.title, 'Delivered');
+      expect(ended.progress, isNull);
+      expect(ended.minimal, 'title');
+      expect(ended.compactTrailing, isNull);
+    });
+  });
+
+  group('Android state', () {
+    test('text lines become the content text and the sub text', () {
+      const content = LiveUpdateContent(
+        title: 't',
+        body: 'b',
+        caption: 'c',
+        steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
+      );
+      final s = AndroidPreviewState.of(content, version: 16);
+      expect(s.contentText, 'b');
+      expect(s.subText, 'c · 2/3 B');
+      expect(s.progress, .5);
+      final classic = AndroidPreviewState.of(
+        const LiveUpdateContent(
+          title: 't',
+          body: 'b',
+          caption: 'c',
+          android: AndroidLiveUpdateOptions(
+            mode: AndroidLiveUpdateMode.classic,
+          ),
+        ),
+        version: 16,
+      );
+      expect(classic.subText, isNull);
+      expect(classic.lines, ['b', 'c']);
+      expect(AndroidPreviewState.of(content, version: 15).subText, isNull);
+    });
+
+    test('metrics as text, or MetricStyle on Android 17', () {
+      const content = LiveUpdateContent(
+        title: 't',
+        progress: .3,
+        metrics: [
+          LiveUpdateMetric.decimal(
+            'Distance',
+            2.45,
+            unit: 'km',
+            fractionDigits: 1,
+          ),
+          LiveUpdateMetric.integer('Stops', 2),
+        ],
+      );
+      final s16 = AndroidPreviewState.of(content, version: 16);
+      expect(s16.contentText, 'Distance: 2.5 km · Stops: 2');
+      expect(s16.progress, .3);
+      final s17 = AndroidPreviewState.of(content, version: 17);
+      expect(s17.metricStyle, isTrue);
+      expect(s17.contentText, isNull);
+      expect(s17.progress, isNull);
+      // MetricStyle shows no body either.
+      final withBody = AndroidPreviewState.of(
+        LiveUpdateContent(
+          title: content.title,
+          body: 'Body',
+          metrics: content.metrics,
+        ),
+        version: 17,
+      );
+      expect(withBody.contentText, isNull);
+    });
+
+    test('promotion needs Android 16, liveUpdate mode and a title', () {
+      expect(
+        AndroidPreviewState.of(
+          const LiveUpdateContent(title: 't'),
+          version: 16,
+        ).promotable,
+        isTrue,
+      );
+      expect(
+        AndroidPreviewState.of(
+          const LiveUpdateContent(title: 't'),
+          version: 15,
+        ).promotable,
+        isFalse,
+      );
+      expect(
+        AndroidPreviewState.of(
+          const LiveUpdateContent(title: ''),
+          version: 16,
+        ).promotable,
+        isFalse,
+      );
+      expect(
+        AndroidPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            android: AndroidLiveUpdateOptions(
+              mode: AndroidLiveUpdateMode.ongoing,
+            ),
+          ),
+          version: 16,
+        ).promotable,
+        isFalse,
+      );
+    });
+  });
+
+  test('formats timers, durations and metrics', () {
+    expect(formatTimer(end: _in15, now: _now), '15:00');
+    expect(
+      formatTimer(end: _now.subtract(const Duration(seconds: 5)), now: _now),
+      '0:00',
+    );
+    expect(
+      formatTimer(
+        start: _now.subtract(const Duration(hours: 1, seconds: 3)),
+        now: _now,
+      ),
+      '1:00:03',
+    );
+    expect(formatDecimal(2.0, 1), '2');
+    expect(formatDecimal(2.456, 2), '2.46');
+    expect(metricText(const LiveUpdateMetric.text('Gate', 'B12'), _now), 'B12');
+    expect(
+      metricText(
+        const LiveUpdateMetric.pausedTimer('Left', Duration(minutes: 3)),
+        _now,
+      ),
+      '3:00',
+    );
+  });
+
+  group('widgets', () {
+    final content = LiveUpdateContent(
+      title: 'Order #1234',
+      body: 'On the way',
+      progress: .6,
+      timer: LiveUpdateTimer.countdown(_in15),
+      actions: const [LiveUpdateAction(id: 'cancel', title: 'Cancel')],
+      publicContent: const LiveUpdatePublicContent(title: 'Your order'),
+      endAt: _now.add(const Duration(hours: 1)),
+      endedContent: const LiveUpdateEndedContent(title: 'Delivered'),
+      android: const AndroidLiveUpdateOptions(shortCriticalText: '15 min'),
+    );
+
+    testWidgets('every surface renders at a narrow width', (tester) async {
+      for (final surface in LiveUpdatePreviewSurface.values) {
+        await _pump(tester, content, surface, width: 300);
+        expect(tester.takeException(), isNull, reason: surface.name);
+      }
+    });
+
+    testWidgets('the lock screen shows the content and buttons', (
+      tester,
+    ) async {
+      await _pump(tester, content, LiveUpdatePreviewSurface.iosLockScreen);
+      expect(find.text('Order #1234'), findsOneWidget);
+      expect(find.text('On the way'), findsOneWidget);
+      expect(find.text('15:00'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+    });
+
+    testWidgets('hidden sensitive content shows the public content', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.iosLockScreen,
+        hide: true,
+      );
+      expect(find.text('Your order'), findsOneWidget);
+      expect(find.text('On the way'), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
+    });
+
+    testWidgets('a stale update shows the ended content', (tester) async {
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.iosLockScreen,
+        stale: true,
+      );
+      expect(find.text('Delivered'), findsOneWidget);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: LiveUpdatePreview(
+            content: content,
+            surface: LiveUpdatePreviewSurface.androidNotificationExpanded,
+            now: _now.add(const Duration(hours: 2)),
+            showDisclaimer: false,
+          ),
+        ),
+      );
+      expect(find.text('Delivered'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+    });
+
+    testWidgets('Android buttons show only when expanded', (tester) async {
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.androidNotification,
+      );
+      expect(find.text('Cancel'), findsNothing);
+      expect(find.text('App · 15:00'), findsOneWidget);
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.androidNotificationExpanded,
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+    });
+
+    testWidgets('the chip shows the short text, or why there is none', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+      );
+      expect(find.text('15 min'), findsOneWidget);
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+        android: 15,
+      );
+      expect(find.textContaining('Not promoted'), findsOneWidget);
+    });
+
+    testWidgets('custom layouts are named, not drawn', (tester) async {
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 't',
+          ios: IosLiveUpdateOptions(layout: IosLiveUpdateLayout.custom('mine')),
+          android: AndroidLiveUpdateOptions(
+            customLayout: AndroidCustomLayout('my_layout'),
+          ),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+      );
+      expect(find.textContaining('Xcode previews'), findsOneWidget);
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 't',
+          body: 'b',
+          caption: 'c',
+          timer: LiveUpdateTimer.countdown(_in15),
+          android: const AndroidLiveUpdateOptions(
+            customLayout: AndroidCustomLayout('my_layout'),
+          ),
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+      );
+      expect(find.textContaining('Android Studio'), findsOneWidget);
+      // The layout shows the timer itself, and no sub text.
+      expect(find.text('App'), findsOneWidget);
+    });
+
+    testWidgets('the disclaimer shows by default and can be hidden', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.iosIslandCompact,
+        disclaimer: true,
+      );
+      expect(find.textContaining('Approximate preview'), findsOneWidget);
+      await _pump(tester, content, LiveUpdatePreviewSurface.iosIslandCompact);
+      expect(find.textContaining('Approximate preview'), findsNothing);
+    });
+
+    testWidgets('every surface fits 200 logical pixels', (tester) async {
+      final long = LiveUpdateContent(
+        title: 'A very long title that cannot fit on one line at all 😀',
+        body: 'A long body ' * 8,
+        metrics: [
+          LiveUpdateMetric.text('Gate', 'A very long gate name ' * 4),
+          const LiveUpdateMetric.integer('Steps', 123456789),
+        ],
+        timer: LiveUpdateTimer.countdown(_in15),
+        actions: const [
+          LiveUpdateAction(id: 'a', title: 'First action'),
+          LiveUpdateAction(id: 'b', title: 'Second action'),
+        ],
+        ios: const IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.metrics),
+        android: const AndroidLiveUpdateOptions(
+          shortCriticalText: 'A long short text',
+        ),
+      );
+      final layouts = [
+        long,
+        LiveUpdateContent(
+          title: long.title,
+          timer: LiveUpdateTimer.countdown(_in15),
+          ios: IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.timer,
+            expandedLeading: IosIslandContent.timer,
+            lockScreenTrailing: IosIslandContent.timer,
+          ),
+        ),
+        LiveUpdateContent(
+          title: long.title,
+          metrics: long.metrics,
+          ios: const IosLiveUpdateOptions(layout: IosLiveUpdateLayout.metrics),
+        ),
+        LiveUpdateContent(
+          title: long.title,
+          steps: LiveUpdateSteps([
+            for (var i = 0; i < 6; i++) 'A long step name $i',
+          ], current: 2),
+          ios: const IosLiveUpdateOptions(layout: IosLiveUpdateLayout.stepper),
+        ),
+        const LiveUpdateContent(
+          title: 'Trip',
+          progress: .4,
+          journey: LiveUpdateJourney(
+            from: 'A very long departure station name',
+            to: 'A very long arrival station name',
+          ),
+          ios: IosLiveUpdateOptions(layout: IosLiveUpdateLayout.journey),
+          android: AndroidLiveUpdateOptions(
+            progressSegments: [
+              AndroidProgressSegment(3),
+              AndroidProgressSegment(1),
+            ],
+            progressPoints: [AndroidProgressPoint(.75)],
+          ),
+        ),
+      ];
+      for (final (i, c) in layouts.indexed) {
+        for (final android in [15, 16, 17]) {
+          for (final surface in LiveUpdatePreviewSurface.values) {
+            await _pump(tester, c, surface, width: 200, android: android);
+            expect(
+              tester.takeException(),
+              isNull,
+              reason: '$i ${surface.name} $android',
+            );
+          }
+        }
+      }
+    });
+
+    testWidgets('works where intrinsic sizes are asked for', (tester) async {
+      for (final surface in LiveUpdatePreviewSurface.values) {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: IntrinsicWidth(
+                child: IntrinsicHeight(
+                  child: LiveUpdatePreview(
+                    content: content,
+                    surface: surface,
+                    now: _now,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: surface.name);
+      }
+    });
+
+    testWidgets('intrinsic heights are measured at the shown width', (
+      tester,
+    ) async {
+      final long = LiveUpdateContent(
+        title: 'Order',
+        body: 'A long body that wraps over several lines. ' * 6,
+      );
+      for (final surface in [
+        LiveUpdatePreviewSurface.androidNotificationExpanded,
+        LiveUpdatePreviewSurface.iosIslandExpanded,
+      ]) {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 800,
+                child: IntrinsicHeight(
+                  child: LiveUpdatePreview(
+                    content: long,
+                    surface: surface,
+                    now: _now,
+                    showDisclaimer: false,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: surface.name);
+      }
+    });
+
+    testWidgets('the expanded island body has no line limit', (tester) async {
+      final body = 'A long body that wraps over several lines. ' * 6;
+      await _pump(
+        tester,
+        LiveUpdateContent(title: 'Order', body: body),
+        LiveUpdatePreviewSurface.iosIslandExpanded,
+      );
+      expect(tester.getSize(find.text(body)).height, greaterThan(40));
+    });
+
+    testWidgets('notes stay narrow in a row', (tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                LiveUpdatePreview(
+                  content: const LiveUpdateContent(title: 't'),
+                  surface: LiveUpdatePreviewSurface.androidStatusBarChip,
+                  androidVersion: 15,
+                  now: _now,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.textContaining('Not promoted')).width,
+        lessThanOrEqualTo(400),
+      );
+    });
+
+    testWidgets('the sub text is its own line with a progress bar', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Order',
+          body: 'Body',
+          caption: 'Caption',
+          progress: .5,
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+      );
+      expect(find.text('Caption'), findsOneWidget);
+      expect(find.text('App'), findsOneWidget);
+    });
+
+    testWidgets('the Android header shows when without a timer', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Meeting',
+          android: AndroidLiveUpdateOptions(when: DateTime(2026, 12, 8, 9, 5)),
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+      );
+      expect(find.text('App · 09:05'), findsOneWidget);
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Call',
+          android: AndroidLiveUpdateOptions(
+            when: _now.subtract(const Duration(minutes: 2)),
+            showChronometer: true,
+          ),
+        ),
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+      );
+      expect(find.text('2:00'), findsOneWidget);
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Call',
+          android: AndroidLiveUpdateOptions(showChronometer: true),
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+      );
+      expect(find.text('App · 0:00'), findsOneWidget);
+    });
+
+    testWidgets('Android stale content without ended content keeps buttons', (
+      tester,
+    ) async {
+      final c = LiveUpdateContent(
+        title: 'Order',
+        actions: const [LiveUpdateAction(id: 'a', title: 'Track')],
+        endAt: _in15,
+      );
+      await _pump(
+        tester,
+        c,
+        LiveUpdatePreviewSurface.androidNotificationExpanded,
+        stale: true,
+      );
+      expect(find.text('Track'), findsOneWidget);
+    });
+
+    testWidgets('removeAtEnd removes the stale Android notification', (
+      tester,
+    ) async {
+      final c = LiveUpdateContent(
+        title: 'Order',
+        endAt: _in15,
+        android: const AndroidLiveUpdateOptions(removeAtEnd: true),
+      );
+      await _pump(
+        tester,
+        c,
+        LiveUpdatePreviewSurface.androidNotification,
+        stale: true,
+      );
+      expect(find.textContaining('removeAtEnd'), findsOneWidget);
+      expect(find.text('Order'), findsNothing);
+      await _pump(
+        tester,
+        c,
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+        stale: true,
+      );
+      expect(find.textContaining('No status bar chip'), findsOneWidget);
+    });
+
+    testWidgets('secret and hidden Android notifications', (tester) async {
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Order',
+          android: AndroidLiveUpdateOptions(
+            lockScreenVisibility: AndroidLockScreenVisibility.secret,
+          ),
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+        hide: true,
+      );
+      expect(find.textContaining('Not shown on the lock screen'), findsOne);
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Order',
+          body: 'Private',
+          actions: [LiveUpdateAction(id: 'a', title: 'Track')],
+        ),
+        LiveUpdatePreviewSurface.androidNotificationExpanded,
+        hide: true,
+      );
+      expect(find.text('Contents hidden'), findsOneWidget);
+      expect(find.text('Order'), findsNothing);
+      expect(find.text('Track'), findsNothing);
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Order',
+          android: AndroidLiveUpdateOptions(shortCriticalText: '5 min'),
+        ),
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+        hide: true,
+      );
+      expect(find.text('5 min'), findsNothing);
+    });
+
+    testWidgets('the ended Android notification has no chip', (tester) async {
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.androidStatusBarChip,
+        stale: true,
+      );
+      expect(find.text('15 min'), findsNothing);
+      expect(find.textContaining('No status bar chip'), findsOneWidget);
+    });
+
+    testWidgets('staleDate makes only iOS stale', (tester) async {
+      final c = LiveUpdateContent(
+        title: 'Live',
+        endedContent: const LiveUpdateEndedContent(title: 'Over'),
+        ios: IosLiveUpdateOptions(
+          staleDate: _now.subtract(const Duration(minutes: 1)),
+        ),
+      );
+      await _pump(tester, c, LiveUpdatePreviewSurface.iosLockScreen);
+      expect(find.text('Over'), findsOneWidget);
+      await _pump(tester, c, LiveUpdatePreviewSurface.androidNotification);
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Over'), findsNothing);
+    });
+
+    testWidgets('the gallery shows every surface once with one disclaimer', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            child: LiveUpdatePreviewGallery(content: content, now: _now),
+          ),
+        ),
+      );
+      expect(find.byType(LiveUpdatePreview), findsNWidgets(7));
+      expect(find.textContaining('Approximate preview'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

@@ -72,6 +72,7 @@ Screenshots of the example app in this repository. See also the
   - [Check on a simulator or emulator](#check-on-a-simulator-or-emulator)
   - [Xcode previews](#xcode-previews)
   - [Android Studio layout preview](#android-studio-layout-preview)
+  - [Approximate previews in Flutter](#approximate-previews-in-flutter)
   - [Check content in tests](#check-content-in-tests)
   - [Diagnose the setup](#diagnose-the-setup)
 - [Platform limits](#platform-limits)
@@ -1542,6 +1543,33 @@ its notification frame (see
 [Customizing the Android notification](#customizing-the-android-notification)).
 Content without a custom layout uses the system templates, which have no
 layout file to preview.
+
+### Approximate previews in Flutter
+
+`package:live_updates/preview.dart` draws content roughly as the iOS Lock
+Screen, the Dynamic Island (compact, minimal and expanded), the Android
+notification (collapsed and expanded) and the Android status bar chip show
+it, with the plugin's rules for what each one shows: layout fallbacks,
+Dynamic Island choices, public content, ended content and Android text
+and progress styles. Use it in a debug screen, a widget catalog or golden
+tests:
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/preview.dart';
+
+Widget orderPreview(LiveUpdateContent content) => SingleChildScrollView(
+  child: LiveUpdatePreviewGallery(content: content),
+);
+```
+
+`LiveUpdatePreview` shows one surface; `hideSensitiveContent`, `stale`,
+`now` and `androidVersion` show other states. It is not what the device
+draws: fonts, sizes, colors, how text is cut, system symbols, app resource
+icons and custom layouts differ, and Android device makers change how
+notifications look. A line says so unless you pass `showDisclaimer: false`.
+Check the result on a device. For golden tests, pass a fixed `now`.
 
 ### Check content in tests
 

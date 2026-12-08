@@ -2,6 +2,7 @@ package com.t_tech_app.live_updates;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
@@ -83,8 +84,10 @@ public class LiveUpdatesImageShapeTest {
     assertEquals(40, circle.getWidth());
     assertEquals(40, circle.getHeight());
     assertEquals(0, Color.alpha(circle.getPixel(0, 0)));
+    // The standard shape keeps the picture (which the system may scale down
+    // to its large icon size).
     Bitmap standard = largeIcon("{\"title\":\"Courier\",\"image\":\"lu_shape.png\"}");
-    assertEquals(60, standard.getWidth());
+    assertTrue(standard.getWidth() > standard.getHeight());
     assertEquals(255, Color.alpha(standard.getPixel(0, 0)));
   }
 

@@ -23,6 +23,7 @@ final class IosPreviewState {
     this.iosIcon,
     this.islandIcon,
     this.image,
+    this.circleImage = false,
     this.layoutName,
     this.secondaryRowName,
     this.compactLeading,
@@ -61,6 +62,7 @@ final class IosPreviewState {
       iosIcon: ios?.icon,
       islandIcon: ios?.islandIcon,
       image: content.image,
+      circleImage: content.imageShape == LiveUpdateImageShape.circle,
       layoutName: ios?.layout?.value,
       secondaryRowName: ios?.secondaryRow?.value,
       compactLeading: ios?.compactLeading?.value,
@@ -94,6 +96,7 @@ final class IosPreviewState {
       icon: full.icon,
       iosIcon: full.iosIcon,
       islandIcon: full.islandIcon,
+      circleImage: full.circleImage,
       compactLeading: island(full.compactLeading),
       compactTrailing: island(full.compactTrailing),
       minimal: island(full.minimal),
@@ -122,6 +125,7 @@ final class IosPreviewState {
       icon: e.icon ?? full.icon,
       iosIcon: full.iosIcon,
       islandIcon: full.islandIcon,
+      circleImage: full.circleImage,
       image: e.image,
       compactLeading: island(full.compactLeading),
       compactTrailing: island(full.compactTrailing),
@@ -152,6 +156,10 @@ final class IosPreviewState {
   final LiveUpdateIcon? iosIcon;
   final LiveUpdateIcon? islandIcon;
   final LiveUpdateImage? image;
+
+  /// Whether the image and picture icons are cut to a circle
+  /// ([LiveUpdateContent.imageShape]).
+  final bool circleImage;
   final String? layoutName;
   final String? secondaryRowName;
   final String? compactLeading;
@@ -280,6 +288,7 @@ final class AndroidPreviewState {
         body: e.body,
         icon: e.icon ?? content.icon,
         image: e.image,
+        imageShape: content.imageShape,
         route: content.route,
         android: a == null
             ? null

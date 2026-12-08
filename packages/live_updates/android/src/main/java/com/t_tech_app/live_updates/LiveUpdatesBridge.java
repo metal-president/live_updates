@@ -135,6 +135,7 @@ public final class LiveUpdatesBridge {
 
   private static final String PREF_PENDING_ACTIONS = "pendingActions";
   private static final String PREF_DISMISSED = "dismissedIds";
+  private static final String PREF_REMOVAL_TOKENS = "removalTokens";
   private static final String PREF_INTENT_TOKEN = "intentToken";
   private static final String PREF_BG_DISPATCHER = "backgroundDispatcher";
   private static final String PREF_BG_HANDLER = "backgroundHandler";
@@ -333,7 +334,8 @@ public final class LiveUpdatesBridge {
    */
   static String startOrUpdate(String key, String json, boolean strict) throws JSONException {
     Context c = requireContext();
-    // A key the user dismissed stays hidden until the app ends it.
+    // A key the user dismissed stays hidden until the app ends it, calls endAll or a remote start
+    // comes for it.
     if (isDismissed(c, key)) return key;
     // Nothing can be shown: fail, as start() and update() do. A schedule
     // posts nothing then, so no update is reported started.
@@ -388,8 +390,8 @@ public final class LiveUpdatesBridge {
   /**
    * State of the live update {@code id} as the system shows it: {@code active}, {@code stale}
    * (past its endAt), {@code ended} (the notification kept after the end) or, when it is not
-   * shown, {@code dismissed} if the user swiped it away (remembered until the app ends it); else
-   * {@code null}. The id of a keyed update is its key.
+   * shown, {@code dismissed} if the user swiped it away (remembered until the app ends it, calls
+   * endAll or a remote start comes for it); else {@code null}. The id of a keyed update is its key.
    */
   @Nullable
   public static String stateOf(@NonNull String id) {
@@ -695,8 +697,11 @@ public final class LiveUpdatesBridge {
   /** At most this many dismissed ids are remembered (oldest are dropped). */
   private static final int MAX_DISMISSED = 200;
 
-  /** Records that the user swiped the update away (see DismissReceiver). */
+  /** Records that the user swiped the update away (see {@link #removed}). */
   static void markDismissed(Context c, String id) {
+    synchronized (known) {
+      known.remove(id);
+    }
     forgetPostsInProcess(id);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
@@ -716,6 +721,95 @@ public final class LiveUpdatesBridge {
     synchronized (actionLock) {
       List<String> ids = readStrings(c, PREF_DISMISSED);
       if (ids.remove(id)) writeStrings(c, PREF_DISMISSED, ids);
+    }
+  }
+
+  /**
+   * The token for the delete intent of {@code id}: the stored one while the system lists it as
+   * running, else a new one (also right after a swipe, which the system unlists at once). The
+   * delete intent of an id is replaced at each post, so a removal broadcast carries the token of
+   * the update the user removed.
+   */
+  private static String removalToken(Context c, String id) {
+    String stored = readObject(prefs(c), PREF_REMOVAL_TOKENS).optString(id, "");
+    if (!stored.isEmpty() && activeNotification(c, id) != null) return stored;
+    return UUID.randomUUID().toString();
+  }
+
+  /**
+   * Stores the token of the posted update {@code id}, at once (commit): a removal whose token is
+   * not stored is not counted. Tokens of updates removed without a broadcast (for example after a
+   * reboot) are dropped once there are many, the oldest first: not sooner, as a swipe is reported
+   * a moment after the update is no longer listed.
+   */
+  private static void storeRemovalToken(Context c, String id, String token) {
+    synchronized (actionLock) {
+      JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
+      if (token.equals(tokens.optString(id, ""))) return;
+      tokens.remove(id);
+      if (tokens.length() >= MAX_DISMISSED) {
+        Set<String> shown = new java.util.HashSet<>(Arrays.asList(activeIds()));
+        List<String> gone = new ArrayList<>();
+        // Oldest first: org.json keeps the order in which keys were added.
+        for (java.util.Iterator<String> it = tokens.keys(); it.hasNext(); ) {
+          String key = it.next();
+          if (!shown.contains(key)) gone.add(key);
+        }
+        for (String key : gone) {
+          if (tokens.length() < MAX_DISMISSED / 2) break;
+          tokens.remove(key);
+        }
+      }
+      try {
+        tokens.put(id, token);
+      } catch (JSONException e) {
+        // Not for a string.
+      }
+      prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).commit();
+    }
+  }
+
+  private static void forgetRemovalToken(Context c, String id) {
+    synchronized (actionLock) {
+      JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
+      if (tokens.remove(id) != null) {
+        prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).apply();
+      }
+    }
+  }
+
+  /**
+   * The delete intent of {@code id} came (see DismissReceiver): a timeout, else the user's swipe.
+   * It counts only with the token of the update as last posted ({@code null}: posted by an
+   * earlier version). Otherwise the broadcast came late: the app ended the update since (end,
+   * endAll), or the key was shown again. The removal is then not recorded (a key must not stay
+   * hidden after endAll) or reported, as the update was already reported ended, or the key runs
+   * again.
+   */
+  static void removed(Context c, String id, @Nullable String token, boolean timeout) {
+    if (token != null) {
+      synchronized (actionLock) {
+        JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
+        if (!token.equals(tokens.optString(id, ""))) return;
+        tokens.remove(id);
+        prefs(c).edit().putString(PREF_REMOVAL_TOKENS, tokens.toString()).apply();
+      }
+    }
+    if (timeout) {
+      timedOut(c, id);
+    } else {
+      markDismissed(c, id);
+      emit("dismissed", id);
+    }
+  }
+
+  /**
+   * Forgets every dismissal and removal token (endAll, before it removes the updates). Nothing is
+   * reported: each one already reported dismissed.
+   */
+  private static void forgetAllRemovals(Context c) {
+    synchronized (actionLock) {
+      prefs(c).edit().remove(PREF_DISMISSED).remove(PREF_REMOVAL_TOKENS).apply();
     }
   }
 
@@ -831,6 +925,7 @@ public final class LiveUpdatesBridge {
       keyedIds.remove(id);
     }
     clearDismissed(c, id);
+    forgetRemovalToken(c, id);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
     synchronized (staleIds) {
@@ -1098,7 +1193,8 @@ public final class LiveUpdatesBridge {
           // one the user dismissed. Without a dismiss time it stays for four
           // hours, as with LiveUpdate.end().
           Context c = requireContext();
-          boolean visible = isShown(id) && !isDismissed(c, id);
+          boolean dismissed = isDismissed(c, id);
+          boolean visible = isShown(id) && !dismissed;
           end(
               id,
               visible ? content : null,
@@ -1107,7 +1203,8 @@ public final class LiveUpdatesBridge {
                   ? data.optDouble("live_updates_dismiss_after", Double.NaN)
                   : -1,
               true,
-              visible);
+              // Reported once, as by LiveUpdate.end, also when it is no longer shown.
+              !dismissed);
           return true;
         }
       default:
@@ -1303,10 +1400,22 @@ public final class LiveUpdatesBridge {
     LiveUpdatesScheduler.cancel(requireContext(), key);
   }
 
-  /** Removes every live update of this app, also ended ones (not the scheduled ones). */
+  /**
+   * Removes every live update of this app, also ended ones (not the scheduled ones), and forgets
+   * the keys the user dismissed, so startOrUpdate shows them again (as on iOS, where endAll ends
+   * the dismissed activities too). Reports {@code ended} for each running one, also when it is not
+   * shown (as far as this process knows).
+   */
   public static void endAll() throws JSONException {
-    for (String id : activeIds()) end(id, null, 0);
     Context c = requireContext();
+    forgetAllRemovals(c);
+    // Also the updates reported started that are not listed, such as one removed when the user
+    // turned notifications off, or one the user swiped away whose dismissal is not reported yet.
+    Set<String> ids = new LinkedHashSet<>(Arrays.asList(activeIds()));
+    synchronized (known) {
+      ids.addAll(known);
+    }
+    for (String id : ids) end(id, null, 0);
     List<String> kept;
     synchronized (keptEnded) {
       kept = new ArrayList<>(keptEnded);
@@ -1517,7 +1626,8 @@ public final class LiveUpdatesBridge {
       b.setTimeoutAfter(timeout);
       deadline = now + timeout;
     }
-    b.setDeleteIntent(LiveUpdatesDismissReceiver.intent(c, id, deadline));
+    String removalToken = removalToken(c, id);
+    b.setDeleteIntent(LiveUpdatesDismissReceiver.intent(c, id, deadline, removalToken));
     // update() keeps the marker of the shown notification.
     android.os.Bundle extras = new android.os.Bundle();
     if (keyed || keyForId(id) != null) extras.putBoolean(EXTRA_KEYED, true);
@@ -1539,6 +1649,8 @@ public final class LiveUpdatesBridge {
       manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
     }
     manager(c).notify(TAG_PREFIX + id, NOTIFICATION_ID, b.build());
+    // After the post: an endAll in between forgets the tokens before it removes what was posted.
+    storeRemovalToken(c, id, removalToken);
     if (staleNow) markStale(id);
     if (activeAgain) emit("active", id);
   }

@@ -357,6 +357,9 @@ void main() {
     fake.promotedNotificationsAllowed = true;
     expect(await LiveUpdates.canPostPromotedNotifications(), isTrue);
     expect(await u.isPromoted(), isTrue);
+    // A stale update has the ended look, which is not promoted.
+    fake.simulateState(u.id, LiveUpdateState.stale);
+    expect(await u.isPromoted(), isFalse);
 
     fake.settingsOpen = false;
     expect(await LiveUpdates.openSettings(), isFalse);
@@ -410,6 +413,50 @@ void main() {
     expect(fake.hasBackgroundActionHandler, isTrue);
     final args = fake.callsTo('setBackgroundActionHandler').single.arguments;
     expect(args['handler'], isA<int>());
+  });
+
+  test('a dismissed update stays dismissed', () async {
+    final u = await LiveUpdates.start(_content);
+    fake.simulateState(u.id, LiveUpdateState.dismissed);
+    expect(
+      () => fake.simulateState(u.id, LiveUpdateState.ended),
+      throwsStateError,
+    );
+    expect(await u.state(), LiveUpdateState.dismissed);
+  });
+
+  test('remote starts get push tokens', () async {
+    final remote = fake.simulateRemoteStart(_content, key: 'order');
+    expect(remote.pushUpdates, isTrue);
+    final tokens = <LiveUpdatePushToken>[];
+    final u = (await LiveUpdates.find('order'))!;
+    u.pushTokens.listen(tokens.add);
+    fake.simulatePushToken(remote.id, const LiveUpdatePushToken('ab'));
+    await pumpEventQueue();
+    expect(tokens, [const LiveUpdatePushToken('ab')]);
+    expect(
+      fake.simulateRemoteStart(_next, pushUpdates: false).pushUpdates,
+      isFalse,
+    );
+  });
+
+  test('recorded calls compare by value', () async {
+    await LiveUpdates.start(_content);
+    expect(fake.calls, [
+      const FakeLiveUpdatesCall('start', {
+        'content': _content,
+        'pushUpdates': false,
+        'iosChannelId': null,
+      }),
+    ]);
+    expect(
+      const FakeLiveUpdatesCall('end', {
+        'ids': ['a'],
+      }),
+      const FakeLiveUpdatesCall('end', {
+        'ids': ['a'],
+      }),
+    );
   });
 
   test('states simulated for an update that is not shown throw', () async {

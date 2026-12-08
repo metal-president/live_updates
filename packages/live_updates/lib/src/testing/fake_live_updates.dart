@@ -23,8 +23,37 @@ final class FakeLiveUpdatesCall {
   /// The arguments by name, such as `id`, `key`, `content` or `at`.
   final Map<String, Object?> arguments;
 
+  /// Equal when the method and the arguments are (lists and maps among
+  /// the arguments are compared by their elements).
+  @override
+  bool operator ==(Object other) =>
+      other is FakeLiveUpdatesCall &&
+      other.method == method &&
+      _deepEquals(other.arguments, arguments);
+
+  @override
+  int get hashCode => Object.hash(method, arguments.length);
+
   @override
   String toString() => 'FakeLiveUpdatesCall($method, $arguments)';
+}
+
+bool _deepEquals(Object? a, Object? b) {
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }
 
 /// A live update shown by [FakeLiveUpdates], with what the app last did to
@@ -138,6 +167,11 @@ final class FakeScheduledLiveUpdate {
 /// platform limits (such as the number of running Live Activities, or
 /// whether Android promotes an update), layouts or how content looks. Set
 /// [failure] to test how your code handles a [LiveUpdateException].
+///
+/// Ids are opaque (`fake-1`, `fake-2`, ...) and differ from keys, as on
+/// iOS; on Android an update shown with a key has that key as its id. Find
+/// keyed updates by their key ([byKey], [LiveUpdates.find]) rather than
+/// by assuming what the id is.
 class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// Creates a fake. [clock] gives the current time (defaults to
   /// [DateTime.now]). It is read only when content is shown
@@ -183,7 +217,9 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   bool permissionGranted = true;
 
   /// [LiveUpdates.canPostPromotedNotifications]. When `true`,
-  /// [LiveUpdate.isPromoted] reports every running live update as promoted.
+  /// [LiveUpdate.isPromoted] reports every active (not stale) live update as
+  /// promoted: Android shows a stale update with its ended look, which is
+  /// not promoted.
   bool promotedNotificationsAllowed = false;
 
   /// [LiveUpdates.canSchedule]. When `false`, [LiveUpdates.schedule] and
@@ -361,14 +397,20 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// [LiveUpdateState.stale] at its [LiveUpdateContent.endAt]. Reported on
   /// [LiveUpdate.states].
   ///
-  /// Throws a [StateError] when no live update with [id] is shown, and for
+  /// Throws a [StateError] when no live update with [id] is shown, for
   /// [LiveUpdateState.active] or [LiveUpdateState.stale] when it is no
-  /// longer running: an ended or dismissed update does not come back.
+  /// longer running (an ended or dismissed update does not come back), and
+  /// for any other state once the user dismissed it (no platform reports a
+  /// dismissed update as ended).
   void simulateState(String id, LiveUpdateState state) {
     final update = _requireShown(id);
     if (!update._running &&
         (state == LiveUpdateState.active || state == LiveUpdateState.stale)) {
       throw StateError('An ended or dismissed live update cannot run again.');
+    }
+    if (update._state == LiveUpdateState.dismissed &&
+        state != LiveUpdateState.dismissed) {
+      throw StateError('A dismissed live update stays dismissed.');
     }
     if (state == update._state) return; // Platforms report changes only.
     update._state = state;
@@ -386,13 +428,22 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// not reported on [LiveUpdates.onStarted]). Unlike
   /// [LiveUpdates.startOrUpdate], a remote start also shows an update whose
   /// key the user dismissed.
-  FakeLiveUpdate simulateRemoteStart(LiveUpdateContent content, {String? key}) {
-    if (key == null) return _show(content, remote: true);
+  ///
+  /// [pushUpdates] is `true` by default, as iOS issues a push token
+  /// ([simulatePushToken]) to activities that push-to-start started.
+  FakeLiveUpdate simulateRemoteStart(
+    LiveUpdateContent content, {
+    String? key,
+    bool pushUpdates = true,
+  }) {
+    if (key == null) {
+      return _show(content, pushUpdates: pushUpdates, remote: true);
+    }
     final existing = byKey(key);
     if (existing != null && existing._state == LiveUpdateState.dismissed) {
       existing._state = null;
     }
-    return _startOrUpdate(key, content, remote: true);
+    return _startOrUpdate(key, content, pushUpdates: pushUpdates, remote: true);
   }
 
   /// The time of the live update scheduled with [key] comes: it is shown as
@@ -415,7 +466,8 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// The system issues an APNs push token for the live update [id]
   /// ([LiveUpdate.pushTokens]). Throws a [StateError] when no live update
   /// with [id] is running, or when it was not started with
-  /// `pushUpdates: true` (the system issues no token then).
+  /// `pushUpdates: true` (the system issues no token then; remote starts
+  /// have it by default).
   void simulatePushToken(String id, LiveUpdatePushToken token) {
     final update = byId(id);
     if (update == null || !update._running) {
@@ -449,7 +501,8 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
 
   @override
   Future<bool> isPromoted(String id) async =>
-      promotedNotificationsAllowed && (byId(id)?._running ?? false);
+      promotedNotificationsAllowed &&
+      byId(id)?._state == LiveUpdateState.active;
 
   @override
   Future<String> start(

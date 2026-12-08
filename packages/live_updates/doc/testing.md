@@ -67,6 +67,9 @@ stricter), so `LiveUpdates.active()`, `find()`,
   its own. Move time forward with `simulateState(id,
   LiveUpdateState.stale)` and `simulateScheduleDue(key)`.
 
+Ids are opaque (`fake-1`, ...) and differ from keys, as on iOS (on
+Android a keyed update's id is its key), so find keyed updates by key.
+
 Inspect them with `liveUpdates`, `byId`, `byKey` and `schedules`. Each
 `FakeLiveUpdate` has its current `content`, every content shown
 (`contents`), its `state` and how it was ended (`finalContent`,
@@ -86,7 +89,7 @@ them and `clearCalls()` forgets them.
 | `simulateState(id, state)` | The user dismisses it, or it becomes stale | `LiveUpdate.states` |
 | `simulateRemoteStart(content, key:)` | Push-to-start or a remote payload | `LiveUpdates.onStarted`* |
 | `simulateScheduleDue(key)` | The time of a schedule comes | `LiveUpdates.onStarted`* |
-| `simulatePushToken(id, token)` | iOS issues a push token (needs `pushUpdates: true`) | `LiveUpdate.pushTokens` |
+| `simulatePushToken(id, token)` | iOS issues a push token (needs `pushUpdates: true`, the default for remote starts) | `LiveUpdate.pushTokens` |
 | `simulatePushToStartToken(token)` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens` |
 
 \* Only when a new update is shown: a running update with the same key is
@@ -101,8 +104,9 @@ the app registered one (`backgroundActions`); otherwise it is queued
 later presses. The fake does not run the background handler: test it by
 calling it with a `LiveUpdateActionEvent`.
 
-`simulateState` reports only changes, and an update that ended or was
-dismissed cannot become active or stale again.
+`simulateState` reports only changes. An update that ended or was
+dismissed cannot become active or stale again, and a dismissed one stays
+dismissed.
 
 ## Device settings and failures
 
@@ -113,7 +117,7 @@ Set these fields to test how your code reacts:
   They do not stop `start` from showing an update; use `failure` for
   that.
 - `promotedNotificationsAllowed`: `canPostPromotedNotifications()`, and
-  `isPromoted()` of every running update.
+  `isPromoted()` of every active (not stale) update.
 - `schedulingSupported`, `exactAlarmsAllowed`: `canSchedule()` (when
   `false`, `schedule` throws with `LiveUpdateFailure.unsupported`) and
   `canScheduleExactly()`.

@@ -1087,8 +1087,8 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   ///
   /// State of the live update {@code id} as the system shows it: {@code active}, {@code stale}
   /// (past its endAt), {@code ended} (the notification kept after the end) or, when it is not
-  /// shown, {@code dismissed} if the user swiped it away (remembered until the app ends it); else
-  /// {@code null}. The id of a keyed update is its key.
+  /// shown, {@code dismissed} if the user swiped it away (remembered until the app ends it, calls
+  /// endAll or a remote start comes for it); else {@code null}. The id of a keyed update is its key.
   static jni$_.JString? stateOf(jni$_.JString id) {
     final _$$classRef = _class.reference;
     final _$id = id.reference;
@@ -2043,7 +2043,10 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public void endAll()`
   ///
-  /// Removes every live update of this app, also ended ones (not the scheduled ones).
+  /// Removes every live update of this app, also ended ones (not the scheduled ones), and forgets
+  /// the keys the user dismissed, so startOrUpdate shows them again (as on iOS, where endAll ends
+  /// the dismissed activities too). Reports {@code ended} for each running one, also when it is not
+  /// shown (as far as this process knows).
   static void endAll() {
     final _$$classRef = _class.reference;
     _endAll(_$$classRef.pointer, _id_endAll.pointer).check();

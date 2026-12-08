@@ -104,8 +104,8 @@ final class LiveUpdateContent {
   /// pass `circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto`).
   ///
   /// iOS needs the widget files that `dart run live_updates:create ios`
-  /// writes from this version on (widget template version 3); older ones
-  /// ignore it.
+  /// writes from live_updates 0.7.0 on (widget template version 3); older
+  /// ones ignore it.
   final LiveUpdateImageShape imageShape;
 
   /// Buttons. Presses arrive on [LiveUpdates.onAction] and

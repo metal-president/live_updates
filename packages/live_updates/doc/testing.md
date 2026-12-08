@@ -144,8 +144,9 @@ fake.failure = (call) => call.method == 'start'
 The fake does not model platform limits (such as how many Live Activities
 may run, or whether Android promotes an update), Android's `maxDuration`,
 `timeoutAfter` and `removeAtEnd`, layouts or how content looks. Check
-those on a device, with `LiveUpdates.diagnose()` and
-`LiveUpdateContent.check()`.
+those on a device. Approximate previews
+(`package:live_updates/preview.dart`), `LiveUpdates.diagnose()` and
+`LiveUpdateContent.check()` help.
 
 `handleRemotePayload` only reports whether the data is a live_updates
 message, as Android does (iOS always returns `false`), without applying

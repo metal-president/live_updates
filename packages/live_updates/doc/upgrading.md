@@ -6,6 +6,30 @@ with a new minor version. After every update, also follow
 `dart run live_updates:create ios` again). If you skip versions,
 apply each section from your current version upward, oldest first.
 
+## From 0.6.x to 0.7.0
+
+- **Android `endAll` forgets dismissed keys, as on iOS:** after
+  `LiveUpdates.endAll()`, `startOrUpdate` (and a schedule kept with
+  `includeScheduled: false`) shows a key that the user swiped away again.
+  Before, such a key stayed hidden on Android until the app ended
+  it with `LiveUpdate.end` or a remote `start` came for it. If your app
+  calls `endAll` at every start (see
+  [When the app is closed](../README.md#when-the-app-is-closed)) and then
+  starts keys again, start only those the user still wants to follow.
+- **Android `ended` events:** `endAll()` and a remote `end` now report
+  `LiveUpdateState.ended` on `LiveUpdate.states` for an update that is no
+  longer shown (for example because the user turned off the app's
+  notifications), as `LiveUpdate.end` already did. This applies when the
+  update was reported started since the app launched. If you listen to
+  `states`, expect this event.
+- **Not breaking; only for `LiveUpdateContent.imageShape` on iOS:** run
+  `dart run live_updates:create ios` again so the widget draws the picture
+  in a circle. Until then the picture keeps its usual shape and
+  `LiveUpdates.diagnose()` warns that the widget files are older than the
+  plugin. The generated layout file needs no change. A custom layout case
+  of your own can pass `circle: state.liveUpdatesCircleImage` to
+  `LiveUpdatesPhoto`.
+
 ## From 0.5.x to 0.6.0
 
 - **Android package name:** the plugin's Java and Kotlin package is now

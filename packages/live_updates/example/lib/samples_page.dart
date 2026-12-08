@@ -1,4 +1,5 @@
 import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/preview.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A sample live update to check on a simulator or emulator.
@@ -23,10 +24,11 @@ const _androidIcon = AndroidLiveUpdateOptions(
 DateTime _inMinutes(int minutes) =>
     DateTime.now().add(Duration(minutes: minutes));
 
-/// One sample per built-in layout, a caption and a secondary row, a custom
-/// layout, content hidden on the Lock Screen and content that switches to its
-/// ended version. Edit the
-/// texts, hot reload and tap Show to check them on the device.
+/// One sample per built-in layout, a caption and a secondary row, a picture
+/// in a circle, a custom layout, content hidden on the Lock Screen and
+/// content that switches to its ended version. Edit the texts, hot reload
+/// and tap Show to check them on the device, or tap a sample for an
+/// approximate preview.
 final samples = <Sample>[
   Sample(
     'standard',
@@ -152,6 +154,22 @@ final samples = <Sample>[
     ),
   ),
   Sample(
+    'circle image',
+    'A picture in a circle, as for a profile photo (imageShape)',
+    () => LiveUpdateContent(
+      title: 'Order #1234',
+      body: 'Your courier is on the way',
+      progress: .6,
+      image: const LiveUpdateImage.asset(
+        'assets/courier.png',
+        maxDimension: 128,
+      ),
+      imageShape: LiveUpdateImageShape.circle,
+      timer: LiveUpdateTimer.countdown(_inMinutes(15)),
+      android: _androidIcon,
+    ),
+  ),
+  Sample(
     'custom',
     'The delivery layout (SwiftUI and res/layout XML)',
     () => LiveUpdateContent(
@@ -225,6 +243,7 @@ final samples = <Sample>[
 
 /// Shows, updates and ends the [samples] on the device, with the result of
 /// [LiveUpdateContent.check] for each, and [LiveUpdates.diagnose] on top.
+/// Tapping a sample opens its approximate preview ([_PreviewPage]).
 class SamplesPage extends StatefulWidget {
   const SamplesPage({super.key});
 
@@ -286,6 +305,13 @@ class _SamplesPageState extends State<SamplesPage> {
         ),
         if (_status.isNotEmpty) ListTile(dense: true, title: Text(_status)),
         const Divider(),
+        const ListTile(
+          dense: true,
+          title: Text(
+            'Show and End act on the device. Tap a sample for an '
+            'approximate preview.',
+          ),
+        ),
         for (final s in samples) _SampleTile(s, _show, _end),
         ListTile(
           title: const Text('End all'),
@@ -316,6 +342,8 @@ class _SampleTile extends StatelessWidget {
         [sample.description, for (final i in issues) '• $i'].join('\n'),
       ),
       isThreeLine: issues.isNotEmpty,
+      onTap: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => _PreviewPage(sample))),
       trailing: Wrap(
         spacing: 4,
         children: [
@@ -331,4 +359,90 @@ class _SampleTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The approximate, Flutter-drawn preview of a sample
+/// (`package:live_updates/preview.dart`), with switches for the states it
+/// can show. The device remains the reference.
+class _PreviewPage extends StatefulWidget {
+  const _PreviewPage(this.sample);
+
+  final Sample sample;
+
+  @override
+  State<_PreviewPage> createState() => _PreviewPageState();
+}
+
+class _PreviewPageState extends State<_PreviewPage> {
+  // Built when the page opens and after a hot reload, with a fixed time, so
+  // that timers and the switches show the same picture on every build.
+  DateTime _now = DateTime.now();
+  late LiveUpdateContent _content = widget.sample.content();
+  bool _hidden = false;
+  bool _stale = false;
+  int _androidVersion = 16;
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    // The framework rebuilds after a hot reload.
+    _now = DateTime.now();
+    _content = widget.sample.content();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text('Preview: ${widget.sample.name}')),
+    body: ListView(
+      children: [
+        SwitchListTile(
+          title: const Text('Locked, sensitive content hidden'),
+          value: _hidden,
+          onChanged: (v) => setState(() => _hidden = v),
+        ),
+        SwitchListTile(
+          title: const Text('Stale (ended content, if any)'),
+          value: _stale,
+          onChanged: (v) => setState(() => _stale = v),
+        ),
+        ListTile(
+          title: const Text('Android version'),
+          trailing: SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: 15,
+                label: Text('15'),
+                tooltip: 'Android 15',
+              ),
+              ButtonSegment(
+                value: 16,
+                label: Text('16'),
+                tooltip: 'Android 16',
+              ),
+              ButtonSegment(
+                value: 17,
+                label: Text('17'),
+                tooltip: 'Android 17',
+              ),
+            ],
+            selected: {_androidVersion},
+            onSelectionChanged: (v) =>
+                setState(() => _androidVersion = v.first),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: LiveUpdatePreviewGallery(
+            content: _content,
+            hideSensitiveContent: _hidden,
+            now: _now,
+            stale: _stale,
+            androidVersion: _androidVersion,
+            appName: 'Example',
+          ),
+        ),
+      ],
+    ),
+  );
 }

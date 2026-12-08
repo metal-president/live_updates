@@ -28,6 +28,10 @@ Screenshots of the example app in this repository. See also the
 - **[Custom layouts](#custom-layouts):** draw the iOS widget in SwiftUI and
   the Android notification with XML layouts of your own (Android shows them
   as an ongoing notification), both filled from the same content.
+- **[Previews and tests](#previewing-and-troubleshooting):** approximate
+  previews drawn in Flutter (`package:live_updates/preview.dart`), a fake
+  backend for unit and widget tests (`package:live_updates/testing.dart`),
+  content checks (`check()`) and a setup report (`diagnose()`).
 - **[Remote updates](#remote-updates):** start, update and end from your
   server (APNs on iOS, a data message on Android; optional FCM helper:
   [`live_updates_fcm`](https://pub.dev/packages/live_updates_fcm)).
@@ -37,7 +41,9 @@ Screenshots of the example app in this repository. See also the
   Dart and Flutter team packages (`ffi`, `objective_c`, `jni`, `crypto`,
   `meta`). Other platforms are a safe no-op.
 
-> **Status:** 0.5.x. Breaking changes come with a new minor version (0.6.0).
+> **Status:** before 1.0. Breaking changes come only with a new minor
+> version, never in a patch release. What to change for each one is in
+> [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md).
 
 ## Contents
 
@@ -521,13 +527,14 @@ reused when identical; files unused for a day are cleaned up.
 To show a picture in a circle, such as a profile photo, pass
 `imageShape: LiveUpdateImageShape.circle`. The middle of the picture fills
 the circle: on iOS for the image and picture icons (Flutter assets and asset
-catalog pictures, not SF Symbols or symbol and template images) in the
+catalog pictures, not SF Symbols or symbol or template images) in the
 Dynamic Island and the Lock Screen thumbnail, on Android for the large icon.
 The Android small icon and status bar chip keep the system's shape, and
 custom layouts draw pictures themselves (an iOS layout of your own can pass
-`circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto`). iOS needs
-the widget files of this version: run `dart run live_updates:create ios`
-again after updating.
+`circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto`). On iOS,
+run `dart run live_updates:create ios` again after updating the package.
+Until then the widget draws the picture in its usual shape, and
+[`diagnose()`](#diagnose-the-setup) warns.
 
 ```dart
 const LiveUpdateContent(
@@ -1294,6 +1301,7 @@ blocks, which you can replace in the same file.
 | `state.progress` | `progress` (0 to 1) |
 | `LiveUpdatesTimerText(state: state)` | `timer`, counting down or up |
 | `LiveUpdatesImages.url(state.image)` | `image` |
+| `LiveUpdatesPhoto(name: state.image, circle: state.liveUpdatesCircleImage)` | `image` drawn in `imageShape` (nothing without an image) |
 | `state.extra["<key>"]` | `extra['<key>']` |
 | `LiveUpdatesImages.url(state.extraImages["<key>"])` | `extraImages['<key>']` |
 
@@ -1457,11 +1465,13 @@ and a fixed key. Edit the content in your code, use hot reload and call
 rebuild. On iOS, lock the simulator to see the Lock Screen; on Android, pull
 down the notification shade.
 
-The example app does this on its **Samples** screen: a list of named
-samples (each built-in layout, the custom layout, content hidden on the
-Lock Screen and content that switches to its ended version) with Show and
-End buttons, the `check()` result of each sample and the `diagnose()`
-report. Its samples are in
+The example app does this on its **Samples** screen: a list of named samples
+(each built-in layout, a caption, a secondary row, a picture in a circle,
+the custom layout, content hidden on the Lock Screen and content that
+switches to its ended version) with Show and End buttons, the `check()`
+result of each sample and the `diagnose()` report. Tapping a sample opens
+its [approximate preview](#approximate-previews-in-flutter). Its samples are
+in
 [`samples_page.dart`](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/example/lib/samples_page.dart).
 
 ### Xcode previews
@@ -1596,7 +1606,9 @@ draws: fonts, sizes, colors, how text is cut, system symbols, app resource
 icons, file images (drawn as a placeholder) and custom layouts differ, and
 Android device makers change how notifications look. A line says so unless
 you pass `showDisclaimer: false`. Check the result on a device. For golden
-tests, pass a fixed `now`.
+tests, pass a fixed `now`. The example app shows the preview of each sample
+on its Samples screen (see
+[Check on a simulator or emulator](#check-on-a-simulator-or-emulator)).
 
 ### Check content in tests
 
@@ -1993,8 +2005,9 @@ dart run live_updates:create ios
 
 This replaces the plugin-owned Swift files (`LiveUpdatesAttributes.swift`,
 `LiveUpdatesViews.swift`, `LiveUpdatesActionIntent.swift`), which brings new
-built-in layouts and button handling, and keeps your layout file. Android
-layouts from `create android` are yours and stay as they are.
+built-in layouts, content options such as `imageShape`, and button handling,
+and keeps your layout file. Android layouts from `create android` are yours
+and stay as they are.
 
 A layout file generated by an older version can miss newer features. Add
 these yourself, or copy your changes aside, run `create ios --force` and

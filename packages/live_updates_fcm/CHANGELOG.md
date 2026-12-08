@@ -1,3 +1,8 @@
+## Unreleased
+
+- Requires live_updates 0.7.0. No changes to this package's API or
+  behavior.
+
 ## 0.6.0
 
 - Requires live_updates 0.6.0. No changes to this package's API or

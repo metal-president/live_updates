@@ -11,6 +11,8 @@ import 'default_platform_stub.dart'
 /// Custom implementations (for example test fakes) should extend
 /// [NoopLiveUpdatesPlatform]: methods may be added to this class in minor
 /// releases, and the no-op base keeps such implementations compiling.
+// When adding a method, also implement it in FakeLiveUpdates
+// (lib/src/testing/fake_live_updates.dart), which extends this class.
 abstract class LiveUpdatesPlatform {
   /// The active backend. Replace in tests with a fake.
   static LiveUpdatesPlatform instance = createDefaultPlatform();

@@ -1,7 +1,10 @@
-## Unreleased
+## 0.7.0
 
-- Requires live_updates 0.7.0. No changes to this package's API or
-  behavior.
+- Requires live_updates 0.7.0. No changes to this package's API. Through
+  live_updates, a remote `end` on Android now also reports `ended` for an
+  update that is no longer shown (if it was reported started during the
+  app's current run), and `live_updates_content` accepts
+  `"imageShape": "circle"`.
 
 ## 0.6.0
 

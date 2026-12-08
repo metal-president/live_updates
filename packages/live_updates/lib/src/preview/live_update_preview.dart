@@ -54,7 +54,12 @@ enum LiveUpdatePreviewSurface {
 /// result on a device (and with Xcode previews and the Android Studio
 /// layout preview for custom layouts).
 ///
-/// Timers show their value at [now] and do not count.
+/// Timers show their value at [now] and do not count. Pictures are
+/// decoded to at most [LiveUpdateImage.maxDimension] pixels on each side,
+/// as the plugin stores them. A [LiveUpdateImage.network] picture is
+/// requested with [NetworkImage] only for an https URL (else a placeholder
+/// is drawn), without the plugin's checks of redirects and download size,
+/// so preview only images you trust.
 class LiveUpdatePreview extends StatelessWidget {
   /// Creates a preview of [content] on [surface].
   const LiveUpdatePreview({
@@ -1661,9 +1666,10 @@ class _IslandIcon extends StatelessWidget {
 }
 
 /// A [LiveUpdateImage] clipped to a rounded square, or with [circle] to a
-/// circle ([LiveUpdateContent.imageShape]): assets, bytes and network
-/// images are drawn, files are a placeholder ([maybe] is `null` only
-/// without an image).
+/// circle ([LiveUpdateContent.imageShape]): assets, bytes and https images
+/// are drawn, decoded to at most [LiveUpdateImage.maxDimension] pixels on
+/// each side as the plugin stores them; files and other URLs are a
+/// placeholder ([maybe] is `null` only without an image).
 class _Picture extends StatelessWidget {
   const _Picture._(this.image, this.size, this.circle);
 
@@ -1683,24 +1689,29 @@ class _Picture extends StatelessWidget {
   Widget build(BuildContext context) {
     final placeholder = _IconGlyph(icon: null, size: size, color: null);
     Widget error(BuildContext _, Object _, StackTrace? _) => placeholder;
-    final picture = switch (image) {
-      LiveUpdateImage(:final assetName?) => Image.asset(
-        assetName,
-        fit: BoxFit.cover,
-        errorBuilder: error,
-      ),
-      LiveUpdateImage(:final bytes?) => Image.memory(
-        bytes,
-        fit: BoxFit.cover,
-        errorBuilder: error,
-      ),
-      LiveUpdateImage(:final url?) => Image.network(
+    final ImageProvider? provider = switch (image) {
+      LiveUpdateImage(:final assetName?) => AssetImage(assetName),
+      LiveUpdateImage(:final bytes?) => MemoryImage(bytes),
+      // The plugin downloads only over https.
+      LiveUpdateImage(:final url?) when url.isScheme('https') => NetworkImage(
         url.toString(),
-        fit: BoxFit.cover,
-        errorBuilder: error,
       ),
-      _ => placeholder,
+      _ => null,
     };
+    final picture = provider == null
+        ? placeholder
+        : Image(
+            // Scaled to fit maxDimension, as the plugin stores pictures,
+            // which also bounds the memory a large picture takes.
+            image: ResizeImage(
+              provider,
+              width: image.maxDimension,
+              height: image.maxDimension,
+              policy: ResizeImagePolicy.fit,
+            ),
+            fit: BoxFit.cover,
+            errorBuilder: error,
+          );
     final square = SizedBox.square(dimension: size, child: picture);
     return circle
         ? ClipOval(child: square)

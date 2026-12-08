@@ -10,17 +10,17 @@ apply each section from your current version upward, oldest first.
 
 - **Android `endAll` forgets dismissed keys, as on iOS:** after
   `LiveUpdates.endAll()`, `startOrUpdate` (and a schedule kept with
-  `includeScheduled: false`) shows a key that the user swiped away again.
-  Before, such a key stayed hidden on Android until the app ended
-  it with `LiveUpdate.end` or a remote `start` came for it. If your app
-  calls `endAll` at every start (see
+  `includeScheduled: false`) shows again a key that the user had swiped
+  away. Before, such a key stayed hidden on Android until the app ended it
+  (`LiveUpdate.end`) or a remote `end` or `start` came for it. If your app calls `endAll`
+  at every start (see
   [When the app is closed](../README.md#when-the-app-is-closed)) and then
   starts keys again, start only those the user still wants to follow.
 - **Android `ended` events:** `endAll()` and a remote `end` now report
   `LiveUpdateState.ended` on `LiveUpdate.states` for an update that is no
   longer shown (for example because the user turned off the app's
-  notifications), as `LiveUpdate.end` already did. This applies when the
-  update was reported started since the app launched. If you listen to
+  notifications), as `LiveUpdate.end` already did. This applies to updates
+  reported started during the app's current run. If you listen to
   `states`, expect this event.
 - **Not breaking; only for `LiveUpdateContent.imageShape` on iOS:** run
   `dart run live_updates:create ios` again so the widget draws the picture

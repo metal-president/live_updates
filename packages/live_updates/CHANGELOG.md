@@ -1,22 +1,20 @@
 ## 0.7.0
 
-- **Behavior change (Android):** `LiveUpdates.endAll()` also forgets the
-  keys the user dismissed, as on iOS, so `startOrUpdate` shows them again,
-  for example after the user logs out and back in. Before, such a key stayed
-  hidden after `endAll` until the app ended it (`LiveUpdate.end`) or a
-  remote `end` or `start` came for it. A schedule kept with
-  `includeScheduled: false` shows such a key again too. An app that calls
-  `endAll` at every start (see "When the app is closed" in the README)
-  should start keys again only for activities the user still wants to
-  follow.
-- **Behavior change (Android):** `LiveUpdates.endAll()` and a remote `end`
-  also report `ended` for a live update that is no longer shown (for
-  example because the user turned off the app's notifications), as
-  `LiveUpdate.end` does. This applies to updates reported started during
-  the app's current run.
-- Android: a swipe that the system reports late (after `endAll`, `end` or a
-  new start of the key) no longer hides the key or the new update, for
-  notifications posted by this version.
+- **Behavior change (Android):** after `LiveUpdates.endAll()`,
+  `startOrUpdate` shows a key again even if the user had swiped its live
+  update away, as on iOS. Before, such a key stayed hidden on Android until
+  `LiveUpdate.end` or a remote `end` or `start`. If your app calls `endAll`
+  at every launch and then starts keys again, see
+  [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md)
+  to keep swiped-away updates hidden.
+- **Behavior change (Android):** `endAll()` and a remote `end` now also
+  report `ended` on `LiveUpdate.states` for a live update that is no longer
+  on screen (for example because the user turned off the app's
+  notifications), as `LiveUpdate.end` already did. This covers live updates
+  started since the app's process last started.
+- Android: a swipe that the system reports late no longer hides a key that
+  the app has ended or started again since (for live updates shown or
+  updated by this version).
 - New `package:live_updates/testing.dart` with `FakeLiveUpdates`, an
   in-memory backend for unit and widget tests. It records the calls made
   through `LiveUpdates`, keeps live updates and schedules by the rules both
@@ -38,15 +36,12 @@
   shape), on Android the large icon. It also applies to the ended content
   (its image, and on iOS its icon). Pushes accept the same key
   (`"imageShape": "circle"`).
-- **Upgrade note:** the widget template version is now 3. Apps keep
+- **Upgrade note:** the generated iOS widget files changed. Apps keep
   working without changes; to use `imageShape` on iOS, run
   `dart run live_updates:create ios` again after updating (`diagnose()`
-  warns until then).
-- Example app: a sample with a picture in a circle, and tapping a sample on
-  the Samples screen opens its approximate preview.
-- Docs: doc/upgrading.md has a section for 0.7.0, the README lists
-  previews and tests among the features, and its status note links to
-  doc/upgrading.md instead of naming a version.
+  warns until then). Your layout file needs no change.
+- Example app: a sample with a picture in a circle, and a Preview button on
+  the Samples screen that opens the approximate preview of each sample.
 - What to change: see
   [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md).
 

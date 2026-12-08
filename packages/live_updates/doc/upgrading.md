@@ -1,33 +1,56 @@
 # Upgrading live_updates
 
-What to change when you move to a new version. Breaking changes come
-with a new minor version. After every update, also follow
-[Upgrading](../README.md#upgrading) in the README (run
-`dart run live_updates:create ios` again). If you skip versions,
-apply each section from your current version upward, oldest first.
+What to change when you move to a new version. Breaking changes come with a
+new minor version. If your app supports iOS, also run
+`dart run live_updates:create ios` again after every update (see
+[Upgrading](../README.md#upgrading) in the README): it keeps your layout
+file and replaces the plugin's own widget files with those of the new
+version. If you skip versions, apply each section from your current version
+upward, oldest first.
 
 ## From 0.6.x to 0.7.0
 
-- **Android `endAll` forgets dismissed keys, as on iOS:** after
+- **Android: `endAll` no longer keeps swiped-away keys hidden.** After
   `LiveUpdates.endAll()`, `startOrUpdate` (and a schedule kept with
-  `includeScheduled: false`) shows again a key that the user had swiped
-  away. Before, such a key stayed hidden on Android until the app ended it
-  (`LiveUpdate.end`) or a remote `end` or `start` came for it. If your app calls `endAll`
-  at every start (see
+  `includeScheduled: false`) shows a key again even if the user had swiped
+  its live update away, as on iOS. Before, Android kept such a key hidden
+  until `LiveUpdate.end` or a remote `end` or `start`. If your app calls
+  `endAll` at every launch (see
   [When the app is closed](../README.md#when-the-app-is-closed)) and then
-  starts keys again, start only those the user still wants to follow.
-- **Android `ended` events:** `endAll()` and a remote `end` now report
-  `LiveUpdateState.ended` on `LiveUpdate.states` for an update that is no
-  longer shown (for example because the user turned off the app's
-  notifications), as `LiveUpdate.end` already did. This applies to updates
-  reported started during the app's current run. If you listen to
-  `states`, expect this event.
-- **Not breaking; only for `LiveUpdateContent.imageShape` on iOS:** run
-  `dart run live_updates:create ios` again so the widget draws the picture
-  in a circle. Until then the picture keeps its usual shape and
+  starts keys again from your data, note what the user swiped away before
+  calling `endAll`, and keep that record yourself:
+
+  ```dart
+  for (final key in orderKeys) {
+    if (await LiveUpdates.stateOf(key) == LiveUpdateState.dismissed) {
+      dismissedKeys.add(key); // keep it, for example in your storage
+    }
+  }
+  await LiveUpdates.endAll();
+
+  // Later, when you start keys again:
+  if (!dismissedKeys.contains(key)) {
+    await LiveUpdates.startOrUpdate(key, content);
+  }
+  ```
+
+  On iOS, `stateOf` reports `dismissed` only while the system still lists
+  the activity, so the record can miss keys dismissed while the app was not
+  running.
+
+- **Android: more `ended` events.** `endAll()` and a remote `end` now
+  also report `LiveUpdateState.ended` on `LiveUpdate.states` for a live
+  update that is no longer on screen (for example because the user turned
+  off the app's notifications), as `LiveUpdate.end` already did. This
+  covers live updates started since the app's process last started
+  (Android can stop it while the app is in the background). If you
+  listen to `states`, make sure your handler expects this event.
+- **iOS, only to use `LiveUpdateContent.imageShape`:** the widget draws the
+  picture in a circle once you have run `dart run live_updates:create ios`
+  (as after every update). Until then the picture keeps its usual shape and
   `LiveUpdates.diagnose()` warns that the widget files are older than the
-  plugin. The generated layout file needs no change. A custom layout case
-  of your own can pass `circle: state.liveUpdatesCircleImage` to
+  plugin. The generated layout file needs no change; a custom layout of
+  your own can pass `circle: state.liveUpdatesCircleImage` to
   `LiveUpdatesPhoto`.
 
 ## From 0.5.x to 0.6.0

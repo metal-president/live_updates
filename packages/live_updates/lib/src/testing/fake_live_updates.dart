@@ -383,7 +383,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   bool simulateAction(String updateId, String actionId) {
     final update = byId(updateId);
     if (update == null || !update._running) {
-      throw StateError('No live update with this id is running.');
+      throw _missing(updateId, 'running');
     }
     if (update._showsEndedContent) {
       throw StateError(
@@ -493,7 +493,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   void simulatePushToken(String id, LiveUpdatePushToken token) {
     final update = byId(id);
     if (update == null || !update._running) {
-      throw StateError('No live update with this id is running.');
+      throw _missing(id, 'running');
     }
     if (!update.pushUpdates) {
       throw StateError('The live update was started without pushUpdates.');
@@ -827,8 +827,17 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
 
   FakeLiveUpdate _requireShown(String id) => switch (byId(id)) {
     final update? when update._state != null => update,
-    _ => throw StateError('No live update with this id is shown.'),
+    _ => throw _missing(id, 'shown'),
   };
+
+  // Ids differ from keys in the fake (as on iOS), so a key passed as an id
+  // is the likely mistake: say so.
+  StateError _missing(String id, String what) {
+    final hint = byKey(id) != null
+        ? ' "$id" is a key: pass fake.byKey("$id")!.id instead.'
+        : '';
+    return StateError('No live update with id "$id" is $what.$hint');
+  }
 
   bool _takes(String updateId) =>
       _deliverAction != null &&

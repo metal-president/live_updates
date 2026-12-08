@@ -155,6 +155,30 @@ void main() {
     expect(() => fake.simulateAction(u.id, 'pause'), throwsStateError);
   });
 
+  test('a key passed as an id gets a hint', () async {
+    await LiveUpdates.startOrUpdate('order-1', _buttons);
+    expect(
+      () => fake.simulateAction('order-1', 'pause'),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('fake.byKey("order-1")!.id'),
+        ),
+      ),
+    );
+    expect(
+      () => fake.simulateState('nope', LiveUpdateState.dismissed),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          'No live update with id "nope" is shown.',
+        ),
+      ),
+    );
+  });
+
   test('push tokens are replayed to new listeners', () async {
     final u = await LiveUpdates.start(_content, pushUpdates: true);
     fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab'));

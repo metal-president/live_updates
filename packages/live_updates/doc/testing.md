@@ -43,6 +43,19 @@ void main() {
 }
 ```
 
+In widget tests, events from `simulate*` reach your widgets
+asynchronously: call `await tester.pumpAndSettle()` (or `pump()` twice)
+after each one before you check the screen.
+
+```dart
+testWidgets('the order screen opens on a tap', (tester) async {
+  await tester.pumpWidget(const MyApp()); // listens to LiveUpdates.onTap
+  fake.simulateTap('/orders/order-1');
+  await tester.pumpAndSettle();
+  expect(find.text('Order order-1'), findsOneWidget);
+});
+```
+
 ## What the fake keeps
 
 The fake keeps the live updates and schedules that your code creates, by
@@ -64,10 +77,12 @@ stricter), so `LiveUpdates.active()`, `find()`,
   `LiveUpdateState.stale`; new content with a later (or no) `endAt` makes
   it active again.
 - `schedule` with a time that is not in the future shows the update now.
-  Pass `clock` to the constructor to set what "now" is. The fake reads it
-  only when content is shown or a schedule is made: time does not pass on
-  its own. Move time forward with `simulateState(id,
-  LiveUpdateState.stale)` and `simulateScheduleDue(key)`.
+  Pass `clock` (a `DateTime Function()`) to the constructor to set what
+  "now" is. The fake reads it only when content is shown or a schedule is
+  made or moved, so moving its time forward changes nothing by itself. To test what
+  happens later, call `simulateState(id, LiveUpdateState.stale)` (the
+  update reaches `endAt`) or `simulateScheduleDue(key)` (a schedule's time
+  comes).
 
 Ids are opaque (`fake-1`, ...) and differ from keys, as on iOS (on
 Android a keyed update's id is its key), so find keyed updates by key.
@@ -87,12 +102,12 @@ them and `clearCalls()` forgets them.
 | Method | Stands in for | Reported on |
 | --- | --- | --- |
 | `simulateTap(route)` | The user taps an update | `LiveUpdates.onTap` |
-| `simulateAction(id, action)` | The user presses a button | `LiveUpdates.onAction`, `LiveUpdate.actions` |
+| `simulateAction(updateId, actionId)` | The user presses a button | `LiveUpdates.onAction`, `LiveUpdate.actions` |
 | `simulateState(id, state)` | The user dismisses it, or it becomes stale | `LiveUpdate.states` |
 | `simulateRemoteStart(content, key:)` | Push-to-start or a remote payload | `LiveUpdates.onStarted`* |
 | `simulateScheduleDue(key)` | The time of a schedule comes | `LiveUpdates.onStarted`* |
-| `simulatePushToken(id, token)` | iOS issues a push token (needs `pushUpdates: true`, the default for remote starts) | `LiveUpdate.pushTokens` |
-| `simulatePushToStartToken(token)` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens` |
+| `simulatePushToken(id, LiveUpdatePushToken(value))` | iOS issues a push token (needs `pushUpdates: true`, the default for remote starts) | `LiveUpdate.pushTokens` |
+| `simulatePushToStartToken(LiveUpdatePushToken(value))` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens` |
 
 \* Only when a new update is shown: a running update with the same key is
 updated instead. A remote start also shows a key the user dismissed; a

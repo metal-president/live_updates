@@ -28,7 +28,7 @@ Screenshots of the example app in this repository. See also the
 - **[Custom layouts](#custom-layouts):** draw the iOS widget in SwiftUI and
   the Android notification with XML layouts of your own (Android shows them
   as an ongoing notification), both filled from the same content.
-- **[Previews and tests](#previewing-and-troubleshooting):** approximate
+- **[Previews and tests](#previewing-testing-and-troubleshooting):** approximate
   previews drawn in Flutter (`package:live_updates/preview.dart`), a fake
   backend for unit and widget tests (`package:live_updates/testing.dart`),
   content checks (`check()`) and a setup report (`diagnose()`).
@@ -75,7 +75,7 @@ Screenshots of the example app in this repository. See also the
   - [Adjusting the built-in layouts](#adjusting-the-built-in-layouts)
   - [Customizing the iOS widget](#customizing-the-ios-widget)
   - [Customizing the Android notification](#customizing-the-android-notification)
-- [Previewing and troubleshooting](#previewing-and-troubleshooting)
+- [Previewing, testing and troubleshooting](#previewing-testing-and-troubleshooting)
   - [Check on a simulator or emulator](#check-on-a-simulator-or-emulator)
   - [Xcode previews](#xcode-previews)
   - [Android Studio layout preview](#android-studio-layout-preview)
@@ -382,8 +382,11 @@ To make sure updates do not outlive their purpose, use what always works:
   ```
 
   `endAll` also forgets which keys the user dismissed, so after it,
-  `startOrUpdate` shows a key the user swiped away: start keys again only
-  for activities the user still wants to follow.
+  `startOrUpdate` shows a key the user swiped away. If you start keys again
+  afterwards, check `LiveUpdates.stateOf(key)` for
+  `LiveUpdateState.dismissed` before `endAll`, keep a record of those keys
+  and skip them (see
+  [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md#from-06x-to-070)).
 
 - **By time:** `endAt` with `endedContent`, a countdown (removed on Android
   when it ends), `AndroidLiveUpdateOptions.timeoutAfter` and `maxDuration`
@@ -527,21 +530,7 @@ reused when identical; files unused for a day are cleaned up.
 
 To show a picture in a circle, such as a profile photo, pass
 `imageShape: LiveUpdateImageShape.circle`. The middle of the picture fills
-the circle. Where it applies:
-
-- **iOS:** the Lock Screen thumbnail and the Dynamic Island icon, when they
-  show a picture (`image`, or an icon from Flutter assets or the asset
-  catalog). SF Symbols, and asset catalog images that are symbols or render
-  as template, keep their shape.
-- **Android:** the large icon. The small icon and the status bar chip keep
-  the system's shape (see [Android icons](#android-icons)).
-- **Custom layouts** draw pictures themselves; on iOS, pass
-  `circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto` (see
-  [Fill the iOS layout](#fill-the-ios-layout)).
-
-On iOS, run `dart run live_updates:create ios` again after updating the
-package. Until then the widget draws the picture in its usual shape, and
-[`diagnose()`](#diagnose-the-setup) warns.
+the circle:
 
 ```dart
 const LiveUpdateContent(
@@ -550,6 +539,23 @@ const LiveUpdateContent(
   imageShape: LiveUpdateImageShape.circle,
 );
 ```
+
+Where it applies:
+
+- **iOS:** the Lock Screen thumbnail and the Dynamic Island icon, when they
+  show a picture (`image`, or an icon from Flutter assets or the asset
+  catalog). SF Symbols, and asset catalog images that are symbols or render
+  as template, keep their shape.
+- **Android:** the large icon. The small icon and the status bar chip keep
+  the system's shape (see [Android icons](#android-icons)).
+- **Custom layouts** draw pictures themselves. On iOS, pass
+  `circle: state.liveUpdatesCircleImage` to `LiveUpdatesPhoto` (see
+  [Fill the iOS layout](#fill-the-ios-layout)); on Android,
+  `live_update_image` shows the picture uncut.
+
+On iOS, run `dart run live_updates:create ios` again after updating the
+package. Until then the widget draws the picture in its usual shape, and
+[`diagnose()`](#diagnose-the-setup) warns.
 
 On iOS the widget extension cannot read the app's files, so images go through
 an App Group. `create ios` sets one up by default (`group.<app bundle id>`,
@@ -1458,7 +1464,7 @@ names, add them to its `tools:keep` attribute (comma separated), for
 example `tools:keep="@layout/live_update_*,@layout/courier"`
 ([source][android-keep-resources]).
 
-## Previewing and troubleshooting
+## Previewing, testing and troubleshooting
 
 The device shows what the user sees. Without a
 [custom layout](#customizing-the-android-notification), Android draws the
@@ -1479,9 +1485,9 @@ The example app does this on its **Samples** screen: a list of named samples
 (each built-in layout, a caption, a secondary row, a picture in a circle,
 the custom layout, content hidden on the Lock Screen and content that
 switches to its ended version) with Show and End buttons, the `check()`
-result of each sample and the `diagnose()` report. Tapping a sample opens
-its [approximate preview](#approximate-previews-in-flutter). The samples are
-in
+result of each sample and the `diagnose()` report. Each sample's Preview
+button (or a tap on the sample) opens its
+[approximate preview](#approximate-previews-in-flutter). The samples are in
 [`samples_page.dart`](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/example/lib/samples_page.dart).
 
 ### Xcode previews
@@ -1610,14 +1616,54 @@ Widget orderPreview(LiveUpdateContent content) => SingleChildScrollView(
 );
 ```
 
-`LiveUpdatePreview` shows one surface; `hideSensitiveContent`, `stale`,
-`now` and `androidVersion` show other states. It is not what the device
-draws: fonts, sizes, colors, how text is cut, system symbols, app resource
-icons, file images and images from URLs other than https (drawn as a
-placeholder) and custom layouts differ, and Android device makers change how
-notifications look. A line says so unless you pass `showDisclaimer: false`.
-Check the result on a device. For golden tests, pass a fixed `now`. The
-example app shows the preview of each sample on its Samples screen (see
+`LiveUpdatePreview` shows one surface (`LiveUpdatePreviewSurface`), and
+`hideSensitiveContent` (a locked device that hides sensitive content),
+`stale`, `now` and `androidVersion` (the Android release, such as 16 or 17)
+show other states. In a golden test, pass a fixed `now`:
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/preview.dart';
+
+void main() {
+  testWidgets('order on the Lock Screen', (tester) async {
+    await tester.pumpWidget(
+      Center(
+        child: RepaintBoundary(
+          child: SizedBox(
+            width: 400,
+            child: LiveUpdatePreview(
+              content: const LiveUpdateContent(title: 'Order #1234'),
+              surface: LiveUpdatePreviewSurface.iosLockScreen,
+              now: DateTime(2026, 1, 1, 12),
+            ),
+          ),
+        ),
+      ),
+    );
+    await expectLater(
+      find.byType(LiveUpdatePreview),
+      matchesGoldenFile('goldens/order_lock_screen.png'),
+    );
+  });
+}
+```
+
+The gallery is taller than the default test screen: pass a few `surfaces`,
+or make the test view larger (`tester.view.physicalSize`, with
+`addTearDown(tester.view.reset)`). Tests draw text with a test font unless
+you load fonts.
+
+A preview is not what the device draws: fonts, sizes, colors, how text is
+cut, system symbols, app resource icons and custom layouts differ, and
+Android device makers change how notifications look. A line says so unless
+you pass `showDisclaimer: false`. Asset and memory pictures are drawn,
+pictures from https URLs are downloaded (tests do not download them, so
+use asset or memory pictures in golden tests), and files and other URLs are drawn as a placeholder. Check
+the result on a device. The example app shows the preview of each sample
+on its Samples screen (see
 [Check on a simulator or emulator](#check-on-a-simulator-or-emulator)).
 
 ### Check content in tests
@@ -1683,7 +1729,8 @@ For an update of a running live update, pass `startedAt` (Android's
 
 `package:live_updates/testing.dart` has `FakeLiveUpdates`, an in-memory
 backend for unit and widget tests. It records the calls your code makes,
-keeps live updates and schedules as a device does, and simulates taps,
+keeps live updates and schedules as a device does (by Android's rules where
+the platforms differ; ids differ from keys, as on iOS), and simulates taps,
 button presses, dismissals, push tokens and remote starts:
 
 ```dart

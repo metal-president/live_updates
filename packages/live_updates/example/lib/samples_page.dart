@@ -223,8 +223,8 @@ final samples = <Sample>[
   ),
   Sample(
     'ended',
-    'Switches to endedContent 20 seconds after Show (Android: on time '
-        'with exact alarms)',
+    'Switches to endedContent 20 seconds after Show (on Android, on time '
+        'only when exact alarms are allowed)',
     () => LiveUpdateContent(
       title: 'Order #1234',
       body: 'Arriving now',
@@ -308,8 +308,8 @@ class _SamplesPageState extends State<SamplesPage> {
         const ListTile(
           dense: true,
           title: Text(
-            'Show and End act on the device. Tap a sample for an '
-            'approximate preview.',
+            'Show and End act on the device. Tap the eye button or a '
+            'sample for an approximate preview.',
           ),
         ),
         for (final s in samples) _SampleTile(s, _show, _end),
@@ -332,6 +332,10 @@ class _SampleTile extends StatelessWidget {
   final Future<void> Function(Sample) show;
   final Future<void> Function(Sample) end;
 
+  void _openPreview(BuildContext context) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => _PreviewPage(sample)));
+
   @override
   Widget build(BuildContext context) {
     // Checked on every build, so it follows edits after a hot reload.
@@ -342,8 +346,12 @@ class _SampleTile extends StatelessWidget {
         [sample.description, for (final i in issues) '• $i'].join('\n'),
       ),
       isThreeLine: issues.isNotEmpty,
-      onTap: () => Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => _PreviewPage(sample))),
+      onTap: () => _openPreview(context),
+      leading: IconButton(
+        onPressed: () => _openPreview(context),
+        icon: const Icon(Icons.visibility_outlined),
+        tooltip: 'Preview',
+      ),
       trailing: Wrap(
         spacing: 4,
         children: [
@@ -396,17 +404,20 @@ class _PreviewPageState extends State<_PreviewPage> {
     body: ListView(
       children: [
         SwitchListTile(
-          title: const Text('Locked, sensitive content hidden'),
+          title: const Text('Locked, hiding sensitive content'),
+          subtitle: const Text('Shows publicContent, if any'),
           value: _hidden,
           onChanged: (v) => setState(() => _hidden = v),
         ),
         SwitchListTile(
-          title: const Text('Stale (ended content, if any)'),
+          title: const Text('Past endAt'),
+          subtitle: const Text('Shows endedContent, if any'),
           value: _stale,
           onChanged: (v) => setState(() => _stale = v),
         ),
         ListTile(
           title: const Text('Android version'),
+          subtitle: const Text('15: ongoing, 16: Live Update, 17: metrics'),
           trailing: SegmentedButton<int>(
             showSelectedIcon: false,
             segments: const [

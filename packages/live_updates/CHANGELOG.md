@@ -1,19 +1,21 @@
-## Unreleased
+## 0.7.0
 
-- Android: `LiveUpdates.endAll()` also forgets the keys the user dismissed,
-  as on iOS, so `startOrUpdate` shows them again, for example after the
-  user logs out and back in. Before, such a key stayed hidden after
-  `endAll` until the app ended it with `LiveUpdate.end` or a remote `start`
-  came for it. A swipe that the system reports only after `endAll`, `end` or
-  a remote `start` of the key no longer hides the key or the new update
-  either.
-  An app that calls `endAll` at every start (see "When the app is closed"
-  in the README) should start keys again only for activities the user
-  still wants to follow.
-- Android: `LiveUpdates.endAll()` and a remote `end` also report `ended`
-  for a live update reported started since the app was launched that is no
-  longer shown, for example because the user turned off the app's
-  notifications, as `LiveUpdate.end` does.
+- **Behavior change (Android):** after `LiveUpdates.endAll()`,
+  `startOrUpdate` shows a key again even if the user had swiped its live
+  update away, as on iOS. Before, such a key stayed hidden on Android until
+  `LiveUpdate.end` or a remote `end` or `start`. If your app calls `endAll`
+  at every launch and then starts keys again, see
+  [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md)
+  to keep swiped-away updates hidden.
+- **Behavior change (Android):** `endAll()` and a remote `end` now also
+  report `ended` on `LiveUpdate.states` for a live update that is no longer
+  on screen (for example because the user turned off the app's
+  notifications), as `LiveUpdate.end` already did. This covers live updates
+  started or updated since the app's process last started.
+- Android: a swipe that the system reports late no longer hides a key that
+  the app has ended (`LiveUpdate.end`, `endAll`) or that a remote `start`
+  has shown again since (for live updates shown or updated by this
+  version).
 - Android: when the user swipes a live update away just as the app updates
   it, the swipe wins, as on iOS: the update is removed and reported
   `dismissed`. Before, the new content stayed shown after the swipe while
@@ -34,13 +36,19 @@
   device remains the reference.
 - `LiveUpdateContent.imageShape`: `LiveUpdateImageShape.circle` cuts the
   picture to a circle, as for a profile photo: on iOS the image and picture
-  icons (not SF Symbols or symbol and template images) in the Dynamic Island
-  and the Lock Screen thumbnail, on Android the large icon. It also applies
-  to the ended content (its image, and on iOS its icon). Pushes accept the same key (`"imageShape": "circle"`).
-- **Upgrade note:** the widget template version is now 3. Apps keep
+  icons in the Dynamic Island and the Lock Screen thumbnail (SF Symbols, and
+  asset catalog images that are symbols or render as template, keep their
+  shape), on Android the large icon. It also applies to the ended content
+  (its image, and on iOS its icon). Pushes accept the same key
+  (`"imageShape": "circle"`).
+- **Upgrade note:** the generated iOS widget files changed. Apps keep
   working without changes; to use `imageShape` on iOS, run
   `dart run live_updates:create ios` again after updating (`diagnose()`
-  warns until then).
+  warns until then). Your layout file needs no change.
+- Example app: a sample with a picture in a circle, and a Preview button on
+  the Samples screen that opens the approximate preview of each sample.
+- What to change: see
+  [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md).
 
 ## 0.6.0
 

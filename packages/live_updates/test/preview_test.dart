@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
@@ -1013,6 +1015,51 @@ void main() {
         expect(find.text('Over'), findsOneWidget, reason: surface.name);
         expect(find.byType(ClipOval), findsOneWidget, reason: surface.name);
       }
+    });
+
+    testWidgets('pictures are scaled to maxDimension and loaded over https', (
+      tester,
+    ) async {
+      Iterable<ImageProvider> providers() =>
+          tester.widgetList<Image>(find.byType(Image)).map((i) => i.image);
+      final bytes = Uint8List.fromList(List.filled(8, 0));
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Alex',
+          image: LiveUpdateImage.memory(bytes, maxDimension: 64),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+      );
+      final resize = providers().single as ResizeImage;
+      expect(resize.width, 64);
+      expect(resize.height, 64);
+      expect(resize.policy, ResizeImagePolicy.fit);
+      expect(resize.imageProvider, isA<MemoryImage>());
+
+      // Only https, as the plugin downloads: other URLs are a placeholder.
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Alex',
+          image: LiveUpdateImage.network(Uri.parse('http://example.com/a.png')),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+      );
+      expect(providers(), isEmpty);
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Alex',
+          image: LiveUpdateImage.network(
+            Uri.parse('https://example.com/a.png'),
+          ),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+      );
+      final network = providers().single as ResizeImage;
+      expect(network.imageProvider, isA<NetworkImage>());
+      expect(network.width, 256);
     });
 
     testWidgets('the gallery shows every surface once with one disclaimer', (

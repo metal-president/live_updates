@@ -564,6 +564,86 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
+  public void aSwipeReportedAfterAQuickEndRemovesTheEndedNotification() throws Exception {
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    LiveUpdatesBridge.startOrUpdate("order-end", "{\"title\":\"A\"}");
+    LiveUpdatesBridge.update("order-end", "{\"title\":\"B\"}");
+    Intent delete = new Intent(shadowOf(shown("order-end").deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-end", LiveUpdatesBridge.NOTIFICATION_ID);
+    // Ended a moment after the post, before the broadcast comes: counted as running, so the
+    // content posted last comes back as an ended notification.
+    LiveUpdatesBridge.end("order-end", null, -1);
+    assertEquals("B", shown("order-end").extras.getString(Notification.EXTRA_TITLE));
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertNull(shown("order-end"));
+    assertNull(LiveUpdatesBridge.stateOf("order-end"));
+    assertEquals(
+        Arrays.asList("started:order-end", "ended:order-end"), eventsOf(events, "order-end"));
+    // The app ended it, so the key is not hidden.
+    LiveUpdatesBridge.startOrUpdate("order-end", "{\"title\":\"C\"}");
+    assertEquals("C", shown("order-end").extras.getString(Notification.EXTRA_TITLE));
+  }
+
+  @Test
+  public void aSwipeReportedAfterAQuickEndWithFinalContentRemovesIt() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown(id).deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.end(id, "{\"title\":\"Done\"}", -1);
+    // A second end with final content keeps what the first one remembered.
+    LiveUpdatesBridge.end(id, "{\"title\":\"Done again\"}", -1);
+    assertEquals("Done again", shown(id).extras.getString(Notification.EXTRA_TITLE));
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertNull(shown(id));
+    // Final content does not bring it back afterwards.
+    LiveUpdatesBridge.end(id, "{\"title\":\"Late\"}", -1);
+    assertNull(shown(id));
+  }
+
+  @Test
+  public void aSwipeReportedAfterAQuickEndKeepsANewStartOfTheKey() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("order-end-again", "{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown("order-end-again").deleteIntent).getSavedIntent());
+    manager.cancel(
+        LiveUpdatesBridge.TAG_PREFIX + "order-end-again", LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.end("order-end-again", null, -1);
+    LiveUpdatesBridge.startOrUpdate("order-end-again", "{\"title\":\"B\"}");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("active", LiveUpdatesBridge.stateOf("order-end-again"));
+    assertEquals("B", shown("order-end-again").extras.getString(Notification.EXTRA_TITLE));
+  }
+
+  @Test
+  public void aRemovalReportedAfterAnEndOfAShownUpdateRemovesTheEndedNotification()
+      throws Exception {
+    // Listed when end() runs (not posted a moment ago): the removal can only have come between
+    // the check and the ended notification, so it is gone too.
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown(id).deleteIntent).getSavedIntent());
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.end(id, null, -1);
+    assertNotNull(shown(id));
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertNull(shown(id));
+  }
+
+  @Test
+  public void aTimeoutReportedAfterAQuickEndKeepsTheFinalContent() throws Exception {
+    // Removed at endAt, a second from now: within the receiver's slack of its timeout at once.
+    long end = System.currentTimeMillis() + 1000;
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"endAt\":" + (end / 1000.0) + ",\"removeAtEnd\":true}");
+    Intent delete = new Intent(shadowOf(shown(id).deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    // Timed out just before the app ends it with final content.
+    LiveUpdatesBridge.end(id, "{\"title\":\"Delivered\"}", -1);
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("Delivered", shown(id).extras.getString(Notification.EXTRA_TITLE));
+  }
+
+  @Test
   public void aSwipeWithoutTokenFromAnEarlierVersionCounts() throws Exception {
     LiveUpdatesBridge.startOrUpdate("order-old", "{\"title\":\"A\"}");
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-old", LiveUpdatesBridge.NOTIFICATION_ID);

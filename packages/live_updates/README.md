@@ -74,6 +74,7 @@ Screenshots of the example app in this repository. See also the
   - [Android Studio layout preview](#android-studio-layout-preview)
   - [Approximate previews in Flutter](#approximate-previews-in-flutter)
   - [Check content in tests](#check-content-in-tests)
+  - [Test your code with a fake](#test-your-code-with-a-fake)
   - [Diagnose the setup](#diagnose-the-setup)
 - [Platform limits](#platform-limits)
 - [Remote updates](#remote-updates)
@@ -1636,6 +1637,38 @@ reports pictures (a push cannot add them), asset icons that need
 For an update of a running live update, pass `startedAt` (Android's
 `maxDuration` counts from the start), and pass the `key` of
 `startOrUpdate` or `schedule` so the size estimate includes it.
+
+### Test your code with a fake
+
+`package:live_updates/testing.dart` has `FakeLiveUpdates`, an in-memory
+backend for unit and widget tests. It records the calls your code makes,
+keeps live updates and schedules as a device does, and simulates taps,
+button presses, dismissals, push tokens and remote starts:
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/testing.dart';
+
+void main() {
+  test('opens the order when the user taps it', () async {
+    final fake = FakeLiveUpdates()..install();
+    addTearDown(fake.uninstall);
+
+    await LiveUpdates.startOrUpdate(
+      'order-1',
+      const LiveUpdateContent(title: 'Preparing', route: '/orders/1'),
+    );
+    expect(fake.byKey('order-1')?.content.title, 'Preparing');
+
+    fake.simulateTap('/orders/1');
+    expect(await LiveUpdates.onTap.first, '/orders/1');
+  });
+}
+```
+
+See [doc/testing.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/testing.md)
+for what it keeps, every simulated event and its limits.
 
 ### Diagnose the setup
 

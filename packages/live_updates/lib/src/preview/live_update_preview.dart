@@ -245,7 +245,8 @@ class LiveUpdatePreviewGallery extends StatelessWidget {
   /// Whether to show a line saying that the pictures are approximate.
   final bool showDisclaimer;
 
-  /// The style of the surface names; defaults to the ambient text style.
+  /// The style of the surface names, merged onto the gallery's own 13 point
+  /// gray text.
   final TextStyle? labelStyle;
 
   @override
@@ -301,10 +302,14 @@ class _Disclaimer extends StatelessWidget {
   const _Disclaimer();
 
   @override
-  Widget build(BuildContext context) => const Text(
-    'Approximate preview: the device shows it differently. Check it on a '
-    'device.',
-    style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
+  Widget build(BuildContext context) => ConstrainedBox(
+    // Wraps instead of running wider than the pictures.
+    constraints: const BoxConstraints(maxWidth: 400),
+    child: const Text(
+      'Approximate preview: the device shows it differently. Check it on a '
+      'device.',
+      style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
+    ),
   );
 }
 
@@ -369,16 +374,23 @@ class _IosLockScreen extends StatelessWidget {
                 const SizedBox(width: 12),
               ],
               Expanded(
-                child: _TitleBlock(state: s, palette: p),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    formatTimer(start: s.timerStart, end: s.timerEnd, now: now),
-                    style: _ios(34, p.emphasis, FontWeight.w600),
-                  ),
+                // The timer takes its width first; the title the rest.
+                child: _RowLayout(
+                  order: const [1, 0],
+                  children: [
+                    _TitleBlock(state: s, palette: p),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatTimer(
+                          start: s.timerStart,
+                          end: s.timerEnd,
+                          now: now,
+                        ),
+                        style: _ios(34, p.emphasis, FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -467,41 +479,28 @@ class _StandardRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
+              // A timer, icon or ring takes its width first and the title
+              // the rest; text gives way to the title, as on the device.
+              _RowLayout(
+                order:
+                    trailing != null &&
+                        const {'timer', 'icon', 'progress'}.contains(trailing)
+                    ? const [1, 0]
+                    : const [0, 1],
                 children: [
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      s.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _ios(17, p.foreground, FontWeight.w600),
-                    ),
+                  Text(
+                    s.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _ios(17, p.foreground, FontWeight.w600),
                   ),
-                  if (trailing != null) ...[
-                    const SizedBox(width: 8),
-                    // A timer, icon or ring takes its own width; text gives
-                    // way to the title and takes at most a third of the row.
-                    if (const {'timer', 'icon', 'progress'}.contains(trailing))
-                      _LockScreenItem(
-                        state: s,
-                        content: trailing,
-                        palette: p,
-                        now: now,
-                      )
-                    else
-                      Flexible(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: _LockScreenItem(
-                            state: s,
-                            content: trailing,
-                            palette: p,
-                            now: now,
-                          ),
-                        ),
-                      ),
-                  ],
+                  if (trailing != null)
+                    _LockScreenItem(
+                      state: s,
+                      content: trailing,
+                      palette: p,
+                      now: now,
+                    ),
                 ],
               ),
               if (s.body case final body? when trailing != 'body') ...[
@@ -692,7 +691,7 @@ class _MetricValue extends StatelessWidget {
     final unit = metric.unit;
     return Text.rich(
       TextSpan(
-        text: metricText(metric, now),
+        text: metricText(metric, now, minutesSeconds: true),
         children: [
           if (unit != null)
             TextSpan(
@@ -710,10 +709,14 @@ class _MetricValue extends StatelessWidget {
 
 /// The value of [m] at [now] (`LiveUpdatesMetricValue`).
 @visibleForTesting
-String metricText(LiveUpdateMetric m, DateTime now) => switch ((
-  m.kind,
-  m.value,
-)) {
+///
+/// With [minutesSeconds] a paused timer or stopwatch is shown in minutes and
+/// seconds (`75:00`), as the iOS widget does.
+String metricText(
+  LiveUpdateMetric m,
+  DateTime now, {
+  bool minutesSeconds = false,
+}) => switch ((m.kind, m.value)) {
   (LiveUpdateMetricKind.integer, final num n) => formatInteger(n),
   (LiveUpdateMetricKind.decimal, final num n) when n.isFinite => formatDecimal(
     n,
@@ -731,10 +734,15 @@ String metricText(LiveUpdateMetric m, DateTime now) => switch ((
     LiveUpdateMetricKind.pausedTimer || LiveUpdateMetricKind.pausedStopwatch,
     final Duration d,
   ) =>
-    formatDuration(d.isNegative ? Duration.zero : d),
+    minutesSeconds
+        ? _minutesSeconds(d.isNegative ? Duration.zero : d)
+        : formatDuration(d.isNegative ? Duration.zero : d),
   (_, final String s) => s,
   _ => '–',
 };
+
+String _minutesSeconds(Duration d) =>
+    '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
 class _StepperRow extends StatelessWidget {
   const _StepperRow({
@@ -886,18 +894,18 @@ class _JourneyRow extends StatelessWidget {
               ),
           ],
         );
-    return Row(
+    // The places take their width (each at most half of what the bar
+    // leaves) and the bar the rest, at least 40.
+    return _RowLayout(
+      order: const [0, 2, 1],
+      gap: 10,
+      fill: 1,
+      minFill: 40,
+      halfCaps: true,
       children: [
-        Flexible(child: end(j.from, j.fromDetail, CrossAxisAlignment.start)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _LinearProgress(
-            value: state.progress ?? 0,
-            color: palette.accent,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Flexible(child: end(j.to, j.toDetail, CrossAxisAlignment.end)),
+        end(j.from, j.fromDetail, CrossAxisAlignment.start),
+        _LinearProgress(value: state.progress ?? 0, color: palette.accent),
+        end(j.to, j.toDetail, CrossAxisAlignment.end),
       ],
     );
   }
@@ -1103,7 +1111,8 @@ class _IosExpanded extends StatelessWidget {
                 switch (leading) {
                   null ||
                   'icon' => _IslandIcon(state: s, size: 36, tint: s.tint),
-                  final choice => Flexible(
+                  final choice => ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 72),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: _IslandItem(
@@ -1127,7 +1136,8 @@ class _IosExpanded extends StatelessWidget {
                 ),
                 if (trailing != null) ...[
                   const SizedBox(width: 8),
-                  Flexible(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
                     child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
                   ),
                 ],
@@ -1295,6 +1305,210 @@ class _RenderWidth extends RenderProxyBox {
   }
 }
 
+/// A row whose children take their natural width in [order] (each at most
+/// what is left), so that the first in [order] has priority. The child at
+/// [fill] instead takes the rest (at least [minFill]); with [halfCaps] the
+/// others take at most half of what the fill leaves. Without a fill, the
+/// last child is placed at the end of the row. Children are centered
+/// vertically. No LayoutBuilder, so that intrinsic sizes can be asked for.
+class _RowLayout extends MultiChildRenderObjectWidget {
+  const _RowLayout({
+    required this.order,
+    required super.children,
+    this.gap = 8,
+    this.fill,
+    this.minFill = 0,
+    this.halfCaps = false,
+  });
+
+  final List<int> order;
+  final double gap;
+  final int? fill;
+  final double minFill;
+  final bool halfCaps;
+
+  @override
+  _RenderRowLayout createRenderObject(BuildContext context) => _RenderRowLayout(
+    order: order,
+    gap: gap,
+    fill: fill,
+    minFill: minFill,
+    halfCaps: halfCaps,
+    rtl: Directionality.of(context) == TextDirection.rtl,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderRowLayout r) {
+    r
+      ..order = order
+      ..gap = gap
+      ..fill = fill
+      ..minFill = minFill
+      ..halfCaps = halfCaps
+      ..rtl = Directionality.of(context) == TextDirection.rtl
+      ..markNeedsLayout();
+  }
+}
+
+class _RowLayoutParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderRowLayout extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _RowLayoutParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _RowLayoutParentData> {
+  _RenderRowLayout({
+    required this.order,
+    required this.gap,
+    required this.fill,
+    required this.minFill,
+    required this.halfCaps,
+    required this.rtl,
+  });
+
+  List<int> order;
+  double gap;
+  int? fill;
+  double minFill;
+  bool halfCaps;
+  bool rtl;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _RowLayoutParentData) {
+      child.parentData = _RowLayoutParentData();
+    }
+  }
+
+  List<RenderBox> get _children {
+    final list = <RenderBox>[];
+    var child = firstChild;
+    while (child != null) {
+      list.add(child);
+      child = childAfter(child);
+    }
+    return list;
+  }
+
+  /// The children's sizes for [constraints], laid out (or measured with
+  /// [dry]) in [order].
+  List<Size> _sizes(BoxConstraints constraints, {required bool dry}) {
+    final children = _children;
+    final n = children.length;
+    final sizes = List<Size>.filled(n, Size.zero);
+    final fillIndex = fill != null && fill! < n ? fill : null;
+    final gaps = gap * math.max(0, n - 1);
+    final width = constraints.maxWidth;
+    final bounded = width.isFinite;
+    final reserve = fillIndex == null ? 0.0 : minFill;
+    var left = bounded
+        ? math.max(0.0, width - gaps - reserve)
+        : double.infinity;
+    final cap = halfCaps && bounded && fillIndex != null ? left / 2 : left;
+    Size measure(RenderBox child, BoxConstraints c) {
+      if (dry) return child.getDryLayout(c);
+      child.layout(c, parentUsesSize: true);
+      return child.size;
+    }
+
+    for (final i in order) {
+      if (i >= n || i == fillIndex) continue;
+      final size = measure(
+        children[i],
+        BoxConstraints(maxWidth: math.min(left, cap)),
+      );
+      sizes[i] = size;
+      if (bounded) left = math.max(0.0, left - size.width);
+    }
+    if (fillIndex != null) {
+      final rest = bounded ? left + reserve : minFill;
+      sizes[fillIndex] = measure(
+        children[fillIndex],
+        BoxConstraints.tightFor(width: rest),
+      );
+    }
+    for (var i = 0; i < n; i++) {
+      if (order.contains(i) || i == fillIndex) continue;
+      // Children left out of [order] are laid out with no width.
+      sizes[i] = measure(children[i], const BoxConstraints(maxWidth: 0));
+    }
+    return sizes;
+  }
+
+  Size _sizeFor(BoxConstraints constraints, List<Size> sizes) {
+    final natural =
+        sizes.fold<double>(0, (sum, s) => sum + s.width) +
+        gap * math.max(0, sizes.length - 1);
+    final height = sizes.fold<double>(0, (h, s) => math.max(h, s.height));
+    return constraints.constrain(
+      Size(
+        constraints.maxWidth.isFinite ? constraints.maxWidth : natural,
+        height,
+      ),
+    );
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _sizeFor(constraints, _sizes(constraints, dry: true));
+
+  @override
+  void performLayout() {
+    final sizes = _sizes(constraints, dry: false);
+    size = _sizeFor(constraints, sizes);
+    final children = _children;
+    final n = children.length;
+    final fillIndex = fill != null && fill! < n ? fill! : null;
+    // Up to the fill (or all but the last) from the start, the rest from
+    // the end.
+    final split = fillIndex ?? (n - 1);
+    var x = 0.0;
+    for (var i = 0; i <= split && i < n; i++) {
+      _place(children[i], sizes[i], x);
+      x += sizes[i].width + gap;
+    }
+    var end = size.width;
+    for (var i = n - 1; i > split; i--) {
+      end -= sizes[i].width;
+      _place(children[i], sizes[i], end);
+      end -= gap;
+    }
+  }
+
+  void _place(RenderBox child, Size childSize, double x) {
+    final dx = rtl ? size.width - x - childSize.width : x;
+    (child.parentData! as _RowLayoutParentData).offset = Offset(
+      dx,
+      (size.height - childSize.height) / 2,
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _children.fold<double>(0, (w, c) => w + c.getMaxIntrinsicWidth(height)) +
+      gap * math.max(0, childCount - 1);
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _sizeFor(
+    BoxConstraints(maxWidth: width),
+    _sizes(BoxConstraints(maxWidth: width), dry: true),
+  ).height;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      computeMinIntrinsicHeight(width);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+}
+
 class _LinearProgress extends StatelessWidget {
   const _LinearProgress({required this.value, required this.color, this.track});
 
@@ -1408,8 +1622,9 @@ class _IslandIcon extends StatelessWidget {
   }
 }
 
-/// A [LiveUpdateImage] that Flutter can draw here (assets, bytes and
-/// network images), clipped to a rounded square; `null` for others.
+/// A [LiveUpdateImage] clipped to a rounded square: assets, bytes and
+/// network images are drawn, files are a placeholder ([maybe] is `null`
+/// only without an image).
 class _Picture extends StatelessWidget {
   const _Picture._(this.image, this.size);
 

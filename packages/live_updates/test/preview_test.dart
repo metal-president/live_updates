@@ -225,6 +225,41 @@ void main() {
       expect(withBody.contentText, isNull);
     });
 
+    test('the main notification decides promotion', () {
+      const public = LiveUpdatePublicContent(title: 'Order');
+      for (final content in [
+        const LiveUpdateContent(
+          title: 't',
+          publicContent: public,
+          android: AndroidLiveUpdateOptions(
+            customLayout: AndroidCustomLayout('mine'),
+          ),
+        ),
+        const LiveUpdateContent(title: '', publicContent: public),
+      ]) {
+        expect(
+          AndroidPreviewState.of(content, version: 16, hidden: true).promotable,
+          isFalse,
+        );
+      }
+    });
+
+    test('when is shown in local time', () {
+      final when = DateTime.utc(2026, 12, 8, 9, 5);
+      final local = when.toLocal();
+      String two(int v) => v.toString().padLeft(2, '0');
+      expect(
+        AndroidPreviewState.of(
+          LiveUpdateContent(
+            title: 't',
+            android: AndroidLiveUpdateOptions(when: when),
+          ),
+          version: 16,
+        ).headerTime(_now),
+        '${two(local.hour)}:${two(local.minute)}',
+      );
+    });
+
     test('promotion needs Android 16, liveUpdate mode and a title', () {
       expect(
         AndroidPreviewState.of(
@@ -260,6 +295,12 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test('iOS shows paused metrics in minutes and seconds', () {
+    const m = LiveUpdateMetric.pausedTimer('Left', Duration(minutes: 75));
+    expect(metricText(m, _now, minutesSeconds: true), '75:00');
+    expect(metricText(m, _now), '1:15:00');
   });
 
   test('formats timers, durations and metrics', () {
@@ -612,6 +653,100 @@ void main() {
       );
       expect(find.text('Caption'), findsOneWidget);
       expect(find.text('App'), findsOneWidget);
+    });
+
+    testWidgets('short items leave the rest to the title and the bar', (
+      tester,
+    ) async {
+      // The destination sits at the trailing edge.
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Trip',
+          journey: LiveUpdateJourney(from: 'AB', to: 'CD'),
+          ios: IosLiveUpdateOptions(layout: IosLiveUpdateLayout.journey),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+        width: 370,
+      );
+      final row = tester.getRect(find.byType(LiveUpdatePreview));
+      expect(
+        tester.getRect(find.text('CD')).right,
+        greaterThan(row.right - 40),
+      );
+      // A short title leaves the trailing caption whole.
+      const caption = 'Platform 4';
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Bus',
+          caption: caption,
+          ios: IosLiveUpdateOptions(
+            lockScreenTrailing: IosIslandContent.caption,
+          ),
+        ),
+        LiveUpdatePreviewSurface.iosLockScreen,
+        width: 370,
+      );
+      final text = tester.widget<Text>(find.text(caption));
+      final painter = TextPainter(
+        text: TextSpan(text: caption, style: text.style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      expect(
+        tester.getSize(find.text(caption)).width,
+        greaterThanOrEqualTo(painter.width - .5),
+      );
+      painter.dispose();
+    });
+
+    testWidgets('a long timer fits at a large text scale', (tester) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(3)),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                child: LiveUpdatePreview(
+                  content: LiveUpdateContent(
+                    title: 'Run',
+                    timer: LiveUpdateTimer.stopwatch(
+                      _now.subtract(const Duration(hours: 3)),
+                    ),
+                  ),
+                  surface: LiveUpdatePreviewSurface.iosLockScreen,
+                  now: _now,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the disclaimer wraps in a row', (tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                LiveUpdatePreview(
+                  content: const LiveUpdateContent(title: 't'),
+                  surface: LiveUpdatePreviewSurface.iosIslandMinimal,
+                  now: _now,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the Android 17 chip shows the critical metric', (

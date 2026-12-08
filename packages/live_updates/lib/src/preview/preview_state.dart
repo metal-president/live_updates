@@ -244,6 +244,7 @@ final class IosPreviewState {
 final class AndroidPreviewState {
   AndroidPreviewState._(
     this.content, {
+    required this.source,
     required this.version,
     this.ended = false,
     this.contentsHidden = false,
@@ -264,7 +265,12 @@ final class AndroidPreviewState {
     final isEnded = e != null;
     if (hidden &&
         a?.lockScreenVisibility == AndroidLockScreenVisibility.secret) {
-      return AndroidPreviewState._(content, version: version, secret: true);
+      return AndroidPreviewState._(
+        content,
+        source: content,
+        version: version,
+        secret: true,
+      );
     }
     var shown = content;
     if (e != null) {
@@ -293,6 +299,7 @@ final class AndroidPreviewState {
       if (p == null) {
         return AndroidPreviewState._(
           shown,
+          source: content,
           version: version,
           ended: isEnded,
           contentsHidden: true,
@@ -325,10 +332,20 @@ final class AndroidPreviewState {
               ),
       );
     }
-    return AndroidPreviewState._(shown, version: version, ended: isEnded);
+    return AndroidPreviewState._(
+      shown,
+      source: content,
+      version: version,
+      ended: isEnded,
+    );
   }
 
+  /// What the notification shows: the content, its ended content or its
+  /// public version.
   final LiveUpdateContent content;
+
+  /// The content as given, which decides about promotion.
+  final LiveUpdateContent source;
   final int version;
 
   /// Whether the ended content is shown: not ongoing, not promoted, no
@@ -357,13 +374,16 @@ final class AndroidPreviewState {
   /// Whether Android may promote it to a Live Update (status bar chip, top
   /// of the shade). Android also needs the user's permission and decides
   /// on its own.
+  /// The main notification decides it, also while its public version is
+  /// shown.
   bool get promotable =>
       !ended &&
       !secret &&
       version >= 16 &&
-      mode == AndroidLiveUpdateMode.liveUpdate &&
-      content.title.isNotEmpty &&
-      content.android?.customLayout == null;
+      (source.android?.mode ?? AndroidLiveUpdateMode.liveUpdate) ==
+          AndroidLiveUpdateMode.liveUpdate &&
+      source.title.isNotEmpty &&
+      source.android?.customLayout == null;
 
   /// Whether Android 17's `MetricStyle` shows the metrics.
   bool get metricStyle => styled && version >= 17 && styledMetrics.isNotEmpty;
@@ -448,7 +468,8 @@ final class AndroidPreviewState {
   /// [AndroidLiveUpdateOptions.when].
   String? headerTime(DateTime now) {
     if (chronometer(now) case final text?) return text;
-    final when = content.android?.when;
+    // The device shows the local time.
+    final when = content.android?.when?.toLocal();
     if (when == null) return null;
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(when.hour)}:${two(when.minute)}';

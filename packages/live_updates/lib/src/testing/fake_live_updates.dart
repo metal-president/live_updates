@@ -118,6 +118,10 @@ final class FakeLiveUpdate {
   bool get _running =>
       _state == LiveUpdateState.active || _state == LiveUpdateState.stale;
 
+  /// Stale with ended content, which replaces the content's look.
+  bool get _showsEndedContent =>
+      _state == LiveUpdateState.stale && content.endedContent != null;
+
   @override
   String toString() => 'FakeLiveUpdate($id, state: ${_state?.name})';
 }
@@ -217,9 +221,9 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   bool permissionGranted = true;
 
   /// [LiveUpdates.canPostPromotedNotifications]. When `true`,
-  /// [LiveUpdate.isPromoted] reports every active (not stale) live update as
-  /// promoted: Android shows a stale update with its ended look, which is
-  /// not promoted.
+  /// [LiveUpdate.isPromoted] reports every running live update as promoted,
+  /// except a stale one with an [LiveUpdateContent.endedContent]: Android
+  /// shows that with its ended look, which is not promoted.
   bool promotedNotificationsAllowed = false;
 
   /// [LiveUpdates.canSchedule]. When `false`, [LiveUpdates.schedule] and
@@ -232,7 +236,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
 
   /// What [LiveUpdates.openSettings] and [LiveUpdates.openExactAlarmSettings]
   /// return.
-  bool settingsOpen = true;
+  bool canOpenSettings = true;
 
   /// What [LiveUpdates.diagnose] returns.
   LiveUpdateDiagnostics diagnostics = const LiveUpdateDiagnostics.unsupported();
@@ -371,11 +375,18 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// before any later press.
   ///
   /// Throws a [StateError] unless the update is running and its content
-  /// has a button with [actionId] ([LiveUpdateContent.actions]).
+  /// has a button with [actionId] ([LiveUpdateContent.actions]), and when
+  /// it is stale with an [LiveUpdateContent.endedContent], which both
+  /// platforms show without buttons.
   bool simulateAction(String updateId, String actionId) {
     final update = byId(updateId);
     if (update == null || !update._running) {
       throw StateError('No live update with this id is running.');
+    }
+    if (update._showsEndedContent) {
+      throw StateError(
+        'A stale live update shows its endedContent, without buttons.',
+      );
     }
     if (!update.content.actions.any((a) => a.id == actionId)) {
       throw StateError('The live update has no button with this id.');
@@ -402,6 +413,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// longer running (an ended or dismissed update does not come back), and
   /// for any other state once the user dismissed it (no platform reports a
   /// dismissed update as ended).
+  ///
+  /// [LiveUpdateState.dismissed] for an update that ended removes it, as
+  /// Android does (its state becomes `null`, and nothing is reported; iOS
+  /// reports it as dismissed).
   void simulateState(String id, LiveUpdateState state) {
     final update = _requireShown(id);
     if (!update._running &&
@@ -413,6 +428,11 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       throw StateError('A dismissed live update stays dismissed.');
     }
     if (state == update._state) return; // Platforms report changes only.
+    if (update._ended && state == LiveUpdateState.dismissed) {
+      update._state = null;
+      _closePushTokens(id);
+      return;
+    }
     update._state = state;
     if (state == LiveUpdateState.ended) update._ended = true;
     if (state == LiveUpdateState.ended || state == LiveUpdateState.dismissed) {
@@ -502,7 +522,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   @override
   Future<bool> isPromoted(String id) async =>
       promotedNotificationsAllowed &&
-      byId(id)?._state == LiveUpdateState.active;
+      switch (byId(id)) {
+        final u? => u._running && !u._showsEndedContent,
+        null => false,
+      };
 
   @override
   Future<String> start(
@@ -700,13 +723,13 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   @override
   Future<bool> openExactAlarmSettings() async {
     _record('openExactAlarmSettings');
-    return settingsOpen;
+    return canOpenSettings;
   }
 
   @override
   Future<bool> openSettings() async {
     _record('openSettings');
-    return settingsOpen;
+    return canOpenSettings;
   }
 
   @override

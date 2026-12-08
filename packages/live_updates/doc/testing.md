@@ -97,7 +97,8 @@ updated instead. A remote start also shows a key the user dismissed; a
 schedule does not.
 
 `simulateAction` only accepts a button of a running update (one of its
-`content.actions`), and returns `false` when no listener takes the press.
+`content.actions`), not of a stale one with `endedContent` (shown without
+buttons), and returns `false` when no listener takes the press.
 As on a device, the press then goes to the background action handler when
 the app registered one (`backgroundActions`); otherwise it is queued
 (`queuedActions`) and goes to the first listener that takes it, before
@@ -106,7 +107,8 @@ calling it with a `LiveUpdateActionEvent`.
 
 `simulateState` reports only changes. An update that ended or was
 dismissed cannot become active or stale again, and a dismissed one stays
-dismissed.
+dismissed. Dismissing an update that ended removes it (its state becomes
+`null`), as on Android.
 
 ## Device settings and failures
 
@@ -117,11 +119,12 @@ Set these fields to test how your code reacts:
   They do not stop `start` from showing an update; use `failure` for
   that.
 - `promotedNotificationsAllowed`: `canPostPromotedNotifications()`, and
-  `isPromoted()` of every active (not stale) update.
+  `isPromoted()` of every running update (not of a stale one with
+  `endedContent`, which has the ended look).
 - `schedulingSupported`, `exactAlarmsAllowed`: `canSchedule()` (when
   `false`, `schedule` throws with `LiveUpdateFailure.unsupported`) and
   `canScheduleExactly()`.
-- `settingsOpen`: what `openSettings()` and `openExactAlarmSettings()`
+- `canOpenSettings`: what `openSettings()` and `openExactAlarmSettings()`
   return.
 - `diagnostics`: what `diagnose()` returns.
 

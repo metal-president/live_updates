@@ -357,11 +357,21 @@ void main() {
     fake.promotedNotificationsAllowed = true;
     expect(await LiveUpdates.canPostPromotedNotifications(), isTrue);
     expect(await u.isPromoted(), isTrue);
-    // A stale update has the ended look, which is not promoted.
+    // Stale without ended content: nothing visible changes.
     fake.simulateState(u.id, LiveUpdateState.stale);
-    expect(await u.isPromoted(), isFalse);
+    expect(await u.isPromoted(), isTrue);
+    // With ended content it has the ended look, which is not promoted.
+    final ending = await LiveUpdates.start(
+      LiveUpdateContent(
+        title: 'Order',
+        endAt: DateTime(2026, 12, 1, 11),
+        endedContent: const LiveUpdateEndedContent(title: 'Delivered'),
+      ),
+    );
+    expect(await ending.state(), LiveUpdateState.stale);
+    expect(await ending.isPromoted(), isFalse);
 
-    fake.settingsOpen = false;
+    fake.canOpenSettings = false;
     expect(await LiveUpdates.openSettings(), isFalse);
     expect(fake.callsTo('openSettings'), hasLength(1));
   });
@@ -470,12 +480,31 @@ void main() {
       () => fake.simulateState(u.id, LiveUpdateState.stale),
       throwsStateError,
     );
+    // Swiping away an ended update removes it, as on Android.
+    final states = <LiveUpdateState>[];
+    u.states.listen(states.add);
     fake.simulateState(u.id, LiveUpdateState.dismissed);
-    await LiveUpdates.endAll();
+    await pumpEventQueue();
+    expect(await u.state(), isNull);
+    expect(states, isNot(contains(LiveUpdateState.dismissed)));
     expect(
       () => fake.simulateState(u.id, LiveUpdateState.dismissed),
       throwsStateError,
     );
+  });
+
+  test('a stale update with ended content has no buttons', () async {
+    final u = await LiveUpdates.start(
+      LiveUpdateContent(
+        title: 'Timer',
+        actions: _buttons.actions,
+        endAt: DateTime(2026, 12, 1, 13),
+        endedContent: const LiveUpdateEndedContent(title: 'Done'),
+      ),
+    );
+    expect(fake.simulateAction(u.id, 'pause'), isFalse);
+    fake.simulateState(u.id, LiveUpdateState.stale);
+    expect(() => fake.simulateAction(u.id, 'pause'), throwsStateError);
   });
 }
 

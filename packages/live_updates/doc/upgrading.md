@@ -34,6 +34,10 @@ upward, oldest first.
   }
   ```
 
+  Take a key out of the record when you use it for something new to
+  follow, such as a new delivery under the same key; until then it stays
+  hidden.
+
   On iOS, `stateOf` reports `dismissed` only while the system still lists
   the activity, so the record can miss keys dismissed while the app was not
   running.
@@ -42,8 +46,8 @@ upward, oldest first.
   also report `LiveUpdateState.ended` on `LiveUpdate.states` for a live
   update that is no longer on screen (for example because the user turned
   off the app's notifications), as `LiveUpdate.end` already did. This
-  covers live updates started since the app's process last started
-  (Android can stop it while the app is in the background). If you
+  covers live updates started or updated since the app's process last
+  started (Android can stop it while the app is in the background). If you
   listen to `states`, make sure your handler expects this event.
 - **iOS, only to use `LiveUpdateContent.imageShape`:** the widget draws the
   picture in a circle once you have run `dart run live_updates:create ios`

@@ -381,8 +381,8 @@ abstract final class LiveUpdates {
   /// forgotten too, so [startOrUpdate], and a schedule kept with
   /// `includeScheduled: false`, show them again. On Android it also reports
   /// [LiveUpdateState.ended] for an update that is no longer shown, as
-  /// [LiveUpdate.end] does, if it started since the app's process last
-  /// started.
+  /// [LiveUpdate.end] does, if it started or was updated since the app's
+  /// process last started.
   static Future<void> endAll({bool includeScheduled = true}) async {
     if (includeScheduled) await _platform.cancelAllScheduled();
     await _platform.endAll();

@@ -11,7 +11,7 @@
   report `ended` on `LiveUpdate.states` for a live update that is no longer
   on screen (for example because the user turned off the app's
   notifications), as `LiveUpdate.end` already did. This covers live updates
-  started since the app's process last started.
+  started or updated since the app's process last started.
 - Android: a swipe that the system reports late no longer hides a key that
   the app has ended or started again since (for live updates shown or
   updated by this version).

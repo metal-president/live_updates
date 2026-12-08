@@ -40,6 +40,7 @@ fvm flutter pub get
 | `ios/live_updates/Sources/` | The Swift code (Swift Package Manager and CocoaPods). |
 | `android/src/main/` | The Kotlin plugin class and the Java bridge. |
 | `lib/testing.dart`, `lib/src/testing/` | `FakeLiveUpdates`, the public test fake. It extends the platform interface: implement new platform methods there too. |
+| `lib/preview.dart`, `lib/src/preview/` | `LiveUpdatePreview`, Flutter-drawn approximations of the built-in iOS layouts and the Android notification. When the Swift views (`LiveUpdatesViews.swift`, `LiveUpdatesAttributes.swift`) or the Android notification builder change what is shown, update them too. |
 | `doc/` | Upgrading notes, the testing guide and screenshots. |
 
 ## Bindings

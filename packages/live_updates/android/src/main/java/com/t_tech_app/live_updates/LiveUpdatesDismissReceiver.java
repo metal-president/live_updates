@@ -11,16 +11,21 @@ import androidx.annotation.Keep;
 public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
   private static final String EXTRA_ID = "com.ttechapp.live_updates.ID";
   private static final String EXTRA_DEADLINE = "com.ttechapp.live_updates.DEADLINE";
+  private static final String EXTRA_TOKEN = "com.ttechapp.live_updates.REMOVAL_TOKEN";
   /** Timeouts may fire a little early or late. */
   private static final long DEADLINE_SLACK_MS = 2_000;
 
-  /** {@code deadline}: when the notification times out (epoch ms), or 0. */
-  static PendingIntent intent(Context c, String id, long deadline) {
+  /**
+   * {@code deadline}: when the notification times out (epoch ms), or 0. {@code token}: tells this
+   * post of {@code id} from later ones (see {@link LiveUpdatesBridge#removed}).
+   */
+  static PendingIntent intent(Context c, String id, long deadline, String token) {
     Intent intent =
         new Intent(c, LiveUpdatesDismissReceiver.class)
             .setAction("com.ttechapp.live_updates.DISMISSED")
             .putExtra(EXTRA_ID, id)
-            .putExtra(EXTRA_DEADLINE, deadline);
+            .putExtra(EXTRA_DEADLINE, deadline)
+            .putExtra(EXTRA_TOKEN, token);
     intent.setData(LiveUpdatesBridge.intentUri("dismiss", id, ""));
     return PendingIntent.getBroadcast(
         c, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -31,13 +36,10 @@ public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
     String id = intent.getStringExtra(EXTRA_ID);
     if (id == null) return;
     long deadline = intent.getLongExtra(EXTRA_DEADLINE, 0);
-    if (deadline > 0 && System.currentTimeMillis() >= deadline - DEADLINE_SLACK_MS) {
-      // Removed by AndroidLiveUpdateOptions.timeoutAfter, not by the user:
-      // the key can be started again.
-      LiveUpdatesBridge.timedOut(context.getApplicationContext(), id);
-      return;
-    }
-    LiveUpdatesBridge.markDismissed(context.getApplicationContext(), id);
-    LiveUpdatesBridge.emit("dismissed", id);
+    // Removed by AndroidLiveUpdateOptions.timeoutAfter (not by the user: the key can be started
+    // again), else swiped away.
+    boolean timeout = deadline > 0 && System.currentTimeMillis() >= deadline - DEADLINE_SLACK_MS;
+    LiveUpdatesBridge.removed(
+        context.getApplicationContext(), id, intent.getStringExtra(EXTRA_TOKEN), timeout);
   }
 }

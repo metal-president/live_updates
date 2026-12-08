@@ -64,8 +64,8 @@ final class LiveUpdate {
   /// [LiveUpdateState.ended] means it ended and is still shown (see
   /// [end]). [LiveUpdateState.dismissed] is reported on iOS while the system
   /// still lists the dismissed activity; on Android until the app ends the
-  /// update or calls [LiveUpdates.endAll] (the plugin remembers the
-  /// dismissal, see [LiveUpdates.startOrUpdate]).
+  /// update, calls [LiveUpdates.endAll] or a remote `start` comes for it (the
+  /// plugin remembers the dismissal, see [LiveUpdates.startOrUpdate]).
   Future<LiveUpdateState?> state() async =>
       switch (await _platform.stateForId(id)) {
         final name? => _stateFromName(name),
@@ -265,9 +265,10 @@ abstract final class LiveUpdates {
   /// A live update with this key that ended ([LiveUpdate.end]) and is still
   /// visible is replaced by the new one. One that the user dismissed is not
   /// shown again (platform guidance) until [endAll], for example when the
-  /// user logs out; before that, on Android it comes back only after
-  /// [LiveUpdate.end] for that key, on iOS once the system no longer lists
-  /// the dismissed activity. Use a new key for a new activity.
+  /// user logs out; before that, on Android it comes back after
+  /// [LiveUpdate.end] for that key or a remote `start` for it, on iOS once
+  /// the system no longer lists the dismissed activity. Use a new key for a
+  /// new activity.
   ///
   /// Throws a [LiveUpdateException] when a new live update cannot be shown,
   /// as [start] does; on Android also when updating a running one while

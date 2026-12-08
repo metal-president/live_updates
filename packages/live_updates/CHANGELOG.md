@@ -2,13 +2,17 @@
 
 - Android: `LiveUpdates.endAll()` also forgets the keys the user dismissed,
   as on iOS, so `startOrUpdate` shows them again, for example after the
-  user logs out and back in. Before, such a key stayed hidden until the app
-  ended it with `LiveUpdate.end`, also after `endAll`. A swipe that the
-  system reports only after `endAll` no longer hides the key either.
-- Android: `LiveUpdates.endAll()` also reports `ended` for a live update
-  reported started since the app was launched that is no longer shown, for
-  example because the user turned off the app's notifications, as
-  `LiveUpdate.end` does.
+  user logs out and back in. Before, such a key stayed hidden after
+  `endAll` until the app ended it with `LiveUpdate.end` or a remote `start`
+  came for it. A swipe that the system reports only after `endAll`, `end` or
+  a new start of the key no longer hides the key or the new update either.
+  An app that calls `endAll` at every start (see "When the app is closed"
+  in the README) should start keys again only for activities the user
+  still wants to follow.
+- Android: `LiveUpdates.endAll()` and a remote `end` also report `ended`
+  for a live update reported started since the app was launched that is no
+  longer shown, for example because the user turned off the app's
+  notifications, as `LiveUpdate.end` does.
 
 ## 0.6.0
 

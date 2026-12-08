@@ -233,12 +233,12 @@ Interface Guidelines for Live Activities and Android's
 - Do not bring back an update the user dismissed, and use a new key for a
   new activity. On Android, `update` fails for a dismissed update, remote
   `update` payloads for it are ignored, and `startOrUpdate` does not show
-  the key again until you `end` it or call `endAll`. On iOS the plugin
-  cannot always tell a dismissal from other ends (for example while the app
-  is not running), so `startOrUpdate` can start the key again once the
-  system no longer lists the dismissed activity, and also does after
-  `endAll`. A remote `start` (or an iOS push-to-start) shows it again: send
-  one only for a new activity.
+  the key again until you `end` it, call `endAll` or send a remote `start`
+  for it. On iOS the plugin cannot always tell a dismissal from other ends
+  (for example while the app is not running), so `startOrUpdate` can start
+  the key again once the system no longer lists the dismissed activity, and
+  also does after `endAll`. A remote `start` (or an iOS push-to-start) shows
+  it again: send one only for a new activity.
 - Keep `shortCriticalText` under 7 characters (see
   [Platform limits](#platform-limits)).
 
@@ -371,6 +371,10 @@ To make sure updates do not outlive their purpose, use what always works:
   ```dart
   await LiveUpdates.endAll();
   ```
+
+  `endAll` also forgets which keys the user dismissed, so after it,
+  `startOrUpdate` shows a key the user swiped away: start keys again only
+  for activities the user still wants to follow.
 
 - **By time:** `endAt` with `endedContent`, a countdown (removed on Android
   when it ends), `AndroidLiveUpdateOptions.timeoutAfter` and `maxDuration`
@@ -967,10 +971,10 @@ await LiveUpdates.startOrUpdate(
   regular notification (title, body, icon, image, color and tap route; no
   progress, timer or buttons) that is no longer ongoing or promoted, so the
   user can swipe it away (reported as `dismissed`; as with any dismissal,
-  `startOrUpdate` then does not show the key again until you `end` it or
-  call `endAll`). As with scheduling, the switch is on time only with exact
-  alarms (see [Platform limits](#platform-limits)), otherwise within 10
-  minutes.
+  `startOrUpdate` then does not show the key again until you `end` it, call
+  `endAll` or send a remote `start` for it). As with scheduling, the switch
+  is on time only with exact alarms (see [Platform limits](#platform-limits)),
+  otherwise within 10 minutes.
   `AndroidLiveUpdateOptions(removeAtEnd: true)` removes the notification at
   `endAt` instead, exactly ([source][android-timeout-after]). With a
   countdown that ends by `endAt` (as in the example), the notification is

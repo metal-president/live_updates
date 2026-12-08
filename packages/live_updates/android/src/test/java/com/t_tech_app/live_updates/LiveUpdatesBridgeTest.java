@@ -483,6 +483,63 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
+  public void aSwipeReportedAfterARemoteStartShowedTheKeyAgainIsIgnored() throws Exception {
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    remote("start", "r-again", "{\"title\":\"A\"}");
+    // A copy: the system sends the intent as it is at the swipe.
+    Intent delete = new Intent(shadowOf(shown("r-again").deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "r-again", LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.forgetPostsInProcess("r-again");
+    // The server shows it again before the broadcast comes.
+    remote("start", "r-again", "{\"title\":\"B\"}");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("active", LiveUpdatesBridge.stateOf("r-again"));
+    LiveUpdatesBridge.update("r-again", "{\"title\":\"C\"}");
+    assertEquals("C", shown("r-again").extras.getString(Notification.EXTRA_TITLE));
+    assertFalse(eventsOf(events, "r-again").contains("dismissed:r-again"));
+  }
+
+  @Test
+  public void aSwipeReportedAfterAQuickRepostIsIgnored() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("order-quick", "{\"title\":\"A\"}");
+    Intent delete = new Intent(shadowOf(shown("order-quick").deleteIntent).getSavedIntent());
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-quick", LiveUpdatesBridge.NOTIFICATION_ID);
+    // Posted again a moment later (still counted as shown), before the broadcast comes.
+    LiveUpdatesBridge.startOrUpdate("order-quick", "{\"title\":\"B\"}");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("active", LiveUpdatesBridge.stateOf("order-quick"));
+    LiveUpdatesBridge.update("order-quick", "{\"title\":\"C\"}");
+    assertEquals("C", shown("order-quick").extras.getString(Notification.EXTRA_TITLE));
+  }
+
+  @Test
+  public void aSwipeWithoutTokenFromAnEarlierVersionCounts() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("order-old", "{\"title\":\"A\"}");
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-old", LiveUpdatesBridge.NOTIFICATION_ID);
+    Intent delete =
+        new Intent(app, LiveUpdatesDismissReceiver.class)
+            .putExtra("com.ttechapp.live_updates.ID", "order-old");
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    assertEquals("dismissed", LiveUpdatesBridge.stateOf("order-old"));
+  }
+
+  @Test
+  public void remoteEndReportsAKnownUpdateThatIsNotShown() throws Exception {
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    remote("start", "r-gone", "{\"title\":\"A\"}");
+    // Removed by the system, for example when notifications were turned off.
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "r-gone", LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.forgetPostsInProcess("r-gone");
+    remote("end", "r-gone", null);
+    assertEquals(Arrays.asList("started:r-gone", "ended:r-gone"), eventsOf(events, "r-gone"));
+    // Reported once: endAll does not report it again.
+    LiveUpdatesBridge.endAll();
+    assertEquals(Arrays.asList("started:r-gone", "ended:r-gone"), eventsOf(events, "r-gone"));
+  }
+
+  @Test
   public void dismissedUpdatesStayDismissedUntilRestarted() throws Exception {
     remote("start", "r2", "{\"title\":\"A\"}");
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "r2", LiveUpdatesBridge.NOTIFICATION_ID);

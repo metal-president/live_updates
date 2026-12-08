@@ -11,18 +11,21 @@ import androidx.annotation.Keep;
 public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
   private static final String EXTRA_ID = "com.ttechapp.live_updates.ID";
   private static final String EXTRA_DEADLINE = "com.ttechapp.live_updates.DEADLINE";
-  private static final String EXTRA_END_ALL_COUNT = "com.ttechapp.live_updates.END_ALL_COUNT";
+  private static final String EXTRA_TOKEN = "com.ttechapp.live_updates.REMOVAL_TOKEN";
   /** Timeouts may fire a little early or late. */
   private static final long DEADLINE_SLACK_MS = 2_000;
 
-  /** {@code deadline}: when the notification times out (epoch ms), or 0. */
-  static PendingIntent intent(Context c, String id, long deadline) {
+  /**
+   * {@code deadline}: when the notification times out (epoch ms), or 0. {@code token}: tells this
+   * post of {@code id} from later ones (see {@link LiveUpdatesBridge#removed}).
+   */
+  static PendingIntent intent(Context c, String id, long deadline, String token) {
     Intent intent =
         new Intent(c, LiveUpdatesDismissReceiver.class)
             .setAction("com.ttechapp.live_updates.DISMISSED")
             .putExtra(EXTRA_ID, id)
             .putExtra(EXTRA_DEADLINE, deadline)
-            .putExtra(EXTRA_END_ALL_COUNT, LiveUpdatesBridge.endAllCount(c));
+            .putExtra(EXTRA_TOKEN, token);
     intent.setData(LiveUpdatesBridge.intentUri("dismiss", id, ""));
     return PendingIntent.getBroadcast(
         c, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -32,20 +35,11 @@ public final class LiveUpdatesDismissReceiver extends BroadcastReceiver {
   public void onReceive(Context context, Intent intent) {
     String id = intent.getStringExtra(EXTRA_ID);
     if (id == null) return;
-    Context app = context.getApplicationContext();
-    // Without the count (posted by an earlier version) it was posted before any counted endAll.
-    long endAllCount = intent.getLongExtra(EXTRA_END_ALL_COUNT, 0);
-    // Removed before an endAll that ran since: endAll ended it and forgot it.
-    if (LiveUpdatesBridge.removedBeforeEndAll(app, endAllCount)) return;
     long deadline = intent.getLongExtra(EXTRA_DEADLINE, 0);
-    if (deadline > 0 && System.currentTimeMillis() >= deadline - DEADLINE_SLACK_MS) {
-      // Removed by AndroidLiveUpdateOptions.timeoutAfter, not by the user:
-      // the key can be started again.
-      LiveUpdatesBridge.timedOut(app, id);
-      return;
-    }
-    if (LiveUpdatesBridge.markDismissed(app, id, endAllCount)) {
-      LiveUpdatesBridge.emit("dismissed", id);
-    }
+    // Removed by AndroidLiveUpdateOptions.timeoutAfter (not by the user: the key can be started
+    // again), else swiped away.
+    boolean timeout = deadline > 0 && System.currentTimeMillis() >= deadline - DEADLINE_SLACK_MS;
+    LiveUpdatesBridge.removed(
+        context.getApplicationContext(), id, intent.getStringExtra(EXTRA_TOKEN), timeout);
   }
 }

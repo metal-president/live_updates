@@ -1087,8 +1087,8 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   ///
   /// State of the live update {@code id} as the system shows it: {@code active}, {@code stale}
   /// (past its endAt), {@code ended} (the notification kept after the end) or, when it is not
-  /// shown, {@code dismissed} if the user swiped it away (remembered until the app ends it or calls
-  /// endAll); else {@code null}. The id of a keyed update is its key.
+  /// shown, {@code dismissed} if the user swiped it away (remembered until the app ends it, calls
+  /// endAll or a remote start comes for it); else {@code null}. The id of a keyed update is its key.
   static jni$_.JString? stateOf(jni$_.JString id) {
     final _$$classRef = _class.reference;
     final _$id = id.reference;

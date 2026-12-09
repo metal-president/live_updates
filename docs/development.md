@@ -196,16 +196,22 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
 <!-- repo-specific: ci -->
 CI (`.github/workflows/ci.yaml`) runs these jobs on the stable Flutter in
 `.fvmrc`: `analyze-test`, `analyze-test-lowest`, `build-android`,
-`android-unit-test`, `ios-unit-test`, and `build-ios` and
-`build-ios-xcode-27`, each with Swift Package Manager and CocoaPods. The
-integration tests (`.github/workflows/integration.yaml`) run on iOS
-simulators and Android emulators. For pull requests that change only `*.md`
-files and `docs/`, a `changes` job runs first; only `analyze-test` does real
-work, and the required `build-ios` checks run on Linux with every step
-skipped so they still report. The weekly workflow
-(`.github/workflows/weekly.yaml`) runs the analysis, the tests and the
-Android and iOS (Swift Package Manager and CocoaPods) example builds on the
-latest Flutter beta.
+`android-unit-test`, `build-ios` with Swift Package Manager (which also
+runs the Swift unit tests) and with CocoaPods, and `build-ios-xcode-27`
+(both dependency managers in one job). The integration tests
+(`.github/workflows/integration.yaml`) run on an iOS simulator and Android
+emulators; the iOS test on the Xcode 27 image runs only in that workflow's
+weekly scheduled run and when it is started by hand. A new push to a pull
+request cancels the runs of its previous commit. A `changes` job runs first
+and decides which platforms a pull request can affect. Changes only under
+the `android/` directories of a package or its example (and the Android
+integration test script) skip the iOS jobs. Changes only under `ios/`
+directories (and asset catalogs) skip the Android jobs. Changes only to
+`*.md` files and `docs/` leave only `analyze-test` doing real work. Skipped
+required checks still report: the `build-ios` checks run on Linux with every
+step skipped. The weekly workflow (`.github/workflows/weekly.yaml`) runs the
+analysis, the tests and the Android and iOS (Swift Package Manager and
+CocoaPods) example builds on the latest Flutter beta.
 <!-- /repo-specific -->
 
 ## History and commits

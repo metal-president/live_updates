@@ -8,14 +8,21 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of its previous commit.
+# Runs on main each get their own group, so none of them is cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  # Whether this pull request changes more than documentation.
+  # Which platforms this pull request can affect.
   changes:
     uses: ./.github/workflows/changes.yaml
 
   # Always runs: it also compiles the README code examples.
   analyze-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +53,7 @@ jobs:
     # Skipped for docs-only pull requests; runs if the check itself failed.
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,9 +73,11 @@ jobs:
 
   build-android:
     needs: changes
-    # Skipped for docs-only pull requests; runs if the check itself failed.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Skipped for pull requests that cannot affect Android; runs if the
+    # check itself failed. A skipped job still reports its required check.
+    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,60 +94,13 @@ jobs:
       - run: flutter build apk --debug
         working-directory: packages/live_updates/example
 
-  ios-unit-test:
-    needs: changes
-    # Skipped for docs-only pull requests; runs if the check itself failed.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version-file: .fvmrc
-          cache: true
-      - run: xcodebuild -version
-      # Generates the Flutter build settings the Xcode project needs.
-      - run: flutter build ios --simulator --debug
-        working-directory: packages/live_updates/example
-      - name: Boot an iPhone simulator
-        id: sim
-        run: |
-          # Newest iPhone on a plain iOS runtime (no device-specific ones).
-          udid=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          best = None
-          for runtime, items in json.load(sys.stdin)["devices"].items():
-              if ".iOS-" not in runtime:
-                  continue
-              parts = runtime.split(".iOS-")[1].split("-")
-              if not all(p.isdigit() for p in parts):
-                  continue
-              version = tuple(int(p) for p in parts)
-              for d in items:
-                  if d["name"].startswith("iPhone") and "Duo" not in d["name"]:
-                      if best is None or version > best[0]:
-                          best = (version, d["udid"])
-          print(best[1])
-          ')
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-      # Swift tests of the plugin (RunnerTests): content-state decoding,
-      # button press routing and URL checks.
-      - run: >
-          xcodebuild test -workspace Runner.xcworkspace -scheme Runner
-          -destination "id=${{ steps.sim.outputs.udid }}"
-          -only-testing:RunnerTests -parallel-testing-enabled NO
-        working-directory: packages/live_updates/example/ios
-
   android-unit-test:
     needs: changes
-    # Skipped for docs-only pull requests; runs if the check itself failed.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Skipped for pull requests that cannot affect Android; runs if the
+    # check itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,35 +126,72 @@ jobs:
   build-ios:
     needs: changes
     # A required check: skipping a matrix job as a whole would not report
-    # "build-ios (swiftpm)" and "build-ios (cocoapods)", so for docs-only
-    # pull requests the job runs and skips its steps instead, on a Linux
-    # runner (the check name stays the same).
+    # "build-ios (swiftpm)" and "build-ios (cocoapods)", so for pull
+    # requests that cannot affect iOS the job runs and skips its steps
+    # instead, on a Linux runner (the check name stays the same).
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.code != 'false' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.ios != 'false' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 40
     env:
-      CODE: ${{ needs.changes.outputs.code != 'false' }}
+      IOS: ${{ needs.changes.outputs.ios != 'false' }}
     strategy:
       matrix:
         dependency-manager: [swiftpm, cocoapods]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.CODE == 'true'
+        if: env.IOS == 'true'
         with:
           persist-credentials: false
+      # The simulator for the Swift tests boots while the app builds.
+      - name: Start an iPhone simulator
+        id: sim
+        if: env.IOS == 'true' && matrix.dependency-manager == 'swiftpm'
+        run: |
+          # Newest iPhone on a plain iOS runtime (no device-specific ones).
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          best = None
+          for runtime, items in json.load(sys.stdin)["devices"].items():
+              if ".iOS-" not in runtime:
+                  continue
+              parts = runtime.split(".iOS-")[1].split("-")
+              if not all(p.isdigit() for p in parts):
+                  continue
+              version = tuple(int(p) for p in parts)
+              for d in items:
+                  if d["name"].startswith("iPhone") and "Duo" not in d["name"]:
+                      if best is None or version > best[0]:
+                          best = (version, d["udid"])
+          print(best[1])
+          ')
+          xcrun simctl boot "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        if: env.CODE == 'true'
+        if: env.IOS == 'true'
         with:
           flutter-version-file: .fvmrc
           cache: true
       - run: xcodebuild -version
-        if: env.CODE == 'true'
+        if: env.IOS == 'true'
       - run: flutter build ios --simulator --debug
-        if: env.CODE == 'true' && matrix.dependency-manager == 'swiftpm'
+        if: env.IOS == 'true' && matrix.dependency-manager == 'swiftpm'
         working-directory: packages/live_updates/example
+      # Swift tests of the plugin (RunnerTests): content-state decoding,
+      # button press routing and URL checks.
+      - name: Swift unit tests
+        if: env.IOS == 'true' && matrix.dependency-manager == 'swiftpm'
+        working-directory: packages/live_updates/example/ios
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test -workspace Runner.xcworkspace -scheme Runner \
+            -destination "id=$UDID" \
+            -only-testing:RunnerTests -parallel-testing-enabled NO
       # A new app with Swift Package Manager turned off, so the plugins
       # are built with CocoaPods as such an app builds them.
       - name: Build a new app with CocoaPods
-        if: env.CODE == 'true' && matrix.dependency-manager == 'cocoapods'
+        if: env.IOS == 'true' && matrix.dependency-manager == 'cocoapods'
         run: |
           flutter config --no-enable-swift-package-manager
           app="$RUNNER_TEMP/cocoapods_app"
@@ -213,14 +213,15 @@ jobs:
 
   # Xcode 27 is a preview image on GitHub; not a required check, so the
   # required build-ios jobs (Xcode 26 on macos-latest) keep their names.
+  # One job builds with both dependency managers, one after the other, to
+  # hold a single macOS runner.
   build-ios-xcode-27:
     needs: changes
-    # Skipped for docs-only pull requests; runs if the check itself failed.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Skipped for pull requests that cannot affect iOS; runs if the check
+    # itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     runs-on: xcode-27
-    strategy:
-      matrix:
-        dependency-manager: [swiftpm, cocoapods]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,13 +231,14 @@ jobs:
           flutter-version-file: .fvmrc
           cache: true
       - run: xcodebuild -version
-      - run: flutter build ios --simulator --debug
-        if: matrix.dependency-manager == 'swiftpm'
+      - name: Build the example with Swift Package Manager
+        run: flutter build ios --simulator --debug
         working-directory: packages/live_updates/example
       # A new app with Swift Package Manager turned off, so the plugins
-      # are built with CocoaPods as such an app builds them.
+      # are built with CocoaPods as such an app builds them. Runs after the
+      # Swift Package Manager build, since the setting applies to every
+      # later build of this runner.
       - name: Build a new app with CocoaPods
-        if: matrix.dependency-manager == 'cocoapods'
         run: |
           flutter config --no-enable-swift-package-manager
           app="$RUNNER_TEMP/cocoapods_app"

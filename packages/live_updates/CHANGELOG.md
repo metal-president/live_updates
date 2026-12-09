@@ -6,6 +6,13 @@
   Before, the widget ignored them. A color of the wrong type is now left
   out like the layout options, instead of making the content fail to
   decode.
+- iOS: the other content keys in pushes are lenient too. Only `title` (a
+  string) is still required; a value of the wrong type (such as a number
+  for `body`, or an `extra` value that is not a string) is now left out
+  instead of rejecting the whole update, and one bad action no longer
+  drops the others. The action flags `opensApp` and `requiresUnlock`
+  read like on Android: `"true"` as text counts, any other value that is
+  not a boolean is `false`.
 - iOS 26 and later: the content of the trailing region of the expanded
   Dynamic Island (the timer, the progress percentage or the
   `expandedTrailing` choice) and a timer in the leading region
@@ -14,7 +21,10 @@
   Earlier iOS versions look as before.
 - **Upgrade note:** the generated iOS widget files changed. Run
   `dart run live_updates:create ios` again after updating to get this
-  (`diagnose()` warns until then); apps keep working without it.
+  (`diagnose()` warns until then); apps keep working without it. Until
+  then the widget still rejects content with a value of the wrong type
+  while the app reads it, so the card can keep showing the previous
+  content, and a tap on it may be ignored.
 
 ## 0.7.3
 

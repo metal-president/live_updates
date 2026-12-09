@@ -145,6 +145,40 @@ struct ContentStateDecodingTests {
     #expect(throws: (any Error).self) { try decode(#"{"body":"no title"}"#) }
   }
 
+  @Test func otherValuesOfTheWrongTypeAreLeftOut() throws {
+    let state = try decode(
+      #"{"title":"T","body":1,"progress":"half","route":false,"image":2,"#
+        + #""timerStart":"now","timerEnd":[],"compactTrailing":3,"#
+        + #""compactLeading":{},"minimal":true,"layout":4,"#
+        + #""actions":[{"id":"a","title":"OK"},{"id":"b"},5],"#
+        + #""extra":{"seat":"12A","gate":7}}"#)
+    #expect(state.title == "T")
+    #expect(state.body == nil)
+    #expect(state.progress == nil)
+    #expect(state.route == nil)
+    #expect(state.image == nil)
+    #expect(state.timerStart == nil)
+    #expect(state.timerEnd == nil)
+    #expect(state.compactTrailing == nil)
+    #expect(state.compactLeading == nil)
+    #expect(state.minimal == nil)
+    #expect(state.layout == nil)
+    // One bad action or extra value does not take the others with it.
+    #expect(state.actions.map(\.id) == ["a"])
+    #expect(state.extra == ["seat": "12A"])
+    // A flag of the wrong type keeps the button and counts as false, as on
+    // Android; "true" as text counts.
+    let flags = try decode(
+      #"{"title":"T","actions":[{"id":"a","title":"A","opensApp":"yes","requiresUnlock":1},"#
+        + #"{"id":"b","title":"B","opensApp":"TRUE","requiresUnlock":"false"},"#
+        + #"{"id":"c","title":"C","requiresUnlock":null},{"id":"d","title":"D","requiresUnlock":"True"}]}"#)
+    #expect(flags.actions.map(\.opensApp) == [false, true, false, false])
+    #expect(flags.actions.map(\.requiresUnlock) == [false, false, false, true])
+    let notLists = try decode(#"{"title":"T","actions":"none","extra":["x"]}"#)
+    #expect(notLists.actions.isEmpty)
+    #expect(notLists.extra.isEmpty)
+  }
+
   @Test func iconsDecodePerKey() throws {
     let state = try decode(
       #"{"title":"T","icon":{"asset":"assets/a.png"},"iosIcon":{"native":"pin"},"#

@@ -923,46 +923,47 @@ class _Buttons extends StatelessWidget {
   final _Palette palette;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      for (final (i, a) in state.actions.indexed) ...[
-        if (i > 0) const SizedBox(width: 8),
-        Expanded(
-          child: Container(
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: palette.accent.withValues(alpha: .18),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // The icon gives way first when the button is narrow.
-                if ((a.iosIcon ?? a.icon) case final icon?)
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 4),
-                      child: _IconGlyph(
-                        icon: icon,
-                        size: 16,
-                        color: palette.accent,
+  Widget build(BuildContext context) {
+    // A button background fills the buttons, with white text by default.
+    final fill =
+        state.buttonBackground ?? palette.accent.withValues(alpha: .18);
+    final text =
+        state.buttonForeground ??
+        (state.buttonBackground != null ? _white : palette.accent);
+    return Row(
+      children: [
+        for (final (i, a) in state.actions.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: Container(
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // The icon gives way first when the button is narrow.
+                  if ((a.iosIcon ?? a.icon) case final icon?)
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 4),
+                        child: _IconGlyph(icon: icon, size: 16, color: text),
                       ),
                     ),
+                  Flexible(
+                    child: _line(a.title, _ios(15, text, FontWeight.w500)),
                   ),
-                Flexible(
-                  child: _line(
-                    a.title,
-                    _ios(15, palette.accent, FontWeight.w500),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// The compact Dynamic Island.

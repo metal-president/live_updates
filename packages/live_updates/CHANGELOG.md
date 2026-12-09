@@ -1,3 +1,19 @@
+## Unreleased
+
+- `IosLiveUpdateOptions.buttonBackgroundColor` and `buttonForegroundColor`:
+  the fill and the text color (also of SF Symbols) of the buttons in the
+  built-in layouts, on the Lock Screen and in the expanded Dynamic Island.
+  With a background alone the text is white; without them the buttons look
+  as before (the light fill of the accent). Pushes accept the same keys
+  (`buttonBackgroundArgb` / `buttonForegroundArgb`, ARGB integers). Android
+  ignores them: the system picks the colors of notification buttons, and a
+  Live Update cannot be colorized. The approximate Flutter previews draw
+  them.
+- **Upgrade note:** the generated iOS widget files changed. Apps keep
+  working without changes; to use the button colors on iOS, run
+  `dart run live_updates:create ios` again after updating (`diagnose()`
+  warns until then). Your layout file needs no change.
+
 ## 0.7.1
 
 - Android: when the user swipes a live update away just before the app ends

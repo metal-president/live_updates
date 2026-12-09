@@ -847,6 +847,8 @@ final class IosLiveUpdateOptions {
     this.color,
     this.backgroundColor,
     this.foregroundColor,
+    this.buttonBackgroundColor,
+    this.buttonForegroundColor,
     this.icon,
     this.islandIcon,
     this.secondaryRow,
@@ -925,6 +927,28 @@ final class IosLiveUpdateOptions {
   /// 70% opacity. `null` keeps the system text color. The Dynamic Island
   /// keeps its own (dark) colors.
   final Color? foregroundColor;
+
+  /// Background of the buttons ([LiveUpdateContent.actions]) of the
+  /// generated widget, on the Lock Screen and in the expanded Dynamic
+  /// Island. With it the buttons are filled with this color; their text and
+  /// icons are white unless [buttonForegroundColor] is set, so with a light
+  /// background also set [buttonForegroundColor]. `null` keeps the light
+  /// fill of the accent ([color], else the system's). While the
+  /// Always-On display dims the Lock Screen, the system colors are used.
+  ///
+  /// Android has no counterpart: notification buttons have no color of
+  /// their own, and a Live Update cannot be colorized, so the system picks
+  /// their colors.
+  final Color? buttonBackgroundColor;
+
+  /// Text and icon color of the buttons ([LiveUpdateContent.actions]) of
+  /// the generated widget, on the Lock Screen and in the expanded Dynamic
+  /// Island. SF Symbols and template images take this color; other pictures
+  /// keep theirs. `null` keeps the accent ([color], else the system's), or
+  /// white on a [buttonBackgroundColor]. While the Always-On display dims
+  /// the Lock Screen, the system colors are used. Android has no
+  /// counterpart (see [buttonBackgroundColor]).
+  final Color? buttonForegroundColor;
 
   /// Icon of the generated widget on iOS, used instead of
   /// [LiveUpdateContent.icon]: the thumbnail when there is no
@@ -1041,6 +1065,8 @@ final class IosLiveUpdateOptions {
       other.color == color &&
       other.backgroundColor == backgroundColor &&
       other.foregroundColor == foregroundColor &&
+      other.buttonBackgroundColor == buttonBackgroundColor &&
+      other.buttonForegroundColor == buttonForegroundColor &&
       other.icon == icon &&
       other.islandIcon == islandIcon &&
       other.secondaryRow == secondaryRow &&
@@ -1075,6 +1101,8 @@ final class IosLiveUpdateOptions {
       lockScreenTrailing,
       showThumbnail,
       bodyMaxLines,
+      buttonBackgroundColor,
+      buttonForegroundColor,
     ),
   );
 }

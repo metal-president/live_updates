@@ -94,6 +94,8 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       'tintArgb': ?ios.color?.toARGB32(),
       'backgroundArgb': ?ios.backgroundColor?.toARGB32(),
       'foregroundArgb': ?ios.foregroundColor?.toARGB32(),
+      'buttonBackgroundArgb': ?ios.buttonBackgroundColor?.toARGB32(),
+      'buttonForegroundArgb': ?ios.buttonForegroundColor?.toARGB32(),
       'iosIcon': ?ios.icon?.toJson(),
       'islandIcon': ?ios.islandIcon?.toJson(),
       'secondaryRow': ?ios.secondaryRow?.value,

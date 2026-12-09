@@ -416,12 +416,23 @@ void main() {
         color: Color(0xFF3949AB),
         backgroundColor: Color(0xCC000000),
         foregroundColor: Color(0xFF111111),
+        buttonBackgroundColor: Color(0xFFD32F2F),
+        buttonForegroundColor: Color(0x80FFFFFF),
       ),
     ).toJson();
     expect(json['tintArgb'], 0xFF3949AB);
     expect(json['backgroundArgb'], 0xCC000000);
     expect(json['foregroundArgb'], 0xFF111111);
+    expect(json['buttonBackgroundArgb'], 0xFFD32F2F);
+    expect(json['buttonForegroundArgb'], 0x80FFFFFF);
     expect(json.containsKey('colorArgb'), isFalse);
+    // Absent without the options.
+    final plain = const LiveUpdateContent(
+      title: 't',
+      ios: IosLiveUpdateOptions(),
+    ).toJson();
+    expect(plain.containsKey('buttonBackgroundArgb'), isFalse);
+    expect(plain.containsKey('buttonForegroundArgb'), isFalse);
   });
 
   test('steps, journey and layout', () {

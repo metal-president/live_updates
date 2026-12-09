@@ -967,6 +967,90 @@ void main() {
       expect(find.text('Over'), findsNothing);
     });
 
+    testWidgets('iOS buttons take the button colors', (tester) async {
+      Color? text() => tester.widget<Text>(find.text('Track')).style?.color;
+      Color? fill() =>
+          (tester
+                      .widget<Container>(
+                        find
+                            .ancestor(
+                              of: find.text('Track'),
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color;
+      const surfaces = [
+        LiveUpdatePreviewSurface.iosLockScreen,
+        LiveUpdatePreviewSurface.iosIslandExpanded,
+      ];
+      const accent = Color(0xFF3949AB);
+      const red = Color(0xFFD32F2F);
+      const yellow = Color(0xFFFFEB3B);
+      const actions = [LiveUpdateAction(id: 'a', title: 'Track')];
+      for (final surface in surfaces) {
+        // Without them, the light fill of the accent.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(color: accent),
+          ),
+          surface,
+        );
+        expect(text(), accent, reason: surface.name);
+        expect(fill(), accent.withValues(alpha: .18), reason: surface.name);
+        // A background alone: filled, with white text.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(
+              color: accent,
+              buttonBackgroundColor: red,
+            ),
+          ),
+          surface,
+        );
+        expect(text(), const Color(0xFFFFFFFF), reason: surface.name);
+        expect(fill(), red, reason: surface.name);
+        // A foreground alone keeps the light fill of the accent.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(
+              color: accent,
+              buttonForegroundColor: yellow,
+            ),
+          ),
+          surface,
+        );
+        expect(text(), yellow, reason: surface.name);
+        expect(fill(), accent.withValues(alpha: .18), reason: surface.name);
+        // Both.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(
+              buttonBackgroundColor: red,
+              buttonForegroundColor: yellow,
+            ),
+          ),
+          surface,
+        );
+        expect(text(), yellow, reason: surface.name);
+        expect(fill(), red, reason: surface.name);
+      }
+    });
+
     testWidgets('imageShape cuts the image and picture icons to a circle', (
       tester,
     ) async {

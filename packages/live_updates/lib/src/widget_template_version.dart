@@ -5,7 +5,7 @@
 /// `LiveUpdates.diagnose()` can report widget files that are older.
 ///
 /// Plain Dart: the command line tool imports it too.
-const iosWidgetTemplateVersion = 3;
+const iosWidgetTemplateVersion = 4;
 
 /// Version of the layout file (`<name>LiveActivity.swift`) that
 /// `dart run live_updates:create ios` writes once and then leaves to you.

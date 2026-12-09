@@ -422,6 +422,7 @@ struct LiveUpdatesExpandedLeading: View {
       case "timer":
         LiveUpdatesTimerText(state: state, alignment: .leading).font(.headline)
           .frame(maxWidth: 72, alignment: .leading)
+          .modifier(LiveUpdatesCornerInset(edge: .leading))
       case let choice?:
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
       }
@@ -463,8 +464,25 @@ struct LiveUpdatesExpandedTrailing: View {
         Text(progress, format: .percent.precision(.fractionLength(0))).font(.headline)
       }
     }
+    .modifier(LiveUpdatesCornerInset(edge: .trailing))
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
+  }
+}
+
+/// Keeps content at the outer edge of an expanded Dynamic Island region clear
+/// of the island's rounded corner, which clips it on iOS 26 and later (the
+/// top of a timer's first or last digit, for example). Earlier versions keep
+/// their look.
+private struct LiveUpdatesCornerInset: ViewModifier {
+  let edge: Edge.Set
+
+  func body(content: Content) -> some View {
+    if #available(iOS 26.0, *) {
+      content.padding(edge, 6)
+    } else {
+      content
+    }
   }
 }
 

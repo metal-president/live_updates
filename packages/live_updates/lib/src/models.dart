@@ -913,7 +913,8 @@ final class IosLiveUpdateOptions {
   /// Mode, which other versions or setups may show. The Dynamic Island is
   /// always black. Pick a color that reads well on dark and on light
   /// backgrounds. While the Always-On display dims the Lock Screen, the
-  /// system colors are used.
+  /// system colors are used (the button colors may stay, see
+  /// [buttonBackgroundColor]).
   final Color? color;
 
   /// Background of the Lock Screen presentation. `null` keeps the system
@@ -933,8 +934,12 @@ final class IosLiveUpdateOptions {
   /// Island. With it the buttons are filled with this color; their text and
   /// icons are white unless [buttonForegroundColor] is set, so with a light
   /// background also set [buttonForegroundColor]. `null` keeps the light
-  /// fill of the accent ([color], else the system's). While the
-  /// Always-On display dims the Lock Screen, the system colors are used.
+  /// fill of the accent ([color], else the system's). The button colors
+  /// stay while the Always-On display dims the Lock Screen (where the
+  /// system may adapt colors), unlike [color], [backgroundColor] and
+  /// [foregroundColor]; without a [buttonBackgroundColor],
+  /// [buttonForegroundColor] gives way there too, as the card it was
+  /// chosen for does.
   ///
   /// Android has no counterpart: notification buttons have no color of
   /// their own, and a Live Update cannot be colorized, so the system picks
@@ -946,8 +951,8 @@ final class IosLiveUpdateOptions {
   /// Island. SF Symbols and template images take this color; other pictures
   /// keep theirs. `null` keeps the accent ([color], else the system's), or
   /// white on a [buttonBackgroundColor]. While the Always-On display dims
-  /// the Lock Screen, the system colors are used. Android has no
-  /// counterpart (see [buttonBackgroundColor]).
+  /// the Lock Screen it stays only with a [buttonBackgroundColor]. Android
+  /// has no counterpart (see [buttonBackgroundColor]).
   final Color? buttonForegroundColor;
 
   /// Icon of the generated widget on iOS, used instead of

@@ -327,8 +327,8 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                   'The widget files are older than this version of '
                       'live_updates (or their Info.plist has no '
                       'LiveUpdatesTemplateVersion), so the widget may ignore '
-                      'newer content options (such as '
-                      'LiveUpdateContent.caption).',
+                      'newer content options or show them as an older '
+                      'version did.',
                   'Run `dart run live_updates:create ios` again.',
                 )
               : oldLayout

@@ -1,3 +1,16 @@
+## 0.7.3
+
+- iOS: the button colors (`IosLiveUpdateOptions.buttonBackgroundColor` and
+  `buttonForegroundColor`) now stay while the Always-On display dims the
+  Lock Screen. Before, the buttons went back to the system colors there.
+  Without a `buttonBackgroundColor`, `buttonForegroundColor` still gives
+  way, like the other colors (`color`, `backgroundColor`,
+  `foregroundColor`), so that the text keeps its contrast on the dimmed
+  card.
+- **Upgrade note:** the generated iOS widget files changed. Run
+  `dart run live_updates:create ios` again after updating to get this
+  (`diagnose()` warns until then); apps keep working without it.
+
 ## 0.7.2
 
 - `IosLiveUpdateOptions.buttonBackgroundColor` and `buttonForegroundColor`:

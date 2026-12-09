@@ -212,8 +212,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       buttonForegroundArgb = Self.argb(c, .buttonForegroundArgb)
     }
 
-    private static func argb(
-      _ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys
+    private static func argb<Key: CodingKey>(
+      _ c: KeyedDecodingContainer<Key>, _ key: Key
     ) -> Int? {
       argb((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil)
     }

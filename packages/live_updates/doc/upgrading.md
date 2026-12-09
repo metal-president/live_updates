@@ -8,7 +8,7 @@ file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
 
-## Unreleased
+## From 0.7.1 to 0.7.2
 
 - **iOS, only to use the button colors**
   (`IosLiveUpdateOptions.buttonBackgroundColor` and

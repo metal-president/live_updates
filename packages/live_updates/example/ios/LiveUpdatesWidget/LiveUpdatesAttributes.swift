@@ -126,9 +126,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.compactTrailing = compactTrailing
       self.compactLeading = compactLeading
       self.minimal = minimal
-      self.tintArgb = tintArgb
-      self.backgroundArgb = backgroundArgb
-      self.foregroundArgb = foregroundArgb
+      self.tintArgb = Self.argb(tintArgb)
+      self.backgroundArgb = Self.argb(backgroundArgb)
+      self.foregroundArgb = Self.argb(foregroundArgb)
       self.layout = layout
       self.metrics = metrics
       self.steps = steps
@@ -143,8 +143,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.bodyMaxLines = bodyMaxLines
       self.expandedLeading = expandedLeading
       self.imageShape = imageShape
-      self.buttonBackgroundArgb = buttonBackgroundArgb
-      self.buttonForegroundArgb = buttonForegroundArgb
+      self.buttonBackgroundArgb = Self.argb(buttonBackgroundArgb)
+      self.buttonForegroundArgb = Self.argb(buttonForegroundArgb)
     }
 
     // Lenient decoding so APNs `content-state` may omit optional keys.
@@ -171,9 +171,10 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       compactTrailing = try c.decodeIfPresent(String.self, forKey: .compactTrailing)
       compactLeading = try c.decodeIfPresent(String.self, forKey: .compactLeading)
       minimal = try c.decodeIfPresent(String.self, forKey: .minimal)
-      tintArgb = try c.decodeIfPresent(Int.self, forKey: .tintArgb)
-      backgroundArgb = try c.decodeIfPresent(Int.self, forKey: .backgroundArgb)
-      foregroundArgb = try c.decodeIfPresent(Int.self, forKey: .foregroundArgb)
+      // Colors are lenient too: a value of the wrong type is left out.
+      tintArgb = Self.argb(c, .tintArgb)
+      backgroundArgb = Self.argb(c, .backgroundArgb)
+      foregroundArgb = Self.argb(c, .foregroundArgb)
       layout = try c.decodeIfPresent(String.self, forKey: .layout)
       // Layout data that does not decode is left out (one bad metric is
       // skipped) instead of rejecting the whole content state.
@@ -207,10 +208,23 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       bodyMaxLines = ((try? c.decodeIfPresent(Int.self, forKey: .bodyMaxLines)) ?? nil)
         .map { max(1, min($0, 3)) }
       imageShape = (try? c.decodeIfPresent(String.self, forKey: .imageShape)) ?? nil
-      buttonBackgroundArgb =
-        (try? c.decodeIfPresent(Int.self, forKey: .buttonBackgroundArgb)) ?? nil
-      buttonForegroundArgb =
-        (try? c.decodeIfPresent(Int.self, forKey: .buttonForegroundArgb)) ?? nil
+      buttonBackgroundArgb = Self.argb(c, .buttonBackgroundArgb)
+      buttonForegroundArgb = Self.argb(c, .buttonForegroundArgb)
+    }
+
+    private static func argb<Key: CodingKey>(
+      _ c: KeyedDecodingContainer<Key>, _ key: Key
+    ) -> Int? {
+      argb((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil)
+    }
+
+    /// A color as an unsigned 32-bit ARGB value. Pushes may send it signed,
+    /// as a 32-bit integer color is on Android and in Java (-65536 for
+    /// opaque red), or unsigned (4294901760), as Dart does. A value beyond
+    /// 32 bits is left out: the default color.
+    private static func argb(_ value: Int?) -> Int? {
+      guard let value, value >= Int(Int32.min), value <= Int(UInt32.max) else { return nil }
+      return value & 0xFFFF_FFFF
     }
   }
 

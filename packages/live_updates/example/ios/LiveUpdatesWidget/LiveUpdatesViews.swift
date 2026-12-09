@@ -642,8 +642,9 @@ struct LiveUpdatesPalette {
   /// The accent alone, for the Dynamic Island (whose background stays dark).
   var islandOnly: LiveUpdatesPalette { LiveUpdatesPalette(tint: tint) }
 
+  /// A 32-bit ARGB color, unsigned or signed (as on Android).
   static func color(_ argb: Int?) -> Color? {
-    guard let argb, argb >= 0, argb <= 0xFFFF_FFFF else { return nil }
+    guard let argb, argb >= Int(Int32.min), argb <= 0xFFFF_FFFF else { return nil }
     func channel(_ shift: Int) -> Double { Double((argb >> shift) & 0xFF) / 255 }
     return Color(.sRGB, red: channel(16), green: channel(8), blue: channel(0), opacity: channel(24))
   }

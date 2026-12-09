@@ -36,8 +36,8 @@ On the server:
 
 Build the content once. Keys are those of `LiveUpdateContent` (see the
 package README): `title`, `body`, `caption`, `progress`, `route`,
-`imageShape` (`"circle"` cuts the image and picture icons to a circle; see
-"Images" in the package README), `timerEnd` /
+`imageShape` (`"circle"` cuts the image to a circle, and on iOS picture
+icons too; see "Images" in the package README), `timerEnd` /
 `timerStart` (seconds since 1970), `metrics`, `steps`, `journey`, `actions`,
 `extra`, `publicContent` (what a locked device shows while it hides
 sensitive content: `{"title": ..., "body": ..., "keepProgress": true,

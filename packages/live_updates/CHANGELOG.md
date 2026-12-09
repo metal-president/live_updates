@@ -1,3 +1,15 @@
+## Unreleased
+
+- iOS: colors in pushes (`tintArgb`, `backgroundArgb`, `foregroundArgb`,
+  `buttonBackgroundArgb`, `buttonForegroundArgb`) may now be signed 32-bit
+  integers, as Android and Java write colors (`-65536` for opaque red).
+  Before, the widget ignored them. A color of the wrong type is now left
+  out like the layout options, instead of making the content fail to
+  decode.
+- **Upgrade note:** the generated iOS widget files changed. Run
+  `dart run live_updates:create ios` again after updating to get this
+  (`diagnose()` warns until then); apps keep working without it.
+
 ## 0.7.3
 
 - iOS: the button colors (`IosLiveUpdateOptions.buttonBackgroundColor` and

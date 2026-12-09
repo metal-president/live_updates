@@ -53,8 +53,10 @@ notification" in the package README), and the iOS options `layout` /
 `lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /
 `tintArgb` / `backgroundArgb` / `foregroundArgb` / `buttonBackgroundArgb` /
 `buttonForegroundArgb`. Each platform ignores the keys it does not use. iOS
-requires `title`, and `extra` must map strings to strings, or the activity
-rejects the content.
+requires `title` (a string), or the activity rejects the content; it leaves
+out any other value of the wrong type, such as a number for `body` (which
+Android shows as text) or an `extra` value that is not a string (skipped on
+both platforms).
 
 Ending at a time: on Android, the update becomes stale at `endAt` and
 shows `endedContent` if it is set; `"removeAtEnd": true` removes it then
@@ -85,7 +87,8 @@ to the platform default (see Icons in the package README).
 | `actions[].icon`, `actions[].iosIcon`, `actions[].androidIcon` | `LiveUpdateAction.icon`, `iosIcon`, `androidIcon` | as named |
 
 Each action also has `id`, `title` and optionally `opensApp` and
-`requiresUnlock` (booleans).
+`requiresUnlock` (booleans; `"true"` as text also counts, and any other
+value is `false`).
 
 ```json
 {

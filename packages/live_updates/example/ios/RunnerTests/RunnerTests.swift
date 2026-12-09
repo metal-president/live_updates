@@ -756,6 +756,35 @@ struct LayoutOptionTests {
     #expect(wrong.buttonBackgroundArgb == nil)
     #expect(wrong.buttonForegroundArgb == nil)
   }
+
+  @Test func colorsSentSignedAreRead() throws {
+    // -65536 is 0xFFFF0000 (opaque red) as a signed 32-bit integer.
+    let state = try decode(
+      #"{"title":"T","tintArgb":-65536,"backgroundArgb":-16777216,"#
+        + #""foregroundArgb":-1,"buttonBackgroundArgb":-2147483648,"#
+        + #""buttonForegroundArgb":4294901760}"#)
+    #expect(state.tintArgb == 0xFFFF_0000)
+    #expect(state.backgroundArgb == 0xFF00_0000)
+    #expect(state.foregroundArgb == 0xFFFF_FFFF)
+    #expect(state.buttonBackgroundArgb == 0x8000_0000)
+    #expect(state.buttonForegroundArgb == 0xFFFF_0000)
+    // Built in code, the state holds the same values as after decoding.
+    let built = LiveUpdatesAttributes.ContentState(title: "T", tintArgb: -65536)
+    #expect(built.tintArgb == 0xFFFF_0000)
+    let decoded = try decode(#"{"title":"T","tintArgb":-65536}"#)
+    #expect(built == decoded)
+  }
+
+  @Test func colorsOfTheWrongTypeOrBeyond32BitsAreLeftOut() throws {
+    let state = try decode(
+      #"{"title":"T","tintArgb":"red","backgroundArgb":1.5,"#
+        + #""foregroundArgb":4294967296,"buttonBackgroundArgb":-2147483649}"#)
+    #expect(state.title == "T")
+    #expect(state.tintArgb == nil)
+    #expect(state.backgroundArgb == nil)
+    #expect(state.foregroundArgb == nil)
+    #expect(state.buttonBackgroundArgb == nil)
+  }
 }
 
 /// Facts for `LiveUpdates.diagnose()`, read from the example app (Runner),
@@ -782,7 +811,7 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 5)
+    #expect(widgets.first?["templateVersion"] as? Int == 6)
     // And the version its layout file states.
     #expect(widgets.first?["layoutVersion"] as? Int == 2)
   }

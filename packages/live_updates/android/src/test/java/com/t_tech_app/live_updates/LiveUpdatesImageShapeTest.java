@@ -92,6 +92,20 @@ public class LiveUpdatesImageShapeTest {
   }
 
   @Test
+  public void anUnknownOrMistypedShapeKeepsThePicture() throws Exception {
+    // A server may send a value a later version adds, or the wrong type.
+    for (String shape : new String[] {"\"round\"", "\"Circle\"", "1", "null"}) {
+      Bitmap picture =
+          largeIcon(
+              "{\"title\":\"Courier\",\"image\":\"lu_shape.png\",\"imageShape\":"
+                  + shape
+                  + "}");
+      assertTrue(shape, picture.getWidth() > picture.getHeight());
+      assertEquals(shape, 255, Color.alpha(picture.getPixel(0, 0)));
+    }
+  }
+
+  @Test
   public void circleKeepsTheMiddleSquareInsideACircle() {
     Bitmap source = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888);
     source.eraseColor(Color.RED);

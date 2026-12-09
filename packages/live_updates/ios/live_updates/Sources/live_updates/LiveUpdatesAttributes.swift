@@ -87,6 +87,11 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     /// `LiveUpdateContent.imageShape`: "circle" cuts the image and picture
     /// icons to a circle; `nil` (or another value) keeps the standard shape.
     public var imageShape: String?
+    /// Button background as ARGB (`IosLiveUpdateOptions.buttonBackgroundColor`).
+    public var buttonBackgroundArgb: Int?
+    /// Button text and icons as ARGB
+    /// (`IosLiveUpdateOptions.buttonForegroundColor`).
+    public var buttonForegroundArgb: Int?
 
     public init(
       title: String, body: String? = nil, progress: Double? = nil,
@@ -102,7 +107,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       endedContent: LiveUpdatesEndedContent? = nil, caption: String? = nil,
       secondaryRow: String? = nil, expandedTrailing: String? = nil,
       lockScreenTrailing: String? = nil, showThumbnail: Bool? = nil, bodyMaxLines: Int? = nil,
-      expandedLeading: String? = nil, imageShape: String? = nil
+      expandedLeading: String? = nil, imageShape: String? = nil,
+      buttonBackgroundArgb: Int? = nil, buttonForegroundArgb: Int? = nil
     ) {
       self.title = title
       self.body = body
@@ -137,6 +143,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.bodyMaxLines = bodyMaxLines
       self.expandedLeading = expandedLeading
       self.imageShape = imageShape
+      self.buttonBackgroundArgb = buttonBackgroundArgb
+      self.buttonForegroundArgb = buttonForegroundArgb
     }
 
     // Lenient decoding so APNs `content-state` may omit optional keys.
@@ -199,6 +207,10 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       bodyMaxLines = ((try? c.decodeIfPresent(Int.self, forKey: .bodyMaxLines)) ?? nil)
         .map { max(1, min($0, 3)) }
       imageShape = (try? c.decodeIfPresent(String.self, forKey: .imageShape)) ?? nil
+      buttonBackgroundArgb =
+        (try? c.decodeIfPresent(Int.self, forKey: .buttonBackgroundArgb)) ?? nil
+      buttonForegroundArgb =
+        (try? c.decodeIfPresent(Int.self, forKey: .buttonForegroundArgb)) ?? nil
     }
   }
 

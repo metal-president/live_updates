@@ -51,7 +51,8 @@ notification" in the package README), and the iOS options `layout` /
 `compactLeading` / `compactTrailing` / `minimal` / `expandedLeading` /
 `expandedTrailing` /
 `lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /
-`tintArgb` / `backgroundArgb` / `foregroundArgb`. Each platform ignores the keys it does not use. iOS
+`tintArgb` / `backgroundArgb` / `foregroundArgb` / `buttonBackgroundArgb` /
+`buttonForegroundArgb`. Each platform ignores the keys it does not use. iOS
 requires `title`, and `extra` must map strings to strings, or the activity
 rejects the content.
 

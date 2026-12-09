@@ -1,3 +1,5 @@
+import 'dart:ui' show Color;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 
@@ -88,6 +90,30 @@ void main() {
     expect(IosLiveUpdateRow.metrics, isNot(IosLiveUpdateRow.stepper));
     expect(IosLiveUpdateRow.metrics.toString(), 'IosLiveUpdateRow(metrics)');
     expect(IosIslandContent.caption.value, 'caption');
+  });
+
+  test('button colors take part in equality', () {
+    const a = IosLiveUpdateOptions(
+      buttonBackgroundColor: Color(0xFFD32F2F),
+      buttonForegroundColor: Color(0xFFFFFFFF),
+    );
+    const same = IosLiveUpdateOptions(
+      buttonBackgroundColor: Color(0xFFD32F2F),
+      buttonForegroundColor: Color(0xFFFFFFFF),
+    );
+    expect(a, same);
+    expect(a.hashCode, same.hashCode);
+    for (final other in const [
+      IosLiveUpdateOptions(),
+      IosLiveUpdateOptions(buttonBackgroundColor: Color(0xFFD32F2F)),
+      IosLiveUpdateOptions(buttonForegroundColor: Color(0xFFFFFFFF)),
+      IosLiveUpdateOptions(
+        buttonBackgroundColor: Color(0xFFFFFFFF),
+        buttonForegroundColor: Color(0xFFD32F2F),
+      ),
+    ]) {
+      expect(other, isNot(a), reason: '$other');
+    }
   });
 
   test('shared extra values and pictures take part in equality', () {

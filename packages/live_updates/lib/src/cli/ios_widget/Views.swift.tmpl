@@ -63,7 +63,9 @@ struct LiveUpdatesLockScreen: View {
         LiveUpdatesStandardRow(state: state, palette: palette)
         LiveUpdatesSecondaryRow(state: state, palette: palette)
       }
-      LiveUpdatesActionButtons(actions: state.actions, activityID: activityID)
+      LiveUpdatesActionButtons(
+        actions: state.actions, activityID: activityID,
+        background: palette.buttonBackground, foreground: palette.buttonForeground)
     }
     .tint(palette.tint)
     .activityBackgroundTint(palette.background)
@@ -482,7 +484,8 @@ struct LiveUpdatesExpandedBottom: View {
     let isPublic = self.state.liveUpdatesShowsPublic(redactionReasons)
     // The public state has no layout data and no buttons.
     let state = isPublic ? self.state.liveUpdatesPublicState : self.state
-    // The Dynamic Island keeps its own dark colors: only the accent applies.
+    // The Dynamic Island keeps its own dark colors: only the accent (and the
+    // button colors) apply.
     let island = palette.islandOnly
     VStack(alignment: .leading, spacing: 6) {
       // The rows take the room of the body: the expanded island is short.
@@ -515,7 +518,9 @@ struct LiveUpdatesExpandedBottom: View {
           }
         }
       }
-      LiveUpdatesActionButtons(actions: state.actions, activityID: activityID)
+      LiveUpdatesActionButtons(
+        actions: state.actions, activityID: activityID,
+        background: palette.buttonBackground, foreground: palette.buttonForeground)
     }
     .tint(palette.tint)
     .liveUpdatesUnredacted(isPublic)
@@ -595,14 +600,18 @@ struct LiveUpdatesMinimal: View {
   }
 }
 
-/// `IosLiveUpdateOptions.color`, `backgroundColor` and `foregroundColor`, or
-/// system colors while
-/// the Always-On display dims the Lock Screen.
+/// `IosLiveUpdateOptions.color`, `backgroundColor`, `foregroundColor`,
+/// `buttonBackgroundColor` and `buttonForegroundColor`, or system colors
+/// while the Always-On display dims the Lock Screen.
 struct LiveUpdatesPalette {
   let tint: Color?
   let background: Color?
   /// Lock Screen text (`IosLiveUpdateOptions.foregroundColor`).
   let foreground: Color?
+  /// Button fill (`IosLiveUpdateOptions.buttonBackgroundColor`).
+  let buttonBackground: Color?
+  /// Button text and icons (`IosLiveUpdateOptions.buttonForegroundColor`).
+  let buttonForeground: Color?
 
   /// Secondary text: the foreground color at 70%, else the system's.
   var secondaryText: AnyShapeStyle {
@@ -613,12 +622,16 @@ struct LiveUpdatesPalette {
     tint = luminanceReduced ? nil : Self.color(state.tintArgb)
     background = luminanceReduced ? nil : Self.color(state.backgroundArgb)
     foreground = luminanceReduced ? nil : Self.color(state.foregroundArgb)
+    buttonBackground = luminanceReduced ? nil : Self.color(state.buttonBackgroundArgb)
+    buttonForeground = luminanceReduced ? nil : Self.color(state.buttonForegroundArgb)
   }
 
   private init(tint: Color?) {
     self.tint = tint
     background = nil
     foreground = nil
+    buttonBackground = nil
+    buttonForeground = nil
   }
 
   /// The accent alone, for the Dynamic Island (whose background stays dark).
@@ -714,9 +727,17 @@ struct LiveUpdatesTimerText: View {
 
 /// `LiveUpdateContent.actions`. Background actions run
 /// `LiveUpdatesActionIntent`; `opensApp` actions open the app with a URL.
+///
+/// With a `background` (`IosLiveUpdateOptions.buttonBackgroundColor`) the
+/// buttons are filled with it (white text unless `foreground` is set);
+/// otherwise they have the light fill of the accent. `foreground`
+/// (`IosLiveUpdateOptions.buttonForegroundColor`) colors their text and
+/// icons. Pass `palette.buttonBackground` and `palette.buttonForeground`.
 struct LiveUpdatesActionButtons: View {
   let actions: [LiveUpdatesAction]
   let activityID: String
+  var background: Color? = nil
+  var foreground: Color? = nil
 
   /// Buttons need iOS 17 (App Intents in Live Activities): before that none
   /// are shown, and a tap on the activity opens the app with its route.
@@ -727,36 +748,58 @@ struct LiveUpdatesActionButtons: View {
 
   var body: some View {
     if !shown.isEmpty {
-      HStack(spacing: 8) {
-        ForEach(shown) { action in
-          if action.opensApp, let url = action.liveUpdatesURL(activityID: activityID) {
-            Link(destination: url) { LiveUpdatesActionLabel(action: action) }
-          } else if #available(iOS 17.0, *) {
-            if action.requiresUnlock {
-              Button(
-                intent: LiveUpdatesSecureActionIntent(activityId: activityID, actionId: action.id)
-              ) {
-                LiveUpdatesActionLabel(action: action)
-              }
-            } else {
-              Button(intent: LiveUpdatesActionIntent(activityId: activityID, actionId: action.id)) {
-                LiveUpdatesActionLabel(action: action)
-              }
+      if let background {
+        row.buttonStyle(.borderedProminent).tint(background)
+      } else {
+        row.buttonStyle(.bordered)
+      }
+    }
+  }
+
+  private var row: some View {
+    HStack(spacing: 8) {
+      ForEach(shown) { action in
+        if action.opensApp, let url = action.liveUpdatesURL(activityID: activityID) {
+          Link(destination: url) { label(action) }
+        } else if #available(iOS 17.0, *) {
+          if action.requiresUnlock {
+            Button(
+              intent: LiveUpdatesSecureActionIntent(activityId: activityID, actionId: action.id)
+            ) {
+              label(action)
+            }
+          } else {
+            Button(intent: LiveUpdatesActionIntent(activityId: activityID, actionId: action.id)) {
+              label(action)
             }
           }
         }
       }
-      .buttonStyle(.bordered)
     }
+  }
+
+  private func label(_ action: LiveUpdatesAction) -> some View {
+    LiveUpdatesActionLabel(action: action, foreground: foreground)
   }
 }
 
 /// A button's title with its icon (`LiveUpdateAction.iosIcon`, else
 /// `icon`). Without an icon, or when it cannot be found, only the title.
+/// `foreground` (`IosLiveUpdateOptions.buttonForegroundColor`) colors the
+/// title and symbol icons; `nil` keeps the button style's color.
 struct LiveUpdatesActionLabel: View {
   let action: LiveUpdatesAction
+  var foreground: Color? = nil
 
   var body: some View {
+    if let foreground {
+      content.foregroundStyle(foreground)
+    } else {
+      content
+    }
+  }
+
+  @ViewBuilder private var content: some View {
     if let image = LiveUpdatesIconImage.resolve(action.iosIcon ?? action.icon) {
       Label {
         Text(action.title)

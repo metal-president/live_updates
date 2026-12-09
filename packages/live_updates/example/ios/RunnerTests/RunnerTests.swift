@@ -734,6 +734,28 @@ struct LayoutOptionTests {
     #expect(wrong.title == "T")
     #expect(wrong.imageShape == nil)
   }
+
+  @Test func theButtonColorsDecodeAndStayEncoded() throws {
+    let payload = try Payload.decode(
+      #"{"title":"T","buttonBackgroundArgb":4292030255,"buttonForegroundArgb":4294967295}"#)
+    #expect(payload.content.state.buttonBackgroundArgb == 0xFFD3_2F2F)
+    #expect(payload.content.state.buttonForegroundArgb == 0xFFFF_FFFF)
+    // ActivityKit stores the encoded state: the colors survive it.
+    let stored = try JSONDecoder().decode(
+      LiveUpdatesAttributes.ContentState.self,
+      from: JSONEncoder().encode(payload.content.state))
+    #expect(stored.buttonBackgroundArgb == 0xFFD3_2F2F)
+    #expect(stored.buttonForegroundArgb == 0xFFFF_FFFF)
+    // Absent or of the wrong type: the default button style.
+    let plain = try decode(#"{"title":"T"}"#)
+    #expect(plain.buttonBackgroundArgb == nil)
+    #expect(plain.buttonForegroundArgb == nil)
+    let wrong = try decode(
+      #"{"title":"T","buttonBackgroundArgb":"red","buttonForegroundArgb":1.5}"#)
+    #expect(wrong.title == "T")
+    #expect(wrong.buttonBackgroundArgb == nil)
+    #expect(wrong.buttonForegroundArgb == nil)
+  }
 }
 
 /// Facts for `LiveUpdates.diagnose()`, read from the example app (Runner),
@@ -760,7 +782,7 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 3)
+    #expect(widgets.first?["templateVersion"] as? Int == 4)
     // And the version its layout file states.
     #expect(widgets.first?["layoutVersion"] as? Int == 2)
   }

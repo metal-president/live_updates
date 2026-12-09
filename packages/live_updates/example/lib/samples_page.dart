@@ -24,11 +24,11 @@ const _androidIcon = AndroidLiveUpdateOptions(
 DateTime _inMinutes(int minutes) =>
     DateTime.now().add(Duration(minutes: minutes));
 
-/// One sample per built-in layout, a caption and a secondary row, a picture
-/// in a circle, a custom layout, content hidden on the Lock Screen and
-/// content that switches to its ended version. Edit the texts, hot reload
-/// and tap Show to check them on the device, or tap a sample for an
-/// approximate preview.
+/// One sample per built-in layout, a caption and a secondary row, button
+/// colors, a picture in a circle, a custom layout, content hidden on the
+/// Lock Screen and content that switches to its ended version. Edit the
+/// texts, hot reload and tap Show to check them on the device, or tap a
+/// sample for an approximate preview.
 final samples = <Sample>[
   Sample(
     'standard',
@@ -149,6 +149,32 @@ final samples = <Sample>[
         secondaryRow: IosLiveUpdateRow.metrics,
         expandedLeading: IosIslandContent.timer,
         expandedTrailing: IosIslandContent.progress,
+      ),
+      android: _androidIcon,
+    ),
+  ),
+  Sample(
+    'button colors',
+    'Buttons with a fill and a text color of their own (iOS '
+        'buttonBackgroundColor, buttonForegroundColor)',
+    () => LiveUpdateContent(
+      title: 'Order #1234',
+      body: 'On the way',
+      progress: .6,
+      icon: _icon,
+      timer: LiveUpdateTimer.countdown(_inMinutes(15)),
+      actions: const [
+        LiveUpdateAction(
+          id: 'call',
+          title: 'Call',
+          icon: LiveUpdateIcon.symbol('phone'),
+          opensApp: true,
+        ),
+        LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+      ],
+      ios: const IosLiveUpdateOptions(
+        buttonBackgroundColor: Color(0xFFD32F2F),
+        buttonForegroundColor: Color(0xFFFFFFFF),
       ),
       android: _androidIcon,
     ),

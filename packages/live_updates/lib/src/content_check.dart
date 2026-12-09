@@ -631,7 +631,8 @@ const _contentStateKeys = {
   'backgroundArgb', 'foregroundArgb', 'layout', 'metrics', 'steps',
   'journey', 'publicContent', 'endedContent', 'caption', 'secondaryRow',
   'expandedLeading', 'expandedTrailing', 'lockScreenTrailing', //
-  'showThumbnail', 'bodyMaxLines', 'imageShape',
+  'showThumbnail', 'bodyMaxLines', 'imageShape', 'buttonBackgroundArgb',
+  'buttonForegroundArgb',
 };
 
 /// The name the image store gives a picture: `lu_`, 32 hex digits, `.png`.

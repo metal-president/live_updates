@@ -8,6 +8,19 @@ file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
 
+## Unreleased
+
+- **iOS, only to use the button colors**
+  (`IosLiveUpdateOptions.buttonBackgroundColor` and
+  `buttonForegroundColor`): the widget draws them once you have run
+  `dart run live_updates:create ios` (as after every update). Until then
+  the buttons keep their usual colors and `LiveUpdates.diagnose()` warns
+  that the widget files are older than the plugin. The generated layout
+  file needs no change; a custom layout of your own that shows
+  `LiveUpdatesActionButtons` can pass
+  `background: palette.buttonBackground, foreground: palette.buttonForeground`
+  from a `LiveUpdatesPalette(state, luminanceReduced: ...)`.
+
 ## From 0.6.x to 0.7.0
 
 - **Android: `endAll` no longer keeps swiped-away keys hidden.** After

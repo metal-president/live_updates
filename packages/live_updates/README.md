@@ -1034,7 +1034,8 @@ Usage. Everything above works without them.
 `IosLiveUpdateOptions(color: ..., backgroundColor: ..., foregroundColor: ...)`
 sets the accent (progress, buttons, timer, Dynamic Island keyline), the Lock
 Screen background and its text color, like `AndroidLiveUpdateOptions.color`
-on Android.
+on Android. `buttonBackgroundColor` and `buttonForegroundColor` color the
+buttons (see below).
 
 - **Choose an accent that reads well on dark and on light backgrounds:**
   the same activity can appear on both. The Dynamic Island is always black,
@@ -1047,6 +1048,34 @@ on Android.
   `backgroundColor: Color(0xFFFFFFFF), foregroundColor: Color(0xFF000000)`.
 - While the Always-On display dims the Lock Screen, the system colors are
   used.
+
+Give the buttons colors of their own, on the Lock Screen and in the
+expanded Dynamic Island:
+
+```dart
+const LiveUpdateContent(
+  title: 'Order #1234',
+  actions: [
+    LiveUpdateAction(id: 'cancel', title: 'Cancel', requiresUnlock: true),
+  ],
+  ios: IosLiveUpdateOptions(
+    buttonBackgroundColor: Color(0xFFD32F2F), // fills the buttons
+    buttonForegroundColor: Color(0xFFFFFFFF), // their text and SF Symbols
+  ),
+);
+```
+
+- Without `buttonBackgroundColor` the buttons keep the light fill of the
+  accent. Without `buttonForegroundColor` their text is white on a
+  `buttonBackgroundColor` (so set it with a light background), else the
+  accent color. Both apply to every button of the content.
+- These need the widget files of this version: run
+  `dart run live_updates:create ios` again after updating (older files
+  ignore them, and [`diagnose()`](#diagnose-the-setup) reports that).
+- Android ignores them: notification buttons have no color setting
+  ([source][android-action-builder]) and a Live Update must not be
+  colorized ([source][android-live-update]), so the system picks the
+  button colors.
 
 Choose what the small Dynamic Island areas show:
 
@@ -1226,6 +1255,7 @@ LiveUpdateContent(
 | `IosLiveUpdateOptions.showThumbnail` | `false` hides the image or icon on the Lock Screen. | Not available: the large icon is `image`, so leave out `image` instead. |
 | `LiveUpdateContent.imageShape` | `circle` cuts the Lock Screen thumbnail and the Dynamic Island icon to a circle when they show a picture ([Images](#images)). | `circle` cuts the large icon to a circle. |
 | `IosLiveUpdateOptions.bodyMaxLines` | Lines of the body in the standard layout, 1 to 3 (default 2, or 1 with a caption or a secondary row). | Not available: live_updates uses the system notification templates. |
+| `IosLiveUpdateOptions.buttonBackgroundColor`, `buttonForegroundColor` | The fill and the text color of the buttons, on the Lock Screen and in the expanded Dynamic Island ([Colors and the Dynamic Island](#colors-and-the-dynamic-island)). | Not available: the system picks the button colors. |
 
 - **Height:** the standard layout with a caption, a metrics row and two
   buttons just fits the Lock Screen height limit (see
@@ -1936,6 +1966,7 @@ differently.
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications
 [android-live-update]: https://developer.android.com/develop/ui/views/notifications/live-update
+[android-action-builder]: https://developer.android.com/reference/android/app/Notification.Action.Builder
 [android-permission]: https://developer.android.com/develop/ui/views/notifications/notification-permission
 [android-permission-denial]: https://developer.android.com/training/permissions/requesting#handle-denial
 [ios-version-numbers]: https://developer.apple.com/library/archive/technotes/tn2420/_index.html
@@ -1988,7 +2019,8 @@ Send pushes with `apns-push-type: liveactivity` and topic
 ```
 
 - Times (`timerStart`, `timerEnd`) are seconds since 1970, and colors
-  (`tintArgb`, `backgroundArgb`, `foregroundArgb`) are ARGB integers. Other
+  (`tintArgb`, `backgroundArgb`, `foregroundArgb`, `buttonBackgroundArgb`,
+  `buttonForegroundArgb`) are ARGB integers. Other
   keys include `route`, `actions`, `extra`, `publicContent` (see
   [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)),
   the icons (`icon`, `iosIcon`, `islandIcon`, each an object such as

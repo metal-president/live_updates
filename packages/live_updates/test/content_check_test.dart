@@ -1,3 +1,5 @@
+import 'dart:ui' show Color;
+
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
@@ -778,6 +780,22 @@ void main() {
           ),
         ),
         base,
+      );
+      // The iOS button colors are part of the content state.
+      expect(
+        estimatedIosPayloadBytes(
+          const LiveUpdateContent(
+            title: 'T',
+            ios: IosLiveUpdateOptions(
+              buttonBackgroundColor: Color(0xFFD32F2F),
+              buttonForegroundColor: Color(0xFFFFFFFF),
+            ),
+          ),
+        ),
+        base +
+            '"buttonBackgroundArgb":${0xFFD32F2F},'
+                    '"buttonForegroundArgb":${0xFFFFFFFF},'
+                .length,
       );
       // A picture becomes a stored file name, not its bytes.
       expect(

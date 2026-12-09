@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The simulator boots while Flutter is set up and the app builds.
+      # The simulator boots while Flutter is set up.
       - name: Start an iPhone simulator
         id: sim
         run: |
@@ -77,11 +77,6 @@ jobs:
           flutter-version-file: .fvmrc
           cache: true
       - run: xcodebuild -version
-      # Builds the app's native code ahead of the test, which then rebuilds
-      # only what differs, so the timed attempts below mostly cover the
-      # launch and the tests.
-      - run: flutter build ios --simulator --debug
-        working-directory: packages/live_updates/example
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
       # The app sometimes never reports the Dart VM service on a fresh
@@ -101,10 +96,11 @@ jobs:
               > "$out/simulator-attempt-$1.log" 2>&1 || true
             cp ~/Library/Logs/DiagnosticReports/*Runner* "$out/" 2>/dev/null || true
           }
-          # An attempt (rebuild, launch and tests) takes about 3 minutes. It
-          # stops early when the VM service is not found within 2 minutes of
-          # the launch ("Waiting for VM Service port" without "VM Service URL
-          # on device"), and in any case after 12 minutes.
+          # The first attempt builds the app (about 5 minutes); the launch and
+          # the tests take about 3 more. An attempt stops early when the VM
+          # service is not found within 2 minutes of the launch ("Waiting for
+          # VM Service port" without "VM Service URL on device"), and in any
+          # case after 12 minutes.
           run() {
             local log="$out/flutter-attempt-$1.log" status=0 waited=0 stopped=0 pid
             perl -e 'alarm shift; exec @ARGV' 720 \

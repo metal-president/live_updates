@@ -135,6 +135,8 @@ jobs:
     env:
       IOS: ${{ needs.changes.outputs.ios != 'false' }}
     strategy:
+      # A failed Swift test must not cancel the other required check.
+      fail-fast: false
       matrix:
         dependency-manager: [swiftpm, cocoapods]
     steps:
@@ -237,8 +239,9 @@ jobs:
       # A new app with Swift Package Manager turned off, so the plugins
       # are built with CocoaPods as such an app builds them. Runs after the
       # Swift Package Manager build, since the setting applies to every
-      # later build of this runner.
+      # later build of this runner, and also when that build failed.
       - name: Build a new app with CocoaPods
+        if: ${{ !cancelled() }}
         run: |
           flutter config --no-enable-swift-package-manager
           app="$RUNNER_TEMP/cocoapods_app"

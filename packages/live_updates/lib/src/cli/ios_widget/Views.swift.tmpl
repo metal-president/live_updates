@@ -456,7 +456,9 @@ struct LiveUpdatesExpandedTrailing: View {
       } else if state.liveUpdatesHasTimer
         && (choice == "timer" || LiveUpdatesLayoutFile.expandedLeading(state) != "timer")
       {
-        LiveUpdatesTimerText(state: state).font(.headline)
+        // Kept clear of the island's rounded corner, which otherwise clips
+        // the top of the last digit (iOS 26 and 27).
+        LiveUpdatesTimerText(state: state).font(.headline).padding(.trailing, 6)
       } else if let progress = state.progress,
         LiveUpdatesLayoutFile.expandedLeading(state) != "progress"
       {

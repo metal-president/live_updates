@@ -87,7 +87,7 @@ xcrun simctl openurl booted "liveupdates-com.t-tech-app.liveUpdatesExample://tap
 
 - `400 BadDeviceToken`: sandbox token sent to production or the other way round; check `--sandbox`.
 - `400 TopicDisallowed` or `403`: the key, team or bundle id does not match.
-- HTTP 200 but no change: check the device log (Console.app, process `LiveUpdatesWidget`) for `content-state` decoding errors; `title` is required.
+- HTTP 200 but no change: check the device log (Console.app, process `LiveUpdatesWidget`) for `content-state` decoding errors; `title` is required. A missing timer, progress bar or other part: the widget leaves out a value of the wrong type without a log, so check the key's type (for example `timerEnd` as a number of seconds, not a string).
 - Apple throttles frequent updates. Add `NSSupportsLiveActivitiesFrequentUpdates` (the example has it) and use `--priority 5` for non-urgent updates.
 
 ## iOS broadcast channels (iOS 18+)

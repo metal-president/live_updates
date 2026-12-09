@@ -147,35 +147,40 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.buttonForegroundArgb = Self.argb(buttonForegroundArgb)
     }
 
-    // Lenient decoding so APNs `content-state` may omit optional keys.
+    // Lenient decoding so APNs `content-state` may omit optional keys. Only
+    // `title` is required: any other value of the wrong type is left out
+    // instead of rejecting the whole content state.
     public init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       title = try c.decode(String.self, forKey: .title)
-      body = try c.decodeIfPresent(String.self, forKey: .body)
-      progress = try c.decodeIfPresent(Double.self, forKey: .progress)
+      body = Self.lenient(c, .body)
+      progress = Self.lenient(c, .progress)
       // An icon that does not decode is left out (the default is shown).
       icon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .icon)) ?? nil
       iosIcon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .iosIcon)) ?? nil
       islandIcon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .islandIcon)) ?? nil
-      route = try c.decodeIfPresent(String.self, forKey: .route)
-      image = try c.decodeIfPresent(String.self, forKey: .image)
-      actions = try c.decodeIfPresent([LiveUpdatesAction].self, forKey: .actions) ?? []
-      extra = try c.decodeIfPresent([String: String].self, forKey: .extra) ?? [:]
+      route = Self.lenient(c, .route)
+      image = Self.lenient(c, .image)
+      // An action or extra value that does not decode is left out, not the
+      // others.
+      let actions: [LiveUpdatesLossy<LiveUpdatesAction>]? = Self.lenient(c, .actions)
+      self.actions = actions?.compactMap(\.value) ?? []
+      let extra: [String: LiveUpdatesLossy<String>]? = Self.lenient(c, .extra)
+      self.extra = extra?.compactMapValues(\.value) ?? [:]
       // An image name that does not decode is left out, not the others.
       let images =
         (try? c.decodeIfPresent([String: LiveUpdatesLossy<String>].self, forKey: .extraImages))
         ?? nil
       extraImages = images?.compactMapValues(\.value) ?? [:]
-      timerStart = try c.decodeIfPresent(Double.self, forKey: .timerStart)
-      timerEnd = try c.decodeIfPresent(Double.self, forKey: .timerEnd)
-      compactTrailing = try c.decodeIfPresent(String.self, forKey: .compactTrailing)
-      compactLeading = try c.decodeIfPresent(String.self, forKey: .compactLeading)
-      minimal = try c.decodeIfPresent(String.self, forKey: .minimal)
-      // Colors are lenient too: a value of the wrong type is left out.
+      timerStart = Self.lenient(c, .timerStart)
+      timerEnd = Self.lenient(c, .timerEnd)
+      compactTrailing = Self.lenient(c, .compactTrailing)
+      compactLeading = Self.lenient(c, .compactLeading)
+      minimal = Self.lenient(c, .minimal)
       tintArgb = Self.argb(c, .tintArgb)
       backgroundArgb = Self.argb(c, .backgroundArgb)
       foregroundArgb = Self.argb(c, .foregroundArgb)
-      layout = try c.decodeIfPresent(String.self, forKey: .layout)
+      layout = Self.lenient(c, .layout)
       // Layout data that does not decode is left out (one bad metric is
       // skipped) instead of rejecting the whole content state.
       metrics =
@@ -210,6 +215,13 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       imageShape = (try? c.decodeIfPresent(String.self, forKey: .imageShape)) ?? nil
       buttonBackgroundArgb = Self.argb(c, .buttonBackgroundArgb)
       buttonForegroundArgb = Self.argb(c, .buttonForegroundArgb)
+    }
+
+    /// The value for `key`, or `nil` when it is missing or does not decode.
+    private static func lenient<T: Decodable, Key: CodingKey>(
+      _ c: KeyedDecodingContainer<Key>, _ key: Key
+    ) -> T? {
+      (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil
     }
 
     private static func argb<Key: CodingKey>(
@@ -621,8 +633,15 @@ public struct LiveUpdatesAction: Codable, Hashable, Identifiable {
     title = try c.decode(String.self, forKey: .title)
     icon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .icon)) ?? nil
     iosIcon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .iosIcon)) ?? nil
-    opensApp = try c.decodeIfPresent(Bool.self, forKey: .opensApp) ?? false
-    requiresUnlock = try c.decodeIfPresent(Bool.self, forKey: .requiresUnlock) ?? false
+    opensApp = Self.flag(c, .opensApp)
+    requiresUnlock = Self.flag(c, .requiresUnlock)
+  }
+
+  /// A boolean, or "true" in any case as text, like Android's
+  /// `optBoolean`; anything else is `false`.
+  private static func flag<Key: CodingKey>(_ c: KeyedDecodingContainer<Key>, _ key: Key) -> Bool {
+    if let value = try? c.decode(Bool.self, forKey: key) { return value }
+    return (try? c.decode(String.self, forKey: key))?.lowercased() == "true"
   }
 }
 

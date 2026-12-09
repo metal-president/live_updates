@@ -601,8 +601,11 @@ struct LiveUpdatesMinimal: View {
 }
 
 /// `IosLiveUpdateOptions.color`, `backgroundColor`, `foregroundColor`,
-/// `buttonBackgroundColor` and `buttonForegroundColor`, or system colors
-/// while the Always-On display dims the Lock Screen.
+/// `buttonBackgroundColor` and `buttonForegroundColor`. While the Always-On
+/// display dims the Lock Screen, the first three give way to the system
+/// colors; the button colors stay when the buttons have their own fill
+/// (`buttonForegroundColor` alone was chosen for the custom background,
+/// which gives way too).
 struct LiveUpdatesPalette {
   let tint: Color?
   let background: Color?
@@ -622,8 +625,10 @@ struct LiveUpdatesPalette {
     tint = luminanceReduced ? nil : Self.color(state.tintArgb)
     background = luminanceReduced ? nil : Self.color(state.backgroundArgb)
     foreground = luminanceReduced ? nil : Self.color(state.foregroundArgb)
-    buttonBackground = luminanceReduced ? nil : Self.color(state.buttonBackgroundArgb)
-    buttonForeground = luminanceReduced ? nil : Self.color(state.buttonForegroundArgb)
+    let fill = Self.color(state.buttonBackgroundArgb)
+    buttonBackground = fill
+    buttonForeground =
+      luminanceReduced && fill == nil ? nil : Self.color(state.buttonForegroundArgb)
   }
 
   private init(tint: Color?) {

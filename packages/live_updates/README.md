@@ -1047,7 +1047,7 @@ buttons (see below).
 - With a custom background, set the text color too, for example
   `backgroundColor: Color(0xFFFFFFFF), foregroundColor: Color(0xFF000000)`.
 - While the Always-On display dims the Lock Screen, the system colors are
-  used.
+  used (except for the button colors below).
 
 Give the buttons colors of their own, on the Lock Screen and in the
 expanded Dynamic Island:
@@ -1069,6 +1069,11 @@ const LiveUpdateContent(
   accent. Without `buttonForegroundColor` their text is white on a
   `buttonBackgroundColor` (so set it with a light background), else the
   accent color. Both apply to every button of the content.
+- They stay while the Always-On display dims the Lock Screen, where the
+  system may adapt colors ([source][ios-hig-lock-screen]); check the
+  buttons on a device with an Always-On display. Without
+  `buttonBackgroundColor`, `buttonForegroundColor` gives way to the system
+  color there, like the card around it.
 - These need the widget files of this version: run
   `dart run live_updates:create ios` again after updating (older files
   ignore them, and [`diagnose()`](#diagnose-the-setup) reports that).
@@ -1965,6 +1970,7 @@ differently.
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications
+[ios-hig-lock-screen]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Lock-Screen-presentation
 [android-live-update]: https://developer.android.com/develop/ui/views/notifications/live-update
 [android-action-builder]: https://developer.android.com/reference/android/app/Notification.Action.Builder
 [android-permission]: https://developer.android.com/develop/ui/views/notifications/notification-permission

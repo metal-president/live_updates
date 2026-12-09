@@ -6,9 +6,12 @@
   Before, the widget ignored them. A color of the wrong type is now left
   out like the layout options, instead of making the content fail to
   decode.
-- iOS: the timer in the trailing region of the expanded Dynamic Island no
-  longer has the top of its last digit cut off by the island's rounded
-  corner (seen on iOS 26 and 27). It now ends in line with the bottom row.
+- iOS 26 and later: the content of the trailing region of the expanded
+  Dynamic Island (the timer, the progress percentage or the
+  `expandedTrailing` choice) and a timer in the leading region
+  (`expandedLeading: IosIslandContent.timer`) keep clear of the island's
+  rounded corners, which cut off the top of a timer's last or first digit.
+  Earlier iOS versions look as before.
 - **Upgrade note:** the generated iOS widget files changed. Run
   `dart run live_updates:create ios` again after updating to get this
   (`diagnose()` warns until then); apps keep working without it.

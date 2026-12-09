@@ -1,4 +1,4 @@
-## Unreleased
+## 0.7.2
 
 - `IosLiveUpdateOptions.buttonBackgroundColor` and `buttonForegroundColor`:
   the fill and the text color (also of SF Symbols) of the buttons in the

@@ -53,6 +53,10 @@ Every release of the packages in this repository follows these steps.
    <!-- repo-specific: release-pr -->
    A release PR changes `pubspec.yaml`, so every CI job runs in full. The CI
    jobs are listed in [development.md](development.md#pull-requests-and-ci).
+   Also start the Integration tests workflow by hand on the release branch
+   (Actions → Integration tests → Run workflow) and wait for it to pass: a
+   manual run adds the iOS test on the Xcode 27 image, which pull requests
+   and pushes skip.
    <!-- /repo-specific -->
 7. **Publish** from a clean, up-to-date `main`: `dart pub publish --dry-run`
    (0 warnings), then `dart pub publish`.

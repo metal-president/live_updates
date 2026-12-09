@@ -4,44 +4,48 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly, for the iOS test on the Xcode 27 image (see integration-ios).
+  schedule:
+    - cron: "23 1 * * 4"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer run for the same branch and event cancels the older one, so a
+# push to main never cancels the weekly run.
 concurrency:
-  group: integration-${{ github.ref }}
+  group: integration-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  # Whether this pull request changes more than documentation. These jobs
-  # are not required checks, so docs-only pull requests skip them as a whole
-  # (see build-ios in ci.yaml for required matrix jobs).
+  # Which platforms this pull request can affect. These jobs are not
+  # required checks, so they are skipped as a whole when a pull request
+  # cannot affect their platform (see build-ios in ci.yaml for required
+  # matrix jobs).
   changes:
     uses: ./.github/workflows/changes.yaml
 
   integration-ios:
     needs: changes
-    # Skipped for docs-only pull requests; runs if the check itself failed.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Skipped for pull requests that cannot affect iOS; runs if the check
+    # itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     strategy:
       fail-fast: false
       matrix:
-        # Xcode 26 (macos-latest) on every PR; the Xcode 27 preview image
-        # (slow to get and to run) only on main and when started by hand.
-        runner: ${{ github.event_name == 'pull_request' && fromJSON('["macos-latest"]') || fromJSON('["macos-latest", "xcode-27"]') }}
+        # Xcode 26 (macos-latest) on every pull request and push to main;
+        # the Xcode 27 preview image (slow to get and to run) only in the
+        # weekly run and when started by hand.
+        runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && fromJSON('["macos-latest", "xcode-27"]') || fromJSON('["macos-latest"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version-file: .fvmrc
-          cache: true
-      - run: xcodebuild -version
-      - name: Boot an iPhone simulator
+      # The simulator boots while Flutter is set up.
+      - name: Start an iPhone simulator
         id: sim
         run: |
           # Newest available iPhone runtime (Live Activities need iOS 16.2+).
@@ -67,11 +71,17 @@ jobs:
           print(best[1]); print(best, file=sys.stderr)
           ')
           xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-      # The app sometimes never starts on a fresh simulator, and flutter test
-      # waits for it until the job times out: give each attempt 20 minutes
-      # and try once more on a rebooted simulator.
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - run: xcodebuild -version
+      - name: Wait for the simulator
+        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+      # The app sometimes never reports the Dart VM service on a fresh
+      # simulator, and flutter test waits for it forever: stop such an
+      # attempt and try again on a rebooted simulator (three attempts in all).
       - name: flutter test integration_test
         working-directory: packages/live_updates/example
         env:
@@ -86,13 +96,32 @@ jobs:
               > "$out/simulator-attempt-$1.log" 2>&1 || true
             cp ~/Library/Logs/DiagnosticReports/*Runner* "$out/" 2>/dev/null || true
           }
-          # The build takes about 5 minutes and the tests about 1. A launch
-          # that never reports the Dart VM service ("Waiting for VM Service
-          # port") hangs forever, so each attempt gets 12 minutes.
+          # The first attempt builds the app (about 5 minutes); the launch and
+          # the tests take about 3 more. An attempt stops early when the VM
+          # service is not found within 2 minutes of the launch ("Waiting for
+          # VM Service port" without "VM Service URL on device"), and in any
+          # case after 12 minutes.
           run() {
-            local log="$out/flutter-attempt-$1.log" status=0
+            local log="$out/flutter-attempt-$1.log" status=0 waited=0 stopped=0 pid
             perl -e 'alarm shift; exec @ARGV' 720 \
-              flutter test integration_test -d "$UDID" -v > "$log" 2>&1 || status=$?
+              flutter test integration_test -d "$UDID" -v > "$log" 2>&1 &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+              sleep 5
+              if grep -q 'Waiting for VM Service port' "$log" \
+                && ! grep -q 'VM Service URL on device' "$log"; then
+                waited=$((waited + 5))
+                if [ "$waited" -ge 120 ]; then
+                  echo "No VM service 2 minutes after the launch; stopping attempt $1."
+                  stopped=1
+                  kill "$pid" 2>/dev/null || true
+                  break
+                fi
+              fi
+            done
+            wait "$pid" || status=$?
+            # flutter exits with 0 on SIGTERM, so a stopped attempt fails here.
+            if [ "$stopped" -eq 1 ]; then status=124; fi
             tail -n 40 "$log"
             echo "Attempt $1 exited with $status"
             if [ "$status" -eq 0 ]; then rm -f "$log"; else collect "$1"; fi
@@ -117,8 +146,9 @@ jobs:
 
   integration-android:
     needs: changes
-    # Skipped for docs-only pull requests; runs if the check itself failed.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Skipped for pull requests that cannot affect Android; runs if the
+    # check itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:

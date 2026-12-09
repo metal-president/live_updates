@@ -1,14 +1,22 @@
 name: Changes
 
-# Tells the CI and integration workflows whether a pull request changes
-# anything besides documentation, so that docs-only pull requests skip the
-# builds and tests. Pushes and manual runs always count as code changes.
+# Tells the CI and integration workflows which platforms a pull request can
+# affect, so that docs-only pull requests skip the builds and tests, and a
+# pull request that changes only Android (or only iOS) files skips the
+# other platform's jobs. Pushes, scheduled and manual runs always count as
+# changes to both platforms.
 on:
   workflow_call:
     outputs:
       code:
         description: "'false' when a pull request changes only documentation, else 'true'."
         value: ${{ jobs.detect.outputs.code }}
+      android:
+        description: "'false' when a pull request cannot affect the Android builds and tests, else 'true'."
+        value: ${{ jobs.detect.outputs.android }}
+      ios:
+        description: "'false' when a pull request cannot affect the iOS builds and tests, else 'true'."
+        value: ${{ jobs.detect.outputs.ios }}
 
 permissions:
   contents: read
@@ -16,8 +24,11 @@ permissions:
 jobs:
   detect:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      android: ${{ steps.diff.outputs.android }}
+      ios: ${{ steps.diff.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -27,19 +38,39 @@ jobs:
           fetch-depth: 2
       - id: diff
         run: |
-          code=true
+          android=true
+          ios=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] \
             && files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) \
             && [ -n "$files" ]; then
-            code=false
+            android=false
+            ios=false
             while IFS= read -r f; do
-              case "$f" in
-                # Files in an asset catalog are part of the app build.
-                *.xcassets/*) code=true ;;
-                *.md | docs/*) ;;
-                *) code=true ;;
-              esac
+              # Native code and projects of one platform are the android/
+              # and ios/ directories at the root of a package or of its
+              # example (lib/src/android/ and lib/src/ios/ hold Dart code).
+              if [[ $f == *.xcassets/* ]]; then
+                # Files in an asset catalog are part of the iOS app build.
+                ios=true
+              elif [[ $f == *.md || $f == docs/* ]]; then
+                :
+              elif [[ $f =~ ^packages/[^/]+/(example/)?android/ \
+                || $f == packages/live_updates/example/tool/integration_test_android.sh ]]; then
+                android=true
+              elif [[ $f =~ ^packages/[^/]+/(example/)?ios/ ]]; then
+                ios=true
+              else
+                # Dart code, pubspec files, workflows, tools and the rest.
+                android=true
+                ios=true
+              fi
             done <<< "$files"
           fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "Changes besides documentation: $code"
+          code=false
+          if [ "$android" = true ] || [ "$ios" = true ]; then code=true; fi
+          {
+            echo "code=$code"
+            echo "android=$android"
+            echo "ios=$ios"
+          } >> "$GITHUB_OUTPUT"
+          echo "Changes besides documentation: $code (Android: $android, iOS: $ios)"

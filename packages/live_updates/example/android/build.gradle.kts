@@ -1,7 +1,11 @@
 allprojects {
     repositories {
-        google()
-        mavenCentral()
+        // Flutter's engine artifacts (io.flutter) come from Flutter's own
+        // repository, which the Flutter Gradle plugin adds after these. Not
+        // looking for them here first saves requests that CI runners
+        // sometimes get refused with "429 Too Many Requests".
+        google { content { excludeGroup("io.flutter") } }
+        mavenCentral { content { excludeGroup("io.flutter") } }
     }
 }
 

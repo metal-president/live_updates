@@ -191,3 +191,11 @@ jobs:
             api=${{ matrix.api-level }}; sed -i -E "s/^target=android-0$/target=android-${api%%.*}/" "$ANDROID_AVD_HOME"/*.ini; cat "$ANDROID_AVD_HOME"/*.ini
           working-directory: packages/live_updates/example
           script: ./tool/integration_test_android.sh emulator-5554
+      - name: Upload logs of failed attempts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-logs-${{ matrix.api-level }}
+          path: ${{ runner.temp }}/android-logs
+          if-no-files-found: ignore
+          retention-days: 7

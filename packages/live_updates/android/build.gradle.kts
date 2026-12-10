@@ -1,5 +1,5 @@
 group = "com.t_tech_app.live_updates"
-version = "0.7.4"
+version = "0.7.5"
 
 buildscript {
     val kotlinVersion = "2.4.20"

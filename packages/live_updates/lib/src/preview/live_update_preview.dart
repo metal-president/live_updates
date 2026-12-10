@@ -1152,7 +1152,7 @@ class _IosExpanded extends StatelessWidget {
               children: [
                 switch (leading) {
                   null ||
-                  'icon' => _IslandIcon(state: s, size: 36, tint: s.tint),
+                  'icon' => _IslandIcon(state: s, size: 40, tint: s.tint),
                   final choice => Flexible(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 72),

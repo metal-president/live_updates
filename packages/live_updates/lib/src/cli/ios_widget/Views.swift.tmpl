@@ -423,7 +423,7 @@ struct LiveUpdatesExpandedLeading: View {
     Group {
       switch LiveUpdatesLayoutFile.expandedLeading(state) {
       case nil, "icon":
-        LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)
+        LiveUpdatesIslandIcon(state: state).frame(width: 40, height: 40)
       case "progress":
         LiveUpdatesIslandItem(state: state, content: "progress").frame(width: 36, height: 36)
       case "timer":

@@ -791,6 +791,36 @@ struct LayoutOptionTests {
     #expect(wrong.buttonForegroundArgb == nil)
   }
 
+  @Test func theButtonBorderDecodesClampedAndStaysEncoded() throws {
+    let payload = try Payload.decode(
+      #"{"title":"T","buttonBorderArgb":-1,"buttonBorderWidth":2.5}"#)
+    #expect(payload.content.state.buttonBorderArgb == 0xFFFF_FFFF)
+    #expect(payload.content.state.buttonBorderWidth == 2.5)
+    // ActivityKit stores the encoded state: the border survives it.
+    let stored = try JSONDecoder().decode(
+      LiveUpdatesAttributes.ContentState.self,
+      from: JSONEncoder().encode(payload.content.state))
+    #expect(stored.buttonBorderArgb == 0xFFFF_FFFF)
+    #expect(stored.buttonBorderWidth == 2.5)
+    // Widths are clamped to 0.5...4, also when built in code.
+    #expect(try decode(#"{"title":"T","buttonBorderWidth":10}"#).buttonBorderWidth == 4)
+    #expect(try decode(#"{"title":"T","buttonBorderWidth":0}"#).buttonBorderWidth == 0.5)
+    #expect(
+      LiveUpdatesAttributes.ContentState(title: "T", buttonBorderWidth: -1).buttonBorderWidth
+        == 0.5)
+    #expect(
+      LiveUpdatesAttributes.ContentState(title: "T", buttonBorderWidth: .infinity)
+        .buttonBorderWidth == nil)
+    // Absent or of the wrong type: no border, the default width.
+    let plain = try decode(#"{"title":"T"}"#)
+    #expect(plain.buttonBorderArgb == nil)
+    #expect(plain.buttonBorderWidth == nil)
+    let wrong = try decode(#"{"title":"T","buttonBorderArgb":"red","buttonBorderWidth":"2"}"#)
+    #expect(wrong.title == "T")
+    #expect(wrong.buttonBorderArgb == nil)
+    #expect(wrong.buttonBorderWidth == nil)
+  }
+
   @Test func colorsSentSignedAreRead() throws {
     // -65536 is 0xFFFF0000 (opaque red) as a signed 32-bit integer.
     let state = try decode(

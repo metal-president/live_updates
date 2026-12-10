@@ -22,6 +22,16 @@ upward, oldest first.
   the widget target. If your layout depends on Swift flags that Runner's
   settings define (such as `-D STAGING`), add them to the widget.
   `create ios` keeps a value that is already set.
+- **iOS, only to use the button border**
+  (`IosLiveUpdateOptions.buttonBorderColor` and `buttonBorderWidth`): the
+  widget draws it once you have run `dart run live_updates:create ios`.
+  Until then the buttons have no border, so buttons with a fully transparent
+  `buttonBackgroundColor` show only their text, in white (hard to read on a
+  light background): run it before you use such a fill.
+  `LiveUpdates.diagnose()` also warns that the widget files are older than
+  the plugin. The generated layout file needs no change; a custom layout of
+  your own that shows `LiveUpdatesActionButtons` can also pass
+  `border: palette.buttonBorder, borderWidth: palette.buttonBorderWidth`.
 
 ## From 0.7.1 to 0.7.2
 

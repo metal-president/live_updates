@@ -797,6 +797,20 @@ void main() {
                     '"buttonForegroundArgb":${0xFFFFFFFF},'
                 .length,
       );
+      // So is the button border.
+      expect(
+        estimatedIosPayloadBytes(
+          const LiveUpdateContent(
+            title: 'T',
+            ios: IosLiveUpdateOptions(
+              buttonBorderColor: Color(0xFFFFFFFF),
+              buttonBorderWidth: 2,
+            ),
+          ),
+        ),
+        base +
+            '"buttonBorderArgb":${0xFFFFFFFF},"buttonBorderWidth":2.0,'.length,
+      );
       // A picture becomes a stored file name, not its bytes.
       expect(
         estimatedIosPayloadBytes(

@@ -849,6 +849,8 @@ final class IosLiveUpdateOptions {
     this.foregroundColor,
     this.buttonBackgroundColor,
     this.buttonForegroundColor,
+    this.buttonBorderColor,
+    this.buttonBorderWidth,
     this.icon,
     this.islandIcon,
     this.secondaryRow,
@@ -937,9 +939,10 @@ final class IosLiveUpdateOptions {
   /// fill of the accent ([color], else the system's). The button colors
   /// stay while the Always-On display dims the Lock Screen (where the
   /// system may adapt colors), unlike [color], [backgroundColor] and
-  /// [foregroundColor]; without a [buttonBackgroundColor],
-  /// [buttonForegroundColor] gives way there too, as the card it was
-  /// chosen for does.
+  /// [foregroundColor]; without a [buttonBackgroundColor], or with a
+  /// fully transparent one, the buttons take the system style there
+  /// ([buttonForegroundColor] and [buttonBorderColor] give way too), as
+  /// the card they were chosen for does.
   ///
   /// Android has no counterpart: notification buttons have no color of
   /// their own, and a Live Update cannot be colorized, so the system picks
@@ -950,10 +953,31 @@ final class IosLiveUpdateOptions {
   /// the generated widget, on the Lock Screen and in the expanded Dynamic
   /// Island. SF Symbols and template images take this color; other pictures
   /// keep theirs. `null` keeps the accent ([color], else the system's), or
-  /// white on a [buttonBackgroundColor]. While the Always-On display dims
-  /// the Lock Screen it stays only with a [buttonBackgroundColor]. Android
-  /// has no counterpart (see [buttonBackgroundColor]).
+  /// white on a [buttonBackgroundColor] (on a fully transparent one, the
+  /// [buttonBorderColor], else the accent). While the Always-On display
+  /// dims the Lock Screen it stays only with a [buttonBackgroundColor] that
+  /// is not fully transparent. Android has no counterpart (see
+  /// [buttonBackgroundColor]).
   final Color? buttonForegroundColor;
+
+  /// Border color of the buttons ([LiveUpdateContent.actions]) of the
+  /// generated widget, on the Lock Screen and in the expanded Dynamic
+  /// Island. With it each button gets a border of [buttonBorderWidth] along
+  /// its edge and the shape of a capsule; `null` draws none (as before).
+  /// With a fully transparent [buttonBackgroundColor] (`Color(0x00000000)`)
+  /// the buttons show only the border, and their text takes this color
+  /// unless [buttonForegroundColor] is set. While the Always-On display dims
+  /// the Lock Screen the border stays only with a [buttonBackgroundColor]
+  /// that is not fully transparent, like [buttonForegroundColor]; other
+  /// buttons take the system style there. Android has no counterpart (see
+  /// [buttonBackgroundColor]).
+  final Color? buttonBorderColor;
+
+  /// Width of the button border ([buttonBorderColor]) in points, clamped to
+  /// 0.5–4. `null` (or a value that is not a finite number) is 1. Without a
+  /// [buttonBorderColor] there is no border, so this has no effect. Android
+  /// has no counterpart.
+  final double? buttonBorderWidth;
 
   /// Icon of the generated widget on iOS, used instead of
   /// [LiveUpdateContent.icon]: the thumbnail when there is no
@@ -1072,6 +1096,8 @@ final class IosLiveUpdateOptions {
       other.foregroundColor == foregroundColor &&
       other.buttonBackgroundColor == buttonBackgroundColor &&
       other.buttonForegroundColor == buttonForegroundColor &&
+      other.buttonBorderColor == buttonBorderColor &&
+      other.buttonBorderWidth == buttonBorderWidth &&
       other.icon == icon &&
       other.islandIcon == islandIcon &&
       other.secondaryRow == secondaryRow &&
@@ -1108,6 +1134,8 @@ final class IosLiveUpdateOptions {
       bodyMaxLines,
       buttonBackgroundColor,
       buttonForegroundColor,
+      buttonBorderColor,
+      buttonBorderWidth,
     ),
   );
 }

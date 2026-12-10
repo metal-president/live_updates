@@ -96,6 +96,11 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       'foregroundArgb': ?ios.foregroundColor?.toARGB32(),
       'buttonBackgroundArgb': ?ios.buttonBackgroundColor?.toARGB32(),
       'buttonForegroundArgb': ?ios.buttonForegroundColor?.toARGB32(),
+      'buttonBorderArgb': ?ios.buttonBorderColor?.toARGB32(),
+      // The width has no effect without a border color.
+      if (ios.buttonBorderWidth case final w?
+          when w.isFinite && ios.buttonBorderColor != null)
+        'buttonBorderWidth': w.clamp(0.5, 4).toDouble(),
       'iosIcon': ?ios.icon?.toJson(),
       'islandIcon': ?ios.islandIcon?.toJson(),
       'secondaryRow': ?ios.secondaryRow?.value,

@@ -1051,6 +1051,93 @@ void main() {
       }
     });
 
+    testWidgets('iOS buttons take the button border', (tester) async {
+      Border? border() =>
+          (tester
+                          .widget<Container>(
+                            find
+                                .ancestor(
+                                  of: find.text('Track'),
+                                  matching: find.byType(Container),
+                                )
+                                .first,
+                          )
+                          .decoration!
+                      as BoxDecoration)
+                  .border
+              as Border?;
+      const surfaces = [
+        LiveUpdatePreviewSurface.iosLockScreen,
+        LiveUpdatePreviewSurface.iosIslandExpanded,
+      ];
+      const red = Color(0xFFD32F2F);
+      const actions = [LiveUpdateAction(id: 'a', title: 'Track')];
+      for (final surface in surfaces) {
+        // Without a border color, none (the width alone does nothing).
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(buttonBorderWidth: 3),
+          ),
+          surface,
+        );
+        expect(border(), isNull, reason: surface.name);
+        // A color: 1 point by default.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(buttonBorderColor: red),
+          ),
+          surface,
+        );
+        expect(
+          border(),
+          Border.all(color: red, width: 1),
+          reason: surface.name,
+        );
+        // A width, clamped to 0.5–4.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(
+              buttonBorderColor: red,
+              buttonBorderWidth: 10,
+            ),
+          ),
+          surface,
+        );
+        expect(
+          border(),
+          Border.all(color: red, width: 4),
+          reason: surface.name,
+        );
+        // A fully transparent fill: the text takes the border color.
+        await _pump(
+          tester,
+          const LiveUpdateContent(
+            title: 'Order',
+            actions: actions,
+            ios: IosLiveUpdateOptions(
+              buttonBackgroundColor: Color(0x00000000),
+              buttonBorderColor: red,
+            ),
+          ),
+          surface,
+        );
+        expect(
+          tester.widget<Text>(find.text('Track')).style?.color,
+          red,
+          reason: surface.name,
+        );
+      }
+    });
+
     testWidgets('imageShape cuts the image and picture icons to a circle', (
       tester,
     ) async {

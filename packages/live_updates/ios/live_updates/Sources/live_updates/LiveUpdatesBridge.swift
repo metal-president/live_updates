@@ -907,6 +907,8 @@ struct Payload: Decodable {
   var imageShape: String?
   var buttonBackgroundArgb: Int?
   var buttonForegroundArgb: Int?
+  var buttonBorderArgb: Int?
+  var buttonBorderWidth: Double?
   var staleDate: Double?
   var relevanceScore: Double?
   var enablePushUpdates: Bool?
@@ -933,7 +935,8 @@ struct Payload: Decodable {
         expandedTrailing: expandedTrailing, lockScreenTrailing: lockScreenTrailing,
         showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines.map { max(1, min($0, 3)) },
         expandedLeading: expandedLeading, imageShape: imageShape,
-        buttonBackgroundArgb: buttonBackgroundArgb, buttonForegroundArgb: buttonForegroundArgb),
+        buttonBackgroundArgb: buttonBackgroundArgb, buttonForegroundArgb: buttonForegroundArgb,
+        buttonBorderArgb: buttonBorderArgb, buttonBorderWidth: buttonBorderWidth),
       staleDate: staleDate.map { Date(timeIntervalSince1970: $0) },
       relevanceScore: relevanceScore ?? 0
     )

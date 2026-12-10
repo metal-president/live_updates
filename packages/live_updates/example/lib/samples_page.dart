@@ -180,6 +180,32 @@ final samples = <Sample>[
     ),
   ),
   Sample(
+    'button border',
+    'Buttons with only a border (iOS buttonBorderColor, buttonBorderWidth '
+        'and a transparent buttonBackgroundColor)',
+    () => LiveUpdateContent(
+      title: 'Order #1234',
+      body: 'On the way',
+      progress: .6,
+      icon: _icon,
+      actions: const [
+        LiveUpdateAction(
+          id: 'call',
+          title: 'Call',
+          icon: LiveUpdateIcon.symbol('phone'),
+          opensApp: true,
+        ),
+        LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+      ],
+      ios: const IosLiveUpdateOptions(
+        buttonBackgroundColor: Color(0x00000000),
+        buttonBorderColor: Color(0xFF34C759), // the text takes it too
+        buttonBorderWidth: 1.5,
+      ),
+      android: _androidIcon,
+    ),
+  ),
+  Sample(
     'circle image',
     'A picture in a circle, as for a profile photo (imageShape)',
     () => LiveUpdateContent(

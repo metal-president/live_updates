@@ -15,8 +15,16 @@
   `Podfile` has a target for the widget or the widget's code imports a
   module that is not in the iOS SDK. Manual setup in the README has a new
   step 8.
+- iOS: the standard row on the Lock Screen (the standard layout, and the
+  `publicContent` and `endedContent` views of every layout) now keeps its
+  image and texts at the leading edge. Before, it showed in the middle of
+  the card when its texts were short and it had no progress bar and
+  nothing next to the title (`lockScreenTrailing`, by default the timer),
+  as ended content often has. The timer, metrics, stepper and journey
+  layouts look as before while their data is shown.
 - **Upgrade note:** run `dart run live_updates:create ios` again after
-  updating to fix a widget created earlier. Apps that build now keep
+  updating to fix a widget created earlier and to get the new generated
+  widget files (`diagnose()` warns until then). Apps that build now keep
   working without running it again.
 
 ## 0.7.4

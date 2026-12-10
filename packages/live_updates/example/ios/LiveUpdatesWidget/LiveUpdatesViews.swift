@@ -103,7 +103,9 @@ struct LiveUpdatesPublicLockScreen: View {
 /// caption and progress bar (the standard layout without the secondary row
 /// and buttons). The image is left out with `showThumbnail` false, the
 /// progress bar when the journey secondary row shows it, and the body or
-/// caption when it is shown next to the title.
+/// caption when it is shown next to the title. The row takes the full width
+/// with its content at the leading edge, even when it has no progress bar or
+/// trailing item to stretch it.
 struct LiveUpdatesStandardRow: View {
   let state: LiveUpdatesAttributes.ContentState
   let palette: LiveUpdatesPalette
@@ -137,6 +139,7 @@ struct LiveUpdatesStandardRow: View {
         }
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 

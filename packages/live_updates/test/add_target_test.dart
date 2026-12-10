@@ -72,6 +72,48 @@ puts JSON.generate(t.build_configurations.to_h { |c| [c.name, c.build_settings] 
     }
   }
 
+  const podSettings = ['OTHER_LDFLAGS', 'OTHER_SWIFT_FLAGS'];
+
+  /// The widget does not inherit the settings of Runner's pods.
+  void expectNoPodSettings(Map<String, Map<String, Object?>> s) {
+    for (final c in ['Debug', 'Release', 'Profile']) {
+      for (final key in podSettings) {
+        expect(s[c], containsPair(key, ''));
+      }
+    }
+  }
+
+  /// The widget's settings for pods are left out (inherited).
+  void expectPodSettingsLeftOut(Map<String, Map<String, Object?>> s) {
+    for (final c in ['Debug', 'Release', 'Profile']) {
+      for (final key in podSettings) {
+        expect(s[c], isNot(contains(key)));
+      }
+    }
+  }
+
+  /// Removes the settings for pods from the example widget, as in a widget
+  /// created before live_updates 0.7.5, then sets OTHER_LDFLAGS and
+  /// OTHER_SWIFT_FLAGS of Debug to [ldflags] and [swiftFlags] when given.
+  void stripPodSettings({String? ldflags, String? swiftFlags}) {
+    final strip = ruby(
+      '''
+require 'xcodeproj'
+p = Xcodeproj::Project.open(ARGV[0])
+t = p.targets.find { |t| t.name == 'LiveUpdatesWidget' }
+t.build_configurations.each do |c|
+  %w[OTHER_LDFLAGS OTHER_SWIFT_FLAGS].each { |k| c.build_settings.delete(k) }
+end
+debug = t.build_configurations.find { |c| c.name == 'Debug' }.build_settings
+debug['OTHER_LDFLAGS'] = ARGV[1] unless ARGV[1].empty?
+debug['OTHER_SWIFT_FLAGS'] = ARGV[2] unless ARGV[2].empty?
+p.save
+''',
+      [project, ldflags ?? '', swiftFlags ?? ''],
+    );
+    expect(strip.exitCode, 0, reason: '${strip.stderr}');
+  }
+
   test(
     'a new widget target builds Debug unoptimized with DEBUG for previews',
     () {
@@ -79,7 +121,9 @@ puts JSON.generate(t.build_configurations.to_h { |c| [c.name, c.build_settings] 
       File('${ext.path}/OtherWidgetBundle.swift').writeAsStringSync('');
       final result = addTarget('OtherWidget', ext.path);
       expect(result.exitCode, 0, reason: '${result.stderr}');
-      expectPreviewSettings(settings('OtherWidget'));
+      final s = settings('OtherWidget');
+      expectPreviewSettings(s);
+      expectNoPodSettings(s);
     },
     skip: skip,
   );
@@ -239,5 +283,117 @@ p.save
       settings('LiveUpdatesWidget')['Debug'],
       containsPair('SWIFT_ACTIVE_COMPILATION_CONDITIONS', 'MINE'),
     );
+  }, skip: skip);
+
+  test(
+    'the example widget does not inherit the settings for pods',
+    () => expectNoPodSettings(settings('LiveUpdatesWidget')),
+    skip: skip,
+  );
+
+  test('running again empties the pod settings of an older widget once', () {
+    stripPodSettings();
+    final result = addTarget(
+      'LiveUpdatesWidget',
+      'example/ios/LiveUpdatesWidget',
+    );
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      contains(
+        'LiveUpdatesWidget: set OTHER_LDFLAGS (Release, Debug, Profile) and '
+        'OTHER_SWIFT_FLAGS (Release, Debug, Profile) to an empty value',
+      ),
+    );
+    expectNoPodSettings(settings('LiveUpdatesWidget'));
+    expect(
+      addTarget('LiveUpdatesWidget', 'example/ios/LiveUpdatesWidget').stdout,
+      isNot(contains('OTHER_')),
+    );
+  }, skip: skip);
+
+  test('own settings that inherit the pods are kept with a hint', () {
+    stripPodSettings(
+      ldflags: r'$(inherited) -lmine',
+      swiftFlags: r'$(inherited) -D MINE',
+    );
+    final pods = Directory(
+      '${root.path}/ios/Pods/Target Support Files/Pods-Runner',
+    )..createSync(recursive: true);
+    File('${pods.path}/Pods-Runner.debug.xcconfig').writeAsStringSync(
+      'OTHER_LDFLAGS = \$(inherited) -ObjC -framework "some_plugin"\n'
+      'OTHER_SWIFT_FLAGS = \$(inherited) -D COCOAPODS -Xcc '
+      '-fmodule-map-file="some_pod.modulemap"\n',
+    );
+    Directory('${root.path}/ios/Flutter').createSync();
+    File('${root.path}/ios/Flutter/Debug.xcconfig').writeAsStringSync(
+      '#include? "Pods/Target Support Files/Pods-Runner/'
+      'Pods-Runner.debug.xcconfig"\n',
+    );
+    final result = addTarget(
+      'LiveUpdatesWidget',
+      'example/ios/LiveUpdatesWidget',
+    );
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      allOf(
+        contains('LiveUpdatesWidget (Debug): OTHER_LDFLAGS includes'),
+        contains('LiveUpdatesWidget (Debug): OTHER_SWIFT_FLAGS includes'),
+      ),
+    );
+    final s = settings('LiveUpdatesWidget');
+    // The gem may save a value with spaces as a list.
+    expect('${s['Debug']!['OTHER_LDFLAGS']}', contains('-lmine'));
+    expect('${s['Debug']!['OTHER_SWIFT_FLAGS']}', contains('MINE'));
+    for (final key in podSettings) {
+      expect(s['Release'], containsPair(key, ''));
+    }
+  }, skip: skip);
+
+  test('a widget target in the Podfile keeps its pod settings', () {
+    stripPodSettings();
+    // Not a target for the widget: no effect.
+    File('${root.path}/ios/Podfile').writeAsStringSync(
+      "# target 'LiveUpdatesWidget'\n"
+      "target 'LiveUpdatesWidget-Tests' do\nend\n",
+    );
+    expect(
+      addTarget('LiveUpdatesWidget', 'example/ios/LiveUpdatesWidget').stdout,
+      contains('to an empty value'),
+    );
+    stripPodSettings();
+    // A non-ASCII comment must not stop the script, whatever the locale.
+    File('${root.path}/ios/Podfile').writeAsStringSync(
+      "# ウィジェット\ntarget 'Runner' do\n  target :LiveUpdatesWidget do\n"
+      '  end\nend\n',
+    );
+    final result = addTarget(
+      'LiveUpdatesWidget',
+      'example/ios/LiveUpdatesWidget',
+    );
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      contains('The Podfile has a target LiveUpdatesWidget'),
+    );
+    expectPodSettingsLeftOut(settings('LiveUpdatesWidget'));
+  }, skip: skip);
+
+  test('a widget that imports a module outside the SDK is left as it is', () {
+    stripPodSettings();
+    final ext = Directory('${root.path}/ios/LiveUpdatesWidget')..createSync();
+    for (final f in Directory('example/ios/LiveUpdatesWidget').listSync()) {
+      if (f is File && f.path.endsWith('.swift')) {
+        f.copySync('${ext.path}/${f.uri.pathSegments.last}');
+      }
+    }
+    File('${ext.path}/Mine.swift').writeAsStringSync(
+      'import SwiftUI\n@preconcurrency internal import SomePodModule\n',
+    );
+    final result = addTarget('LiveUpdatesWidget', ext.path);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, contains('LiveUpdatesWidget imports SomePodModule'));
+    expectPodSettingsLeftOut(settings('LiveUpdatesWidget'));
   }, skip: skip);
 }

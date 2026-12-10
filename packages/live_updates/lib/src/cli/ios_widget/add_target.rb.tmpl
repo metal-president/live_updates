@@ -234,6 +234,100 @@ def ensure_preview_settings(project, target)
   added
 end
 
+# Modules the widget's Swift files in `ext_dir` import that are not in the
+# iOS SDK (known system modules, else looked up with xcrun when available).
+SYSTEM_MODULES = %w[
+  Accessibility ActivityKit AppIntents AudioToolbox AVFoundation AVKit Charts
+  CloudKit Combine CommonCrypto Contacts CoreBluetooth CoreData
+  CoreFoundation CoreGraphics CoreHaptics CoreImage CoreLocation CoreMotion
+  CoreText CoreTransferable CryptoKit Darwin Dispatch EventKit Foundation
+  HealthKit ImageIO Intents MapKit MediaPlayer MusicKit Network ObjectiveC
+  Observation os OSLog PassKit Photos PhotosUI QuartzCore RegexBuilder
+  Security SQLite3 StoreKit Swift SwiftData SwiftUI Synchronization TipKit
+  UIKit UniformTypeIdentifiers UserNotifications WeatherKit WidgetKit zlib
+].freeze
+
+# An import declaration: attributes, an access level (Swift 6), a kind
+# (`import struct Foo.Bar`), then the module. Several may share a line.
+IMPORT = /(?:^|;)[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*
+          (?:(?:public|package|internal|fileprivate|private)[ \t]+)?
+          import[ \t]+(?:(?:class|struct|enum|protocol|typealias|func|let|var)[ \t]+)?
+          ([A-Za-z_]\w*)/x
+
+def non_system_imports(ext_dir)
+  modules = Dir.glob(File.join(ext_dir, '**', '*.swift')).flat_map do |file|
+    File.binread(file).scan(IMPORT)
+  end.flatten.uniq - SYSTEM_MODULES
+  return [] if modules.empty?
+  sdk = (IO.popen(%w[xcrun --sdk iphoneos --show-sdk-path], err: File::NULL, &:read).strip rescue '')
+  return modules if sdk.empty?
+  modules.reject do |m|
+    File.exist?(File.join(sdk, 'System/Library/Frameworks', "#{m}.framework")) ||
+      File.exist?(File.join(sdk, 'usr/lib/swift', "#{m}.swiftmodule"))
+  end
+end
+
+# The widget's base configuration is Runner's .xcconfig file (for
+# FLUTTER_BUILD_NAME/NUMBER and settings such as a bundle id set there).
+# With CocoaPods that file includes Pods-Runner's. Its OTHER_LDFLAGS (-ObjC
+# and a -framework for every plugin) would link the app's plugins into the
+# widget: with static frameworks the widget then contains them and Flutter,
+# and its link can fail. Its OTHER_SWIFT_FLAGS (with static libraries,
+# -fmodule-map-file for every pod) must go too: without those linker flags
+# Xcode no longer builds the pods before the widget (it found them through
+# -l), so the module maps would be missing when the widget compiles. The
+# widget uses only system frameworks, so its configurations get empty values
+# at target level. A target-level value is kept (with a hint when it still
+# inherits the pods'). Nothing is set when the Podfile has a target for the
+# widget, or when the widget's code imports a module that is not in the SDK
+# (such as a pod it gets through Runner's settings). Returns the names of
+# the configurations that got an empty value, by setting.
+POD_SETTINGS = {
+  'OTHER_LDFLAGS' => /-ObjC|-framework|(?<!\S)-l(?!d_)\S/,
+  'OTHER_SWIFT_FLAGS' => /-fmodule-map-file/
+}.freeze
+
+# Why the widget's settings for pods are left as they are, or nil.
+def pod_settings_kept_reason(target, ios_dir, ext_dir)
+  keys = POD_SETTINGS.keys.join(' and ')
+  podfile = File.join(ios_dir, 'Podfile')
+  name = Regexp.escape(target.name)
+  if File.file?(podfile) &&
+     File.binread(podfile).force_encoding('UTF-8').scrub
+         .match?(/^\s*target\s*\(?\s*(?::|['"])#{name}(?=['"\s)]|\z)/)
+    return "The Podfile has a target #{target.name}, so its #{keys} were left as they are. " \
+           'Make sure they bring in only its own pods, not those of Runner (see "Manual ' \
+           'setup" in the live_updates README).'
+  end
+  imports = non_system_imports(ext_dir)
+  return nil if imports.empty?
+  "#{target.name} imports #{imports.join(', ')}, so its #{keys} were left as they are. If " \
+    'it inherits the pods of Runner and fails to build, set only what it needs (see ' \
+    '"Manual setup" in the live_updates README).'
+end
+
+def ensure_pod_settings(project, target, ios_dir, ext_dir)
+  missing = POD_SETTINGS.keys.to_h do |key|
+    [key, target.build_configurations.reject { |c| c.build_settings.key?(key) }]
+  end
+  if (reason = pod_settings_kept_reason(target, ios_dir, ext_dir))
+    puts reason unless missing.values.all?(&:empty?)
+    return {}
+  end
+  POD_SETTINGS.each do |key, pattern|
+    target.build_configurations.each do |config|
+      own = config.build_settings[key]
+      next if own.nil? || !Array(own).join(' ').include?('$(inherited)')
+      next unless inherited_setting(project, config, key).to_s.match?(pattern)
+      puts "#{target.name} (#{config.name}): #{key} includes $(inherited), which brings in " \
+           'settings for the pods of Runner; kept your setting. The widget can then fail to ' \
+           'build: remove $(inherited).'
+    end
+  end
+  missing.each { |key, configs| configs.each { |c| c.build_settings[key] = '' } }
+  missing.reject { |_, configs| configs.empty? }.transform_values { |configs| configs.map(&:name) }
+end
+
 if (existing = project.targets.find { |t| t.name == name })
   ensure_widget_files(project, existing, name, ext_dir)
   ensure_assets(project, existing, name, ext_dir)
@@ -242,6 +336,11 @@ if (existing = project.targets.find { |t| t.name == name })
   added = ensure_preview_settings(project, existing)
   unless added.empty?
     puts "Set the build settings Xcode previews need:\n  #{added.join("\n  ")}"
+  end
+  emptied = ensure_pod_settings(project, existing, ios_dir, ext_dir)
+  unless emptied.empty?
+    list = emptied.map { |key, configs| "#{key} (#{configs.join(', ')})" }.join(' and ')
+    puts "#{name}: set #{list} to an empty value, so the widget does not use the pods of Runner."
   end
   project.save
   if use_group
@@ -299,6 +398,7 @@ target.build_configurations.each do |config|
 end
 added = ensure_preview_settings(project, target)
 puts "Set the build settings Xcode previews need:\n  #{added.join("\n  ")}" unless added.empty?
+ensure_pod_settings(project, target, ios_dir, ext_dir)
 
 %w[WidgetKit SwiftUI].each do |fw|
   target.frameworks_build_phase.add_file_reference(

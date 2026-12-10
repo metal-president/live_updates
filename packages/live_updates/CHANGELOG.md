@@ -1,3 +1,24 @@
+## 0.7.5
+
+- iOS: `dart run live_updates:create ios` sets `OTHER_LDFLAGS` and
+  `OTHER_SWIFT_FLAGS` of the widget extension to an empty value. With
+  CocoaPods, Runner's `.xcconfig` (the widget's base configuration)
+  includes the settings of the app's pods, so the widget inherited them.
+  With static frameworks (`use_frameworks! :linkage => :static`) the
+  linker flags (`-ObjC` and a `-framework` for each plugin) put the plugins
+  and Flutter into the widget, and in some setups its link failed. The
+  Swift flags are emptied too: they refer to module maps of the pods, and
+  without the linker flags Xcode no longer builds the pods before the
+  widget, so with static libraries (no `use_frameworks!`) the widget would
+  fail to compile. A value the widget target already has is kept (with a
+  hint when it still inherits the pods' settings). Nothing is set when the
+  `Podfile` has a target for the widget or the widget's code imports a
+  module that is not in the iOS SDK. Manual setup in the README has a new
+  step 8.
+- **Upgrade note:** run `dart run live_updates:create ios` again after
+  updating to fix a widget created earlier. Apps that build now keep
+  working without running it again.
+
 ## 0.7.4
 
 - iOS: colors in pushes (`tintArgb`, `backgroundArgb`, `foregroundArgb`,

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.7.4
 
 - iOS: colors in pushes (`tintArgb`, `backgroundArgb`, `foregroundArgb`,
   `buttonBackgroundArgb`, `buttonForegroundArgb`) may now be signed 32-bit

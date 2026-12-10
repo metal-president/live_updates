@@ -1595,7 +1595,7 @@ public class LiveUpdatesBridgeTest {
   @Test
   @Config(sdk = 37)
   public void metricStyleKeepsTheCaptionAsTheSubText() throws Exception {
-    // MetricStyle shows no content text, so the caption is not added to it.
+    // MetricStyle shows no content text, so the caption is the sub text.
     Notification n =
         shown(
             LiveUpdatesBridge.start(
@@ -1605,6 +1605,18 @@ public class LiveUpdatesBridgeTest {
         "android.app.Notification$MetricStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
     assertEquals("On time", text(n, Notification.EXTRA_TEXT));
     assertEquals("Order #1234", text(n, Notification.EXTRA_SUB_TEXT));
+    // Without a body too, where the caption would otherwise be the hidden
+    // content text; the steps follow it.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"caption\":\"Order #1234\","
+                    + "\"steps\":{\"labels\":[\"A\",\"B\",\"C\"],\"current\":1},"
+                    + "\"metrics\":[{\"label\":\"Stops\",\"type\":\"integer\",\"value\":3}]}"));
+    assertEquals(
+        "android.app.Notification$MetricStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals("Order #1234 \u00b7 2/3 B", text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
     // Without valid metrics (no MetricStyle), the caption follows the body.
     n =
         shown(

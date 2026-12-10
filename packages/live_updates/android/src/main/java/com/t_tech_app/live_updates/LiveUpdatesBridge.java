@@ -2084,7 +2084,7 @@ public final class LiveUpdatesBridge {
     // content text (as a line of its own, or in the header), while iOS shows
     // the caption below the body, so there the caption follows the body in
     // the content text (on one line; a long body can cut it off). MetricStyle
-    // shows no content text, so with it the caption stays the sub text. The
+    // shows no content text, so with it the caption is the sub text. The
     // regular notification (classic, Android 15 and earlier) squeezes the sub
     // text into the header, so there they become more lines of the expanded
     // notification instead. A custom layout shows the caption in its own view.
@@ -2105,9 +2105,13 @@ public final class LiveUpdatesBridge {
       lines.remove(1);
     }
     if (custom == null && !hasBody && !lines.isEmpty()) b.setContentText(lines.get(0));
-    if (custom == null && lines.size() >= 2) {
+    // MetricStyle shows no content text: without a body, the first line is
+    // the sub text too, or it would not show at all. It stays the content
+    // text for anything else that reads it, as the body does.
+    int firstSub = metrics && !hasBody ? 0 : 1;
+    if (custom == null && lines.size() > firstSub) {
       if (styled) {
-        b.setSubText(android.text.TextUtils.join(" · ", lines.subList(1, lines.size())));
+        b.setSubText(android.text.TextUtils.join(" · ", lines.subList(firstSub, lines.size())));
       } else {
         b.setStyle(new Notification.BigTextStyle().bigText(android.text.TextUtils.join("\n", lines)));
       }

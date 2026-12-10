@@ -59,8 +59,8 @@ final class LiveUpdateContent {
   /// caption there follows the body in the notification text instead
   /// ("body · caption"), after the body as on iOS; a long body can cut it
   /// off there. Android 17 `MetricStyle` shows no notification text, so
-  /// with it a caption after a body stays the sub text. Otherwise the
-  /// others are more lines of the expanded notification. A custom layout
+  /// with it the caption is the sub text, also without a body. Otherwise
+  /// the others are more lines of the expanded notification. A custom layout
   /// shows it in the `TextView` with the id
   /// `live_update_caption`. Android uses at most 80 characters of it in the
   /// notification text (as for the text made from steps and the journey).

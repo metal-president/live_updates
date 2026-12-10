@@ -250,6 +250,18 @@ void main() {
       );
       expect(withCaption.contentText, isNull);
       expect(withCaption.subText, 'Caption');
+      // Also without a body, where the caption would be the content text.
+      final captionOnly = AndroidPreviewState.of(
+        LiveUpdateContent(
+          title: content.title,
+          caption: 'Caption',
+          steps: const LiveUpdateSteps(['A', 'B', 'C'], current: 1),
+          metrics: content.metrics,
+        ),
+        version: 17,
+      );
+      expect(captionOnly.contentText, isNull);
+      expect(captionOnly.subText, 'Caption · 2/3 B');
     });
 
     test('the main notification decides promotion', () {

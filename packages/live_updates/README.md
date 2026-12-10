@@ -1182,8 +1182,8 @@ are counted by the system, so they keep running between updates.
 `criticalMetric` picks the one that may appear in the status bar chip.
 
 While metrics are set, Android 17 does not show the body text (its metric
-template has no room for it), so put anything users must read in the title or
-in a `LiveUpdateMetric.text`.
+template has no room for it), so put anything users must read in the title,
+the `caption` (shown next to the title there) or a `LiveUpdateMetric.text`.
 
 Semantic styles let Android color the body text, the progress bar or a metric
 by meaning (info, safe, caution, danger); the system picks the colors and
@@ -1279,7 +1279,7 @@ LiveUpdateContent(
 
 | Option | iOS | Android |
 | --- | --- | --- |
-| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | The notification text when there is no body. Otherwise, on Android 16+ (Live Update and ongoing modes), it follows the body on the same line ("On the way · 2 items, paid"), after the body as on iOS (Android shows the sub text above the body), and a long body can cut it off; Android 17 `MetricStyle` shows no notification text, so with it a caption after a body stays the sub text. In classic mode and on Android 15 and earlier, it is another line of the expanded notification. A custom layout shows it in `live_update_caption`. |
+| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | On Android 16+ (Live Update and ongoing modes), it follows the body on the same line ("On the way · 2 items, paid"), after the body as on iOS (Android shows the sub text above the body), and a long body can cut it off; without a body it is the notification text. Android 17 `MetricStyle` shows no notification text, so with it the caption is the sub text, next to the title. In classic mode and on Android 15 and earlier, it is the notification text without a body, otherwise another line of the expanded notification. A custom layout shows it in `live_update_caption`. |
 | `IosLiveUpdateOptions.secondaryRow` | The metrics, stepper or journey as a row below the standard layout (or the header of the timer layout), above the buttons. | Not available: Android already shows the metrics, steps and journey (as text, progress segments or Android 17 `MetricStyle`). |
 | `IosLiveUpdateOptions.expandedLeading` | What the leading side of the expanded Dynamic Island shows (default: the icon). Needs layout version 2 ([Upgrading the layout file](#upgrading-the-layout-file)). | Not available (no Dynamic Island). |
 | `IosLiveUpdateOptions.expandedTrailing` | What the trailing side of the expanded Dynamic Island shows (default: the timer, else the progress in percent). | Not available (no Dynamic Island). |

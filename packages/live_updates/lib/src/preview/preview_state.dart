@@ -486,9 +486,17 @@ final class AndroidPreviewState {
       ? lines.take(2).join(' · ')
       : lines.firstOrNull;
 
-  /// The rest of [lines] (the sub text); not with a custom layout.
+  /// The rest of [lines] (the sub text); not with a custom layout. With
+  /// `MetricStyle`, which shows no content text, all of them but the body.
   String? get subText {
-    final rest = lines.skip(_captionAfterBody ? 2 : 1);
+    final hasBody = content.body?.isNotEmpty ?? false;
+    final rest = lines.skip(
+      _captionAfterBody
+          ? 2
+          : metricStyle && !hasBody
+          ? 0
+          : 1,
+    );
     return styled && !_custom && rest.isNotEmpty ? rest.join(' · ') : null;
   }
 

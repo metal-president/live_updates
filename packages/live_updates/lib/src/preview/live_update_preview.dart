@@ -1110,7 +1110,7 @@ class _IosExpanded extends StatelessWidget {
             ),
           if (s.caption case final caption? when !sides.contains('caption'))
             _line(caption, _ios(12, _islandSecondary)),
-          if (s.progress case final p?)
+          if (s.progress case final p? when !sides.contains('progress'))
             _LinearProgress(
               value: p,
               color: palette.accent,

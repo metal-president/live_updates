@@ -34,6 +34,15 @@
   nothing next to the title (`lockScreenTrailing`, by default the timer),
   as ended content often has. The timer, metrics, stepper and journey
   layouts look as before while their data is shown.
+- iOS: on iOS 26 and later, everything on the leading side of the
+  expanded Dynamic Island (every `expandedLeading` choice and the default
+  icon) now keeps clear of the island's rounded corner, like the trailing
+  side. Before, only a timer there did.
+- iOS: when `expandedLeading` or `expandedTrailing` shows the progress
+  ring, the bottom of the expanded Dynamic Island leaves out the progress
+  bar, as it already left out a body or caption shown on either side.
+  Without these choices, the percentage and the progress bar show as
+  before.
 - **Upgrade note:** run `dart run live_updates:create ios` again after
   updating to fix a widget created earlier and to get the new generated
   widget files (`diagnose()` warns until then). Apps that build now keep

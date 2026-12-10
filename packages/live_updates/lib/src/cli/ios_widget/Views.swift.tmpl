@@ -405,7 +405,10 @@ enum LiveUpdatesLayoutFile {
 /// `IosLiveUpdateOptions.expandedLeading` when set and available
 /// (`liveUpdatesExpandedLeading`); otherwise the icon
 /// (`LiveUpdatesIslandIcon`). A body or caption shown here is left out of
-/// the bottom region.
+/// the bottom region, and so is the progress bar while the progress ring is
+/// shown here.
+/// Like the trailing region, it keeps clear of the island's rounded corner
+/// on iOS 26 and later (`LiveUpdatesCornerInset`).
 struct LiveUpdatesExpandedLeading: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -426,11 +429,11 @@ struct LiveUpdatesExpandedLeading: View {
       case "timer":
         LiveUpdatesTimerText(state: state, alignment: .leading).font(.headline)
           .frame(maxWidth: 72, alignment: .leading)
-          .modifier(LiveUpdatesCornerInset(edge: .leading))
       case let choice?:
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
       }
     }
+    .modifier(LiveUpdatesCornerInset(edge: .leading))
     .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
@@ -441,8 +444,9 @@ struct LiveUpdatesExpandedLeading: View {
 /// `IosLiveUpdateOptions.expandedTrailing` when set and available
 /// (`liveUpdatesExpandedTrailing`); otherwise the timer (unless the leading
 /// region shows it: `LiveUpdatesLayoutFile.expandedLeading`), else the
-/// progress as a percentage (unless the leading region shows it). A body or caption shown here is left out of the
-/// bottom region.
+/// progress as a percentage (unless the leading region shows it). A body or
+/// caption shown here is left out of the bottom region, and so is the
+/// progress bar while the progress ring is shown here.
 struct LiveUpdatesExpandedTrailing: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.isLuminanceReduced) private var luminanceReduced
@@ -492,7 +496,8 @@ private struct LiveUpdatesCornerInset: ViewModifier {
 
 /// Expanded Dynamic Island, bottom region: the metrics, steps or journey of
 /// the layout or of `IosLiveUpdateOptions.secondaryRow` (else the body,
-/// caption and progress bar) and buttons.
+/// caption and progress bar, less what the leading or trailing region
+/// shows) and buttons.
 struct LiveUpdatesExpandedBottom: View {
   let state: LiveUpdatesAttributes.ContentState
   let activityID: String
@@ -522,9 +527,9 @@ struct LiveUpdatesExpandedBottom: View {
         if state.liveUpdatesSecondaryRow != nil {
           LiveUpdatesSecondaryRow(state: state, palette: island, inline: false)
         } else {
-          // A text shown on the leading or trailing side moves there; with a
-          // caption the body keeps to two lines (the expanded island is
-          // short).
+          // A text or the progress ring shown on the leading or trailing
+          // side moves there; with a caption the body keeps to two lines
+          // (the expanded island is short).
           let sides = [
             LiveUpdatesLayoutFile.expandedLeading(state), state.liveUpdatesExpandedTrailing,
           ]
@@ -535,7 +540,7 @@ struct LiveUpdatesExpandedBottom: View {
           if let caption = state.liveUpdatesCaption, !sides.contains("caption") {
             Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }
-          if let progress = state.progress {
+          if let progress = state.progress, !sides.contains("progress") {
             ProgressView(value: progress)
           }
         }

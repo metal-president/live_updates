@@ -52,6 +52,20 @@
 - iOS: the icon on the leading side of the expanded Dynamic Island is now
   40 points (before, 36), the size of the Lock Screen thumbnail and of
   the stored icon images.
+- Android 16 and later (Live Update and ongoing modes): the `caption` now
+  follows the body on the same line ("On the way · 2 items, paid"), as it
+  comes after the body on iOS. Before, it was the sub text, which Android
+  shows above the body (in the header or the title line). A long body can
+  cut it off in the collapsed notification. The text made from steps, the
+  journey and metrics stays the sub text.
+- Android 17 with `MetricStyle`: a `caption` without a body (and the text
+  made from steps and the journey) is now the sub text, next to the title.
+  Before, it was only the notification text, which `MetricStyle` does not
+  show.
+- The preview shows the Android sub text in the header line, above the
+  notification text as on Android 16 and 17, and a long one no longer
+  hides the time there. Before, with a progress bar or metrics, it showed
+  it as a line of its own below the notification text.
 - **Upgrade note:** run `dart run live_updates:create ios` again after
   updating to fix a widget created earlier and to get the new generated
   widget files (`diagnose()` warns until then). Apps that build now keep

@@ -400,7 +400,7 @@ final class AndroidPreviewState {
       content.android?.mode ?? AndroidLiveUpdateMode.liveUpdate;
 
   /// Android 16+ template with `ProgressStyle` or `MetricStyle`, and the sub
-  /// text as its own line (not [AndroidLiveUpdateMode.classic]).
+  /// text in the header (not [AndroidLiveUpdateMode.classic]).
   bool get styled => version >= 16 && mode != AndroidLiveUpdateMode.classic;
 
   /// Whether Android may promote it to a Live Update (status bar chip, top
@@ -458,21 +458,47 @@ final class AndroidPreviewState {
   }
 
   /// Text lines: the body, the caption and the text made from steps,
-  /// journey and metrics. The first is the content text; the others are
-  /// the sub text ([styled]) or more lines of the expanded notification.
+  /// journey and metrics. The first is the content text (with the caption
+  /// after the body, see [contentText]); the others are the sub text
+  /// ([styled]) or more lines of the expanded notification.
   List<String> get lines => [
     if (content.body case final b? when b.isNotEmpty) b,
     if (content.caption case final c? when c.isNotEmpty) _clip(c),
     ?detail,
   ];
 
-  /// The first of [lines]; `MetricStyle` shows none.
-  String? get contentText => metricStyle ? null : lines.firstOrNull;
+  /// Whether the caption follows the body in the content text: Android 16+
+  /// ([styled]) shows the sub text above the content text, so the caption
+  /// comes after the body as on iOS. Not with `MetricStyle`, which shows no
+  /// content text.
+  bool get _captionAfterBody =>
+      styled &&
+      !metricStyle &&
+      !_custom &&
+      (content.body?.isNotEmpty ?? false) &&
+      (content.caption?.isNotEmpty ?? false);
 
-  /// The rest of [lines] in the header; not with a custom layout.
-  String? get subText => styled && !_custom && lines.length >= 2
-      ? lines.skip(1).join(' · ')
-      : null;
+  /// The first of [lines], followed by the caption when
+  /// [_captionAfterBody]; `MetricStyle` shows none.
+  String? get contentText => metricStyle
+      ? null
+      : _captionAfterBody
+      ? lines.take(2).join(' · ')
+      : lines.firstOrNull;
+
+  /// The rest of [lines] (the sub text); not with a custom layout. With
+  /// `MetricStyle`, which shows no content text, all of them but the body.
+  String? get subText {
+    final hasBody = content.body?.isNotEmpty ?? false;
+    final rest = lines.skip(
+      _captionAfterBody
+          ? 2
+          : metricStyle && !hasBody
+          ? 0
+          : 1,
+    );
+    return styled && !_custom && rest.isNotEmpty ? rest.join(' · ') : null;
+  }
 
   bool get _custom => content.android?.customLayout != null;
 

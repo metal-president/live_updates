@@ -110,7 +110,7 @@ final samples = <Sample>[
   ),
   Sample(
     'caption',
-    'A third line below the body (Android: the sub text or another line)',
+    'A third line below the body (Android: after the body or another line)',
     () => LiveUpdateContent(
       title: 'Order #1234',
       body: 'On the way',

@@ -1866,13 +1866,12 @@ class _AndroidNotification extends StatelessWidget {
     final android = c.android;
     final colors = _AndroidColors(dark: dark, accent: android?.color);
     final time = state.headerTime(now);
-    // ProgressStyle and MetricStyle show the sub text as a line of its own;
-    // without a style it stays in the header.
-    final ownLine = state.progress != null || state.metricStyle;
-    final subTextLine = ownLine ? state.subText : null;
+    // Android 16 and 17 show the sub text in the header (Android 17 in the
+    // title line), above the content text; a long one is cut, not the time.
     final header = state.contentsHidden
         ? appName
-        : [appName, if (!ownLine) ?state.subText, ?time].join(' · ');
+        : [appName, ?state.subText].join(' · ');
+    final headerTime = state.contentsHidden ? null : time;
     final lines = state.lines;
     final bigText = expanded && !state.styled && lines.length >= 2;
     final actions = state.ended || state.contentsHidden
@@ -1924,8 +1923,6 @@ class _AndroidNotification extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: _ios(14, colors.secondary),
                       ),
-                    if (subTextLine case final text?)
-                      _line(text, _ios(13, colors.secondary)),
                   ],
                 ),
               ),
@@ -1972,7 +1969,9 @@ class _AndroidNotification extends StatelessWidget {
                 children: [
                   _AndroidSmallIcon(state: state, size: 18, colors: colors),
                   const SizedBox(width: 8),
-                  Expanded(child: _line(header, _ios(12, colors.secondary))),
+                  Flexible(child: _line(header, _ios(12, colors.secondary))),
+                  if (headerTime != null)
+                    Text(' · $headerTime', style: _ios(12, colors.secondary)),
                 ],
               ),
               const SizedBox(height: 8),

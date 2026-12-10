@@ -174,10 +174,23 @@ void main() {
         caption: 'c',
         steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
       );
+      // Android 16+ shows the sub text above the content text: the caption
+      // follows the body, as on iOS.
       final s = AndroidPreviewState.of(content, version: 16);
-      expect(s.contentText, 'b');
-      expect(s.subText, 'c · 2/3 B');
+      expect(s.contentText, 'b · c');
+      expect(s.subText, '2/3 B');
       expect(s.progress, .5);
+      // Without a body, the caption is the content text.
+      final noBody = AndroidPreviewState.of(
+        const LiveUpdateContent(
+          title: 't',
+          caption: 'c',
+          steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
+        ),
+        version: 16,
+      );
+      expect(noBody.contentText, 'c');
+      expect(noBody.subText, '2/3 B');
       final classic = AndroidPreviewState.of(
         const LiveUpdateContent(
           title: 't',
@@ -225,6 +238,30 @@ void main() {
         version: 17,
       );
       expect(withBody.contentText, isNull);
+      // With MetricStyle, the caption stays the sub text.
+      final withCaption = AndroidPreviewState.of(
+        LiveUpdateContent(
+          title: content.title,
+          body: 'Body',
+          caption: 'Caption',
+          metrics: content.metrics,
+        ),
+        version: 17,
+      );
+      expect(withCaption.contentText, isNull);
+      expect(withCaption.subText, 'Caption');
+      // Also without a body, where the caption would be the content text.
+      final captionOnly = AndroidPreviewState.of(
+        LiveUpdateContent(
+          title: content.title,
+          caption: 'Caption',
+          steps: const LiveUpdateSteps(['A', 'B', 'C'], current: 1),
+          metrics: content.metrics,
+        ),
+        version: 17,
+      );
+      expect(captionOnly.contentText, isNull);
+      expect(captionOnly.subText, 'Caption · 2/3 B');
     });
 
     test('the main notification decides promotion', () {
@@ -404,7 +441,7 @@ void main() {
         LiveUpdatePreviewSurface.androidNotification,
       );
       expect(find.text('Cancel'), findsNothing);
-      expect(find.text('App · 15:00'), findsOneWidget);
+      expect(find.text(' · 15:00'), findsOneWidget);
       await _pump(
         tester,
         content,
@@ -712,7 +749,7 @@ void main() {
       );
     });
 
-    testWidgets('the sub text is its own line with a progress bar', (
+    testWidgets('the sub text is in the header with a progress bar', (
       tester,
     ) async {
       await _pump(
@@ -722,11 +759,39 @@ void main() {
           body: 'Body',
           caption: 'Caption',
           progress: .5,
+          journey: LiveUpdateJourney(from: 'A', to: 'B'),
         ),
         LiveUpdatePreviewSurface.androidNotification,
       );
-      expect(find.text('Caption'), findsOneWidget);
-      expect(find.text('App'), findsOneWidget);
+      // In the header, above the title; the caption follows the body.
+      expect(find.text('App · A → B'), findsOneWidget);
+      expect(find.text('Body · Caption'), findsOneWidget);
+      expect(
+        tester.getRect(find.text('App · A → B')).bottom,
+        lessThanOrEqualTo(tester.getRect(find.text('Order')).top),
+      );
+    });
+
+    testWidgets('a long sub text is cut, not the header time', (tester) async {
+      await _pump(
+        tester,
+        LiveUpdateContent(
+          title: 'Order',
+          body: 'Body',
+          progress: .5,
+          journey: LiveUpdateJourney(from: 'A' * 60, to: 'B' * 60),
+          timer: LiveUpdateTimer.countdown(
+            DateTime.now().add(const Duration(minutes: 15)),
+          ),
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+      );
+      final time = find.textContaining(RegExp(r'^ · \d'));
+      expect(time, findsOneWidget);
+      expect(
+        tester.getRect(time).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(LiveUpdatePreview)).right),
+      );
     });
 
     testWidgets('short items leave the rest to the title and the bar', (
@@ -909,7 +974,7 @@ void main() {
         ),
         LiveUpdatePreviewSurface.androidNotification,
       );
-      expect(find.text('App · 09:05'), findsOneWidget);
+      expect(find.text(' · 09:05'), findsOneWidget);
       await _pump(
         tester,
         LiveUpdateContent(
@@ -930,7 +995,7 @@ void main() {
         ),
         LiveUpdatePreviewSurface.androidNotification,
       );
-      expect(find.text('App · 0:00'), findsOneWidget);
+      expect(find.text(' · 0:00'), findsOneWidget);
     });
 
     testWidgets('Android stale content without ended content keeps buttons', (

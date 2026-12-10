@@ -1104,8 +1104,10 @@ class _IosExpanded extends StatelessWidget {
           if (s.body case final body? when !sides.contains('body'))
             Text(
               body,
-              maxLines: s.caption == null ? null : 2,
-              overflow: s.caption == null ? null : TextOverflow.ellipsis,
+              maxLines: s.bodyMaxLines ?? (s.caption == null ? null : 2),
+              overflow: s.bodyMaxLines == null && s.caption == null
+                  ? null
+                  : TextOverflow.ellipsis,
               style: _ios(15, _islandSecondary),
             ),
           if (s.caption case final caption? when !sides.contains('caption'))

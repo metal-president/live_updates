@@ -43,6 +43,8 @@
   bar, as it already left out a body or caption shown on either side.
   Without these choices, the percentage and the progress bar show as
   before.
+- iOS: `bodyMaxLines`, when set, now also limits the body in the expanded
+  Dynamic Island. Unset, the island shows the body as before.
 - **Upgrade note:** run `dart run live_updates:create ios` again after
   updating to fix a widget created earlier and to get the new generated
   widget files (`diagnose()` warns until then). Apps that build now keep

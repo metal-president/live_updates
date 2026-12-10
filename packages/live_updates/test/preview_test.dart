@@ -614,6 +614,28 @@ void main() {
       expect(tester.getSize(find.text(body)).height, greaterThan(40));
     });
 
+    testWidgets('bodyMaxLines limits the expanded island body', (tester) async {
+      final body = 'A long body that wraps over several lines. ' * 6;
+      Future<double> height(int? lines) async {
+        await _pump(
+          tester,
+          LiveUpdateContent(
+            title: 'Order',
+            body: body,
+            ios: IosLiveUpdateOptions(bodyMaxLines: lines),
+          ),
+          LiveUpdatePreviewSurface.iosIslandExpanded,
+        );
+        return tester.getSize(find.text(body)).height;
+      }
+
+      final one = await height(1);
+      final three = await height(3);
+      final all = await height(null);
+      expect(three, greaterThan(one * 2.5));
+      expect(all, greaterThan(three));
+    });
+
     testWidgets('a progress ring on either side drops the island bar', (
       tester,
     ) async {

@@ -528,14 +528,16 @@ struct LiveUpdatesExpandedBottom: View {
           LiveUpdatesSecondaryRow(state: state, palette: island, inline: false)
         } else {
           // A text or the progress ring shown on the leading or trailing
-          // side moves there; with a caption the body keeps to two lines
-          // (the expanded island is short).
+          // side moves there; the body keeps to `bodyMaxLines` when set,
+          // else to two lines with a caption (the expanded island is short).
           let sides = [
             LiveUpdatesLayoutFile.expandedLeading(state), state.liveUpdatesExpandedTrailing,
           ]
           if let body = state.body, !sides.contains("body") {
             Text(body).font(.subheadline).foregroundStyle(.secondary)
-              .lineLimit(state.liveUpdatesCaption == nil ? nil : 2)
+              .lineLimit(
+                state.bodyMaxLines.map { max(1, min($0, 3)) }
+                  ?? (state.liveUpdatesCaption == nil ? nil : 2))
           }
           if let caption = state.liveUpdatesCaption, !sides.contains("caption") {
             Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)

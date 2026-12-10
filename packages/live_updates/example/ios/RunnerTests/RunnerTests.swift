@@ -845,7 +845,7 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 6)
+    #expect(widgets.first?["templateVersion"] as? Int == 7)
     // And the version its layout file states.
     #expect(widgets.first?["layoutVersion"] as? Int == 2)
   }

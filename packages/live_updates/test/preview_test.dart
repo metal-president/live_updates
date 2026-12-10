@@ -636,6 +636,31 @@ void main() {
       expect(all, greaterThan(three));
     });
 
+    testWidgets('a caption on the side leaves the island body unlimited', (
+      tester,
+    ) async {
+      final body = 'A long body that wraps over several lines. ' * 6;
+      Future<double> height(IosLiveUpdateOptions? ios) async {
+        await _pump(
+          tester,
+          LiveUpdateContent(
+            title: 'Order',
+            body: body,
+            caption: 'Caption',
+            ios: ios,
+          ),
+          LiveUpdatePreviewSurface.iosIslandExpanded,
+        );
+        return tester.getSize(find.text(body)).height;
+      }
+
+      final below = await height(null);
+      final side = await height(
+        const IosLiveUpdateOptions(expandedTrailing: IosIslandContent.caption),
+      );
+      expect(side, greaterThan(below * 1.4));
+    });
+
     testWidgets('a progress ring on either side drops the island bar', (
       tester,
     ) async {

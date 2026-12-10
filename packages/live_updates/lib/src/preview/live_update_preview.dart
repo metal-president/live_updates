@@ -1097,19 +1097,19 @@ class _IosExpanded extends StatelessWidget {
       trailing = null;
     }
     final sides = [leading, trailingChoice];
-    // The body and caption are 2 points apart, as on the Lock Screen.
+    // The body and caption are 2 points apart, as on the Lock Screen. With
+    // a caption below it, the body keeps to two lines unless bodyMaxLines.
+    final caption = sides.contains('caption') ? null : s.caption;
+    final bodyLines = s.bodyMaxLines ?? (caption == null ? null : 2);
     final texts = _texts([
       if (s.body case final body? when !sides.contains('body'))
         Text(
           body,
-          maxLines: s.bodyMaxLines ?? (s.caption == null ? null : 2),
-          overflow: s.bodyMaxLines == null && s.caption == null
-              ? null
-              : TextOverflow.ellipsis,
+          maxLines: bodyLines,
+          overflow: bodyLines == null ? null : TextOverflow.ellipsis,
           style: _ios(15, _islandSecondary),
         ),
-      if (s.caption case final caption? when !sides.contains('caption'))
-        _line(caption, _ios(12, _islandSecondary)),
+      if (caption != null) _line(caption, _ios(12, _islandSecondary)),
     ]);
     final bottom = <Widget>[
       ...switch (s.layout) {

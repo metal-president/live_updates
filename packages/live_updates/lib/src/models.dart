@@ -1084,7 +1084,7 @@ final class IosLiveUpdateOptions {
   /// truncate taller content). The headers of the other layouts always show
   /// one line. When set, it also limits the body in the expanded Dynamic
   /// Island (unset, the island shows the whole body, or two lines with a
-  /// caption).
+  /// caption below it).
   /// Android has no counterpart: the system decides how many lines show.
   final int? bodyMaxLines;
 

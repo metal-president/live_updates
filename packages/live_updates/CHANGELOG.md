@@ -44,7 +44,9 @@
   Without these choices, the percentage and the progress bar show as
   before.
 - iOS: `bodyMaxLines`, when set, now also limits the body in the expanded
-  Dynamic Island. Unset, the island shows the body as before.
+  Dynamic Island. Unset, the island shows the body as before, except that
+  a caption moved to the side (`expandedLeading` or `expandedTrailing`)
+  no longer keeps the body to two lines.
 - iOS: in the expanded Dynamic Island, the body and the caption are now
   2 points apart, as on the Lock Screen (before, 6 points).
 - iOS: the icon on the leading side of the expanded Dynamic Island is now

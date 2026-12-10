@@ -529,7 +529,8 @@ struct LiveUpdatesExpandedBottom: View {
         } else {
           // A text or the progress ring shown on the leading or trailing
           // side moves there; the body keeps to `bodyMaxLines` when set,
-          // else to two lines with a caption (the expanded island is short).
+          // else to two lines with a caption below it (the expanded island is
+          // short).
           // The body and caption are 2 points apart, as on the Lock Screen.
           let sides = [
             LiveUpdatesLayoutFile.expandedLeading(state), state.liveUpdatesExpandedTrailing,
@@ -541,8 +542,7 @@ struct LiveUpdatesExpandedBottom: View {
               if let body {
                 Text(body).font(.subheadline).foregroundStyle(.secondary)
                   .lineLimit(
-                    state.bodyMaxLines.map { max(1, min($0, 3)) }
-                      ?? (state.liveUpdatesCaption == nil ? nil : 2))
+                    state.bodyMaxLines.map { max(1, min($0, 3)) } ?? (caption == nil ? nil : 2))
               }
               if let caption {
                 Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)

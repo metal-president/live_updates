@@ -45,6 +45,8 @@
   before.
 - iOS: `bodyMaxLines`, when set, now also limits the body in the expanded
   Dynamic Island. Unset, the island shows the body as before.
+- iOS: in the expanded Dynamic Island, the body and the caption are now
+  2 points apart, as on the Lock Screen (before, 6 points).
 - **Upgrade note:** run `dart run live_updates:create ios` again after
   updating to fix a widget created earlier and to get the new generated
   widget files (`diagnose()` warns until then). Apps that build now keep

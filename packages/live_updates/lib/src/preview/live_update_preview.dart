@@ -614,6 +614,19 @@ class _TitleBlock extends StatelessWidget {
   );
 }
 
+/// [lines] 2 points apart in a column, or `null` without any.
+Widget? _texts(List<Widget> lines) => lines.isEmpty
+    ? null
+    : Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, line) in lines.indexed) ...[
+            if (i > 0) const SizedBox(height: 2),
+            line,
+          ],
+        ],
+      );
+
 Widget _line(String text, TextStyle style) =>
     Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
 
@@ -1084,6 +1097,20 @@ class _IosExpanded extends StatelessWidget {
       trailing = null;
     }
     final sides = [leading, trailingChoice];
+    // The body and caption are 2 points apart, as on the Lock Screen.
+    final texts = _texts([
+      if (s.body case final body? when !sides.contains('body'))
+        Text(
+          body,
+          maxLines: s.bodyMaxLines ?? (s.caption == null ? null : 2),
+          overflow: s.bodyMaxLines == null && s.caption == null
+              ? null
+              : TextOverflow.ellipsis,
+          style: _ios(15, _islandSecondary),
+        ),
+      if (s.caption case final caption? when !sides.contains('caption'))
+        _line(caption, _ios(12, _islandSecondary)),
+    ]);
     final bottom = <Widget>[
       ...switch (s.layout) {
         'metrics' => [
@@ -1101,17 +1128,7 @@ class _IosExpanded extends StatelessWidget {
           _JourneyRow(state: s, palette: palette, island: true),
         ],
         _ => [
-          if (s.body case final body? when !sides.contains('body'))
-            Text(
-              body,
-              maxLines: s.bodyMaxLines ?? (s.caption == null ? null : 2),
-              overflow: s.bodyMaxLines == null && s.caption == null
-                  ? null
-                  : TextOverflow.ellipsis,
-              style: _ios(15, _islandSecondary),
-            ),
-          if (s.caption case final caption? when !sides.contains('caption'))
-            _line(caption, _ios(12, _islandSecondary)),
+          ?texts,
           if (s.progress case final p? when !sides.contains('progress'))
             _LinearProgress(
               value: p,

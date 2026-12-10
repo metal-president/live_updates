@@ -174,10 +174,23 @@ void main() {
         caption: 'c',
         steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
       );
+      // Android 16+ shows the sub text above the content text: the caption
+      // follows the body, as on iOS.
       final s = AndroidPreviewState.of(content, version: 16);
-      expect(s.contentText, 'b');
-      expect(s.subText, 'c · 2/3 B');
+      expect(s.contentText, 'b · c');
+      expect(s.subText, '2/3 B');
       expect(s.progress, .5);
+      // Without a body, the caption is the content text.
+      final noBody = AndroidPreviewState.of(
+        const LiveUpdateContent(
+          title: 't',
+          caption: 'c',
+          steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
+        ),
+        version: 16,
+      );
+      expect(noBody.contentText, 'c');
+      expect(noBody.subText, '2/3 B');
       final classic = AndroidPreviewState.of(
         const LiveUpdateContent(
           title: 't',
@@ -225,6 +238,18 @@ void main() {
         version: 17,
       );
       expect(withBody.contentText, isNull);
+      // With MetricStyle, the caption stays the sub text.
+      final withCaption = AndroidPreviewState.of(
+        LiveUpdateContent(
+          title: content.title,
+          body: 'Body',
+          caption: 'Caption',
+          metrics: content.metrics,
+        ),
+        version: 17,
+      );
+      expect(withCaption.contentText, isNull);
+      expect(withCaption.subText, 'Caption');
     });
 
     test('the main notification decides promotion', () {
@@ -722,10 +747,17 @@ void main() {
           body: 'Body',
           caption: 'Caption',
           progress: .5,
+          journey: LiveUpdateJourney(from: 'A', to: 'B'),
         ),
         LiveUpdatePreviewSurface.androidNotification,
       );
-      expect(find.text('Caption'), findsOneWidget);
+      // Above the content text, where the caption follows the body.
+      expect(find.text('A → B'), findsOneWidget);
+      expect(find.text('Body · Caption'), findsOneWidget);
+      expect(
+        tester.getRect(find.text('A → B')).bottom,
+        lessThanOrEqualTo(tester.getRect(find.text('Body · Caption')).top),
+      );
       expect(find.text('App'), findsOneWidget);
     });
 

@@ -1999,11 +1999,12 @@ public final class LiveUpdatesBridge {
         .setOnlyAlertOnce(!wantsAlert(content, remote))
         .setSmallIcon(smallIcon(c, content));
     String body = optString(content, "body");
-    if (body != null) {
-      b.setContentText(
-          LiveUpdatesApi37.styledText(
-              body, LiveUpdatesApi37.semanticStyle(optString(content, "bodySemanticStyle"))));
-    }
+    CharSequence bodyText =
+        body == null
+            ? null
+            : LiveUpdatesApi37.styledText(
+                body, LiveUpdatesApi37.semanticStyle(optString(content, "bodySemanticStyle")));
+    if (bodyText != null) b.setContentText(bodyText);
     // Custom layouts (androidLayout) replace the system template: no progress
     // style, metrics, promotion or large icon (the layout shows the image).
     android.widget.RemoteViews[] custom =
@@ -2078,7 +2079,12 @@ public final class LiveUpdatesBridge {
     }
     // The body, the caption and the steps, journey and (unless MetricStyle
     // shows them) metrics as text: the first available is the content text.
-    // The others are the sub text on Android 16+ (liveUpdate, ongoing); the
+    // The others are the sub text on Android 16+ (liveUpdate, ongoing),
+    // except a caption after a body: Android shows the sub text above the
+    // content text (as a line of its own, or in the header), while iOS shows
+    // the caption below the body, so there the caption follows the body in
+    // the content text (on one line; a long body can cut it off). MetricStyle
+    // shows no content text, so with it the caption stays the sub text. The
     // regular notification (classic, Android 15 and earlier) squeezes the sub
     // text into the header, so there they become more lines of the expanded
     // notification instead. A custom layout shows the caption in its own view.
@@ -2094,6 +2100,10 @@ public final class LiveUpdatesBridge {
     if (hasBody) lines.add(body);
     if (caption != null) lines.add(caption);
     if (detail != null) lines.add(detail);
+    if (custom == null && styled && !metrics && hasBody && caption != null) {
+      b.setContentText(android.text.TextUtils.concat(bodyText, " · ", caption));
+      lines.remove(1);
+    }
     if (custom == null && !hasBody && !lines.isEmpty()) b.setContentText(lines.get(0));
     if (custom == null && lines.size() >= 2) {
       if (styled) {

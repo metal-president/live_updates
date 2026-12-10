@@ -1915,6 +1915,9 @@ class _AndroidNotification extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _line(c.title, _ios(15, colors.text, FontWeight.w500)),
+                    // Above the content text, as Android draws it.
+                    if (subTextLine case final text?)
+                      _line(text, _ios(14, colors.secondary)),
                     if (bigText)
                       Text(lines.join('\n'), style: _ios(14, colors.secondary))
                     else if (state.contentText case final text?)
@@ -1924,8 +1927,6 @@ class _AndroidNotification extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: _ios(14, colors.secondary),
                       ),
-                    if (subTextLine case final text?)
-                      _line(text, _ios(13, colors.secondary)),
                   ],
                 ),
               ),

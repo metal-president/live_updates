@@ -1533,17 +1533,26 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
-  public void liveUpdatesShowTheCaptionAsTheSubText() throws Exception {
-    // Android 16+ (liveUpdate, ongoing): the body is the text, the caption
-    // and the detail the sub text.
+  public void liveUpdatesShowTheCaptionAfterTheBody() throws Exception {
+    // Android 16+ (liveUpdate, ongoing) shows the sub text above the text:
+    // the caption follows the body in the text (below the body, as on iOS),
+    // the detail is the sub text.
     Notification n =
         shown(
             LiveUpdatesBridge.start(
                 "{\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
                     + "\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
-    assertEquals("On time", text(n, Notification.EXTRA_TEXT));
-    assertEquals("Order #1234 \u00b7 A \u2192 B", text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals("On time \u00b7 Order #1234", text(n, Notification.EXTRA_TEXT));
+    assertEquals("A \u2192 B", text(n, Notification.EXTRA_SUB_TEXT));
     assertEquals(null, text(n, Notification.EXTRA_BIG_TEXT));
+    // The same with a progress bar (ProgressStyle) and without a detail.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
+                    + "\"progress\":0.5}"));
+    assertEquals("On time \u00b7 Order #1234", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
     // Without a body the caption is the text.
     n =
         shown(
@@ -1573,11 +1582,39 @@ public class LiveUpdatesBridgeTest {
         shown(
             LiveUpdatesBridge.start(
                 "{\"title\":\"Trip\",\"body\":\"B\",\"caption\":\"" + longCaption + "\"}"));
-    assertTrue(text(n, Notification.EXTRA_SUB_TEXT).length() <= 81);
+    assertTrue(text(n, Notification.EXTRA_TEXT).length() <= "B \u00b7 ".length() + 81);
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
     // A caption that is not a string (from a remote payload) is left out.
     n =
         shown(
             LiveUpdatesBridge.start("{\"title\":\"Trip\",\"body\":\"B\",\"caption\":{\"a\":1}}"));
+    assertEquals("B", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+  }
+
+  @Test
+  @Config(sdk = 37)
+  public void metricStyleKeepsTheCaptionAsTheSubText() throws Exception {
+    // MetricStyle shows no content text, so the caption is not added to it.
+    Notification n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
+                    + "\"metrics\":[{\"label\":\"Stops\",\"type\":\"integer\",\"value\":3}]}"));
+    assertEquals(
+        "android.app.Notification$MetricStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals("On time", text(n, Notification.EXTRA_TEXT));
+    assertEquals("Order #1234", text(n, Notification.EXTRA_SUB_TEXT));
+    // Without valid metrics (no MetricStyle), the caption follows the body.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
+                    + "\"progress\":0.5,"
+                    + "\"metrics\":[{\"label\":\"x\",\"type\":\"unknown\",\"value\":1}]}"));
+    assertEquals(
+        "android.app.Notification$ProgressStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals("On time \u00b7 Order #1234", text(n, Notification.EXTRA_TEXT));
     assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
   }
 

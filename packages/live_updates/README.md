@@ -1286,7 +1286,7 @@ LiveUpdateContent(
 | `IosLiveUpdateOptions.lockScreenTrailing` | What the standard layout shows next to the title (default: the timer). | Not available: live_updates uses the system notification templates (the timer is the notification's chronometer). |
 | `IosLiveUpdateOptions.showThumbnail` | `false` hides the image or icon on the Lock Screen. | Not available: the large icon is `image`, so leave out `image` instead. |
 | `LiveUpdateContent.imageShape` | `circle` cuts the Lock Screen thumbnail and the Dynamic Island icon to a circle when they show a picture ([Images](#images)). | `circle` cuts the large icon to a circle. |
-| `IosLiveUpdateOptions.bodyMaxLines` | Lines of the body in the standard layout, 1 to 3 (default 2, or 1 with a caption or a secondary row). | Not available: live_updates uses the system notification templates. |
+| `IosLiveUpdateOptions.bodyMaxLines` | Lines of the body in the standard layout, 1 to 3 (default 2, or 1 with a caption or a secondary row). When set, also the most lines of the body in the expanded Dynamic Island. | Not available: live_updates uses the system notification templates. |
 | `IosLiveUpdateOptions.buttonBackgroundColor`, `buttonForegroundColor`, `buttonBorderColor`, `buttonBorderWidth` | The fill, the text color and the border of the buttons, on the Lock Screen and in the expanded Dynamic Island ([Colors and the Dynamic Island](#colors-and-the-dynamic-island)). | Not available: the system draws the buttons. |
 
 - **Height:** the standard layout with a caption, a metrics row and two

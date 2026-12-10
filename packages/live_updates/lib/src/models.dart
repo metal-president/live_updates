@@ -1031,7 +1031,8 @@ final class IosLiveUpdateOptions {
   /// Dynamic Island. `null` (or content that is missing) shows the icon (see
   /// [islandIcon]); [IosIslandContent.progress] shows a ring, as in the other
   /// areas. [IosIslandContent.title] is not used here (the center shows it);
-  /// a body or caption shown here is left out below. When [expandedTrailing]
+  /// a body or caption shown here is left out below, and so is the progress
+  /// bar while the ring is shown here. When [expandedTrailing]
   /// is not set (or its data is missing), the trailing side does not repeat
   /// a timer or progress shown here: with [IosIslandContent.timer] it shows
   /// the progress (nothing without one), with [IosIslandContent.progress]
@@ -1047,7 +1048,8 @@ final class IosLiveUpdateOptions {
   /// Dynamic Island. `null` (or content that is missing) shows the timer,
   /// else the progress as a percentage; [IosIslandContent.progress] shows a
   /// ring, as in the other areas. [IosIslandContent.title] is not used here
-  /// (the center shows it); a body or caption shown here is left out below.
+  /// (the center shows it); a body or caption shown here is left out below,
+  /// and so is the progress bar while the ring is shown here.
   final IosIslandContent? expandedTrailing;
 
   /// What the generated widget shows on the trailing side of the title in
@@ -1080,7 +1082,9 @@ final class IosLiveUpdateOptions {
   /// [LiveUpdateContent.caption] or a [secondaryRow] applies, so that the
   /// presentation stays within the height the system allows (the system may
   /// truncate taller content). The headers of the other layouts always show
-  /// one line.
+  /// one line. When set, it also limits the body in the expanded Dynamic
+  /// Island (unset, the island shows the whole body, or two lines with a
+  /// caption below it).
   /// Android has no counterpart: the system decides how many lines show.
   final int? bodyMaxLines;
 

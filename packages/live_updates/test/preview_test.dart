@@ -614,6 +614,78 @@ void main() {
       expect(tester.getSize(find.text(body)).height, greaterThan(40));
     });
 
+    testWidgets('bodyMaxLines limits the expanded island body', (tester) async {
+      final body = 'A long body that wraps over several lines. ' * 6;
+      Future<double> height(int? lines) async {
+        await _pump(
+          tester,
+          LiveUpdateContent(
+            title: 'Order',
+            body: body,
+            ios: IosLiveUpdateOptions(bodyMaxLines: lines),
+          ),
+          LiveUpdatePreviewSurface.iosIslandExpanded,
+        );
+        return tester.getSize(find.text(body)).height;
+      }
+
+      final one = await height(1);
+      final three = await height(3);
+      final all = await height(null);
+      expect(three, greaterThan(one * 2.5));
+      expect(all, greaterThan(three));
+    });
+
+    testWidgets('a caption on the side leaves the island body unlimited', (
+      tester,
+    ) async {
+      final body = 'A long body that wraps over several lines. ' * 6;
+      Future<double> height(IosLiveUpdateOptions? ios) async {
+        await _pump(
+          tester,
+          LiveUpdateContent(
+            title: 'Order',
+            body: body,
+            caption: 'Caption',
+            ios: ios,
+          ),
+          LiveUpdatePreviewSurface.iosIslandExpanded,
+        );
+        return tester.getSize(find.text(body)).height;
+      }
+
+      final below = await height(null);
+      final side = await height(
+        const IosLiveUpdateOptions(expandedTrailing: IosIslandContent.caption),
+      );
+      expect(side, greaterThan(below * 1.4));
+    });
+
+    testWidgets('a progress ring on either side drops the island bar', (
+      tester,
+    ) async {
+      final bar = find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_LinearProgress',
+      );
+      Future<void> pump(IosLiveUpdateOptions? ios) => _pump(
+        tester,
+        LiveUpdateContent(title: 'Order', progress: .5, ios: ios),
+        LiveUpdatePreviewSurface.iosIslandExpanded,
+      );
+      await pump(null);
+      expect(find.text('50%'), findsOneWidget);
+      expect(bar, findsOneWidget);
+      await pump(
+        const IosLiveUpdateOptions(expandedLeading: IosIslandContent.progress),
+      );
+      expect(bar, findsNothing);
+      await pump(
+        const IosLiveUpdateOptions(expandedTrailing: IosIslandContent.progress),
+      );
+      expect(bar, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('notes stay narrow in a row', (tester) async {
       await tester.pumpWidget(
         Directionality(

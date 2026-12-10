@@ -138,6 +138,12 @@ void main() {
     ]) {
       expect(other, isNot(a), reason: '$other');
     }
+    // A width that is not a finite number draws the default width, and
+    // equals itself.
+    const nan = IosLiveUpdateOptions(buttonBorderWidth: double.nan);
+    expect(nan, const IosLiveUpdateOptions(buttonBorderWidth: double.nan));
+    expect(nan, const IosLiveUpdateOptions());
+    expect(nan.hashCode, const IosLiveUpdateOptions().hashCode);
   });
 
   test('shared extra values and pictures take part in equality', () {

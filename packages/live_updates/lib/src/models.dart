@@ -979,6 +979,13 @@ final class IosLiveUpdateOptions {
   /// has no counterpart.
   final double? buttonBorderWidth;
 
+  /// [buttonBorderWidth] for equality: `null` when it is not a finite
+  /// number, so that options with a `NaN` width equal each other.
+  double? get _borderWidth => switch (buttonBorderWidth) {
+    final w? when w.isFinite => w,
+    _ => null,
+  };
+
   /// Icon of the generated widget on iOS, used instead of
   /// [LiveUpdateContent.icon]: the thumbnail when there is no
   /// [LiveUpdateContent.image], and the Dynamic Island when neither
@@ -1097,7 +1104,7 @@ final class IosLiveUpdateOptions {
       other.buttonBackgroundColor == buttonBackgroundColor &&
       other.buttonForegroundColor == buttonForegroundColor &&
       other.buttonBorderColor == buttonBorderColor &&
-      other.buttonBorderWidth == buttonBorderWidth &&
+      other._borderWidth == _borderWidth &&
       other.icon == icon &&
       other.islandIcon == islandIcon &&
       other.secondaryRow == secondaryRow &&
@@ -1135,7 +1142,7 @@ final class IosLiveUpdateOptions {
       buttonBackgroundColor,
       buttonForegroundColor,
       buttonBorderColor,
-      buttonBorderWidth,
+      _borderWidth,
     ),
   );
 }

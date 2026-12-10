@@ -21,7 +21,10 @@ upward, oldest first.
   it is; if it fails to build, set only what it needs in these settings of
   the widget target. If your layout depends on Swift flags that Runner's
   settings define (such as `-D STAGING`), add them to the widget.
-  `create ios` keeps a value that is already set.
+  `create ios` keeps a value that is already set. With `--no-xcode` it
+  does not change the Xcode project, and `diagnose()` stops warning once
+  the new widget files are written: set both to an empty value yourself
+  (step 8 of [Manual setup](../README.md#manual-setup)).
 - **iOS, only to use the button border**
   (`IosLiveUpdateOptions.buttonBorderColor` and `buttonBorderWidth`): the
   widget draws it once you have run `dart run live_updates:create ios`.

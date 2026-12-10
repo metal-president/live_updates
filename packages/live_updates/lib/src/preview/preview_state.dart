@@ -400,7 +400,7 @@ final class AndroidPreviewState {
       content.android?.mode ?? AndroidLiveUpdateMode.liveUpdate;
 
   /// Android 16+ template with `ProgressStyle` or `MetricStyle`, and the sub
-  /// text as its own line (not [AndroidLiveUpdateMode.classic]).
+  /// text in the header (not [AndroidLiveUpdateMode.classic]).
   bool get styled => version >= 16 && mode != AndroidLiveUpdateMode.classic;
 
   /// Whether Android may promote it to a Live Update (status bar chip, top
@@ -469,7 +469,7 @@ final class AndroidPreviewState {
 
   /// Whether the caption follows the body in the content text: Android 16+
   /// ([styled]) shows the sub text above the content text, so the caption
-  /// stays below the body as on iOS. Not with `MetricStyle`, which shows no
+  /// comes after the body as on iOS. Not with `MetricStyle`, which shows no
   /// content text.
   bool get _captionAfterBody =>
       styled &&

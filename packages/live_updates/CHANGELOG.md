@@ -62,8 +62,10 @@
   made from steps and the journey) is now the sub text, next to the title.
   Before, it was only the notification text, which `MetricStyle` does not
   show.
-- The preview shows the Android sub text line above the notification text,
-  as Android does.
+- The preview shows the Android sub text in the header line, above the
+  notification text as on Android 16 and 17, and a long one no longer
+  hides the time there. Before, with a progress bar or metrics, it showed
+  it as a line of its own below the notification text.
 - **Upgrade note:** run `dart run live_updates:create ios` again after
   updating to fix a widget created earlier and to get the new generated
   widget files (`diagnose()` warns until then). Apps that build now keep

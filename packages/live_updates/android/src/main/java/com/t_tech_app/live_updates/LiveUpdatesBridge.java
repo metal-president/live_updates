@@ -2068,9 +2068,8 @@ public final class LiveUpdatesBridge {
                 : (double) currentStep / (stepCount - 1);
         b.setStyle(progressStyle(c, content, fraction));
       }
-      // Android 16+ (liveUpdate, ongoing) keeps the sub text as before:
-      // ProgressStyle and MetricStyle show it as a line of its own; without a
-      // style it stays in the header.
+      // Android 16+ (liveUpdate, ongoing) keeps the sub text in the header
+      // (Android 17: in the title line), with or without a style.
       styled = true;
     } else if (hasProgress) {
       b.setProgress(100, progress, false);
@@ -2081,7 +2080,7 @@ public final class LiveUpdatesBridge {
     // shows them) metrics as text: the first available is the content text.
     // The others are the sub text on Android 16+ (liveUpdate, ongoing),
     // except a caption after a body: Android shows the sub text above the
-    // content text (as a line of its own, or in the header), while iOS shows
+    // content text (in the header, or the title line), while iOS shows
     // the caption below the body, so there the caption follows the body in
     // the content text (on one line; a long body can cut it off). MetricStyle
     // shows no content text, so with it the caption is the sub text. The

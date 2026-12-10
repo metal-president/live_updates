@@ -927,8 +927,15 @@ class _Buttons extends StatelessWidget {
     // A button background fills the buttons, with white text by default.
     final fill =
         state.buttonBackground ?? palette.accent.withValues(alpha: .18);
+    // A fully transparent fill (the alpha byte the widget gets is 0) shows
+    // only the border: its color, else the accent, for the text.
+    final clear = switch (state.buttonBackground) {
+      final fill? => fill.toARGB32() >>> 24 == 0,
+      _ => false,
+    };
     final text =
         state.buttonForeground ??
+        (clear ? state.buttonBorder ?? palette.accent : null) ??
         (state.buttonBackground != null ? _white : palette.accent);
     return Row(
       children: [
@@ -940,7 +947,17 @@ class _Buttons extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: fill,
-                borderRadius: BorderRadius.circular(8),
+                // Bordered buttons are capsules on the device.
+                borderRadius: BorderRadius.circular(
+                  state.buttonBorder == null ? 8 : 17,
+                ),
+                border: switch (state.buttonBorder) {
+                  final color? => Border.all(
+                    color: color,
+                    width: state.buttonBorderWidth,
+                  ),
+                  _ => null,
+                },
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,

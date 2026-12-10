@@ -65,7 +65,8 @@ struct LiveUpdatesLockScreen: View {
       }
       LiveUpdatesActionButtons(
         actions: state.actions, activityID: activityID,
-        background: palette.buttonBackground, foreground: palette.buttonForeground)
+        background: palette.buttonBackground, foreground: palette.buttonForeground,
+        border: palette.buttonBorder, borderWidth: palette.buttonBorderWidth)
     }
     .tint(palette.tint)
     .activityBackgroundTint(palette.background)
@@ -541,7 +542,8 @@ struct LiveUpdatesExpandedBottom: View {
       }
       LiveUpdatesActionButtons(
         actions: state.actions, activityID: activityID,
-        background: palette.buttonBackground, foreground: palette.buttonForeground)
+        background: palette.buttonBackground, foreground: palette.buttonForeground,
+        border: palette.buttonBorder, borderWidth: palette.buttonBorderWidth)
     }
     .tint(palette.tint)
     .liveUpdatesUnredacted(isPublic)
@@ -622,11 +624,12 @@ struct LiveUpdatesMinimal: View {
 }
 
 /// `IosLiveUpdateOptions.color`, `backgroundColor`, `foregroundColor`,
-/// `buttonBackgroundColor` and `buttonForegroundColor`. While the Always-On
-/// display dims the Lock Screen, the first three give way to the system
-/// colors; the button colors stay when the buttons have their own fill
-/// (`buttonForegroundColor` alone was chosen for the custom background,
-/// which gives way too).
+/// `buttonBackgroundColor`, `buttonForegroundColor`, `buttonBorderColor`
+/// and `buttonBorderWidth`. While the Always-On display dims the Lock
+/// Screen, the first three give way to the system colors; the button colors
+/// stay when the buttons have their own fill (`buttonForegroundColor` or
+/// `buttonBorderColor` without one, or with a fully transparent one, was
+/// chosen for the custom background, which gives way too).
 struct LiveUpdatesPalette {
   let tint: Color?
   let background: Color?
@@ -636,6 +639,11 @@ struct LiveUpdatesPalette {
   let buttonBackground: Color?
   /// Button text and icons (`IosLiveUpdateOptions.buttonForegroundColor`).
   let buttonForeground: Color?
+  /// Button border (`IosLiveUpdateOptions.buttonBorderColor`).
+  let buttonBorder: Color?
+  /// Its width in points (`IosLiveUpdateOptions.buttonBorderWidth`, 1 by
+  /// default).
+  let buttonBorderWidth: CGFloat
 
   /// Secondary text: the foreground color at 70%, else the system's.
   var secondaryText: AnyShapeStyle {
@@ -647,9 +655,19 @@ struct LiveUpdatesPalette {
     background = luminanceReduced ? nil : Self.color(state.backgroundArgb)
     foreground = luminanceReduced ? nil : Self.color(state.foregroundArgb)
     let fill = Self.color(state.buttonBackgroundArgb)
-    buttonBackground = fill
-    buttonForeground =
-      luminanceReduced && fill == nil ? nil : Self.color(state.buttonForegroundArgb)
+    let border = Self.color(state.buttonBorderArgb)
+    // A fully transparent fill (buttons with only a border) is not a fill of
+    // their own: the text takes the border color (else the accent) rather
+    // than the white of a fill, and on the dimmed Lock Screen the buttons
+    // take the system style.
+    let clear = fill != nil && (state.buttonBackgroundArgb ?? 0) & 0xFF00_0000 == 0
+    let keep = !luminanceReduced || (fill != nil && !clear)
+    buttonBackground = keep ? fill : nil
+    let accent = Self.color(state.tintArgb) ?? .accentColor
+    let text = Self.color(state.buttonForegroundArgb) ?? (clear ? border ?? accent : nil)
+    buttonForeground = keep ? text : nil
+    buttonBorder = keep ? border : nil
+    buttonBorderWidth = CGFloat(max(0.5, min(state.buttonBorderWidth ?? 1, 4)))
   }
 
   private init(tint: Color?) {
@@ -658,6 +676,8 @@ struct LiveUpdatesPalette {
     foreground = nil
     buttonBackground = nil
     buttonForeground = nil
+    buttonBorder = nil
+    buttonBorderWidth = 1
   }
 
   /// The accent alone, for the Dynamic Island (whose background stays dark).
@@ -759,12 +779,17 @@ struct LiveUpdatesTimerText: View {
 /// buttons are filled with it (white text unless `foreground` is set);
 /// otherwise they have the light fill of the accent. `foreground`
 /// (`IosLiveUpdateOptions.buttonForegroundColor`) colors their text and
-/// icons. Pass `palette.buttonBackground` and `palette.buttonForeground`.
+/// icons. With a `border` (`IosLiveUpdateOptions.buttonBorderColor`) each
+/// button gets a border of `borderWidth` points along its edge. Pass
+/// `palette.buttonBackground`, `palette.buttonForeground`,
+/// `palette.buttonBorder` and `palette.buttonBorderWidth`.
 struct LiveUpdatesActionButtons: View {
   let actions: [LiveUpdatesAction]
   let activityID: String
   var background: Color? = nil
   var foreground: Color? = nil
+  var border: Color? = nil
+  var borderWidth: CGFloat = 1
 
   /// Buttons need iOS 17 (App Intents in Live Activities): before that none
   /// are shown, and a tap on the activity opens the app with its route.
@@ -776,9 +801,9 @@ struct LiveUpdatesActionButtons: View {
   var body: some View {
     if !shown.isEmpty {
       if let background {
-        row.buttonStyle(.borderedProminent).tint(background)
+        shaped(row.buttonStyle(.borderedProminent).tint(background))
       } else {
-        row.buttonStyle(.bordered)
+        shaped(row.buttonStyle(.bordered))
       }
     }
   }
@@ -788,6 +813,7 @@ struct LiveUpdatesActionButtons: View {
       ForEach(shown) { action in
         if action.opensApp, let url = action.liveUpdatesURL(activityID: activityID) {
           Link(destination: url) { label(action) }
+            .modifier(LiveUpdatesButtonBorder(color: border, width: borderWidth))
         } else if #available(iOS 17.0, *) {
           if action.requiresUnlock {
             Button(
@@ -795,18 +821,64 @@ struct LiveUpdatesActionButtons: View {
             ) {
               label(action)
             }
+            .modifier(LiveUpdatesButtonBorder(color: border, width: borderWidth))
           } else {
             Button(intent: LiveUpdatesActionIntent(activityId: activityID, actionId: action.id)) {
               label(action)
             }
+            .modifier(LiveUpdatesButtonBorder(color: border, width: borderWidth))
           }
         }
       }
     }
   }
 
+  /// With a border, the buttons take `LiveUpdatesButtonBorder.shape`, the
+  /// shape the border is drawn in. Without one they keep the system's.
+  @ViewBuilder private func shaped(_ row: some View) -> some View {
+    if border != nil {
+      if #available(iOS 17.0, *) {
+        row.buttonBorderShape(LiveUpdatesButtonBorder.shape)
+      } else {
+        row
+      }
+    } else {
+      row
+    }
+  }
+
   private func label(_ action: LiveUpdatesAction) -> some View {
     LiveUpdatesActionLabel(action: action, foreground: foreground)
+  }
+}
+
+/// The border of a button (`IosLiveUpdateOptions.buttonBorderColor`), drawn
+/// inside its edge. Nothing without a `color`. Taps go through to the
+/// button.
+struct LiveUpdatesButtonBorder: ViewModifier {
+  let color: Color?
+  var width: CGFloat = 1
+
+  /// The shape of the bordered buttons, set on them so that the border
+  /// follows their edge: a capsule, as the system draws these buttons on
+  /// iOS 26 and later (earlier versions round them less without a border).
+  /// A capsule has no radius of its own, so the button and its border
+  /// always match.
+  @available(iOS 17.0, *)
+  static var shape: ButtonBorderShape { .capsule }
+
+  func body(content: Content) -> some View {
+    if let color {
+      if #available(iOS 17.0, *) {
+        content.overlay {
+          Self.shape.strokeBorder(color, lineWidth: width).allowsHitTesting(false)
+        }
+      } else {
+        content
+      }
+    } else {
+      content
+    }
   }
 }
 

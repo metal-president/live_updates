@@ -116,6 +116,36 @@ void main() {
     }
   });
 
+  test('the button border takes part in equality', () {
+    const a = IosLiveUpdateOptions(
+      buttonBorderColor: Color(0xFFD32F2F),
+      buttonBorderWidth: 2,
+    );
+    const same = IosLiveUpdateOptions(
+      buttonBorderColor: Color(0xFFD32F2F),
+      buttonBorderWidth: 2,
+    );
+    expect(a, same);
+    expect(a.hashCode, same.hashCode);
+    for (final other in const [
+      IosLiveUpdateOptions(),
+      IosLiveUpdateOptions(buttonBorderColor: Color(0xFFD32F2F)),
+      IosLiveUpdateOptions(buttonBorderWidth: 2),
+      IosLiveUpdateOptions(
+        buttonBorderColor: Color(0xFFFFFFFF),
+        buttonBorderWidth: 2,
+      ),
+    ]) {
+      expect(other, isNot(a), reason: '$other');
+    }
+    // A width that is not a finite number draws the default width, and
+    // equals itself.
+    const nan = IosLiveUpdateOptions(buttonBorderWidth: double.nan);
+    expect(nan, const IosLiveUpdateOptions(buttonBorderWidth: double.nan));
+    expect(nan, const IosLiveUpdateOptions());
+    expect(nan.hashCode, const IosLiveUpdateOptions().hashCode);
+  });
+
   test('shared extra values and pictures take part in equality', () {
     const a = LiveUpdateContent(
       title: 'T',

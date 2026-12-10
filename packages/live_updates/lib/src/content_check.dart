@@ -632,7 +632,7 @@ const _contentStateKeys = {
   'journey', 'publicContent', 'endedContent', 'caption', 'secondaryRow',
   'expandedLeading', 'expandedTrailing', 'lockScreenTrailing', //
   'showThumbnail', 'bodyMaxLines', 'imageShape', 'buttonBackgroundArgb',
-  'buttonForegroundArgb',
+  'buttonForegroundArgb', 'buttonBorderArgb', 'buttonBorderWidth',
 };
 
 /// The name the image store gives a picture: `lu_`, 32 hex digits, `.png`.

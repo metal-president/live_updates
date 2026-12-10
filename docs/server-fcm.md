@@ -52,7 +52,8 @@ notification" in the package README), and the iOS options `layout` /
 `expandedTrailing` /
 `lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /
 `tintArgb` / `backgroundArgb` / `foregroundArgb` / `buttonBackgroundArgb` /
-`buttonForegroundArgb`. Each platform ignores the keys it does not use. iOS
+`buttonForegroundArgb` / `buttonBorderArgb` / `buttonBorderWidth`. Each
+platform ignores the keys it does not use. iOS
 requires `title` (a string), or the activity rejects the content; it leaves
 out any other value of the wrong type, such as a number for `body` (which
 Android shows as text) or an `extra` value that is not a string (skipped on

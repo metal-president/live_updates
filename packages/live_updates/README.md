@@ -1052,8 +1052,8 @@ Usage. Everything above works without them.
 `IosLiveUpdateOptions(color: ..., backgroundColor: ..., foregroundColor: ...)`
 sets the accent (progress, buttons, timer, Dynamic Island keyline), the Lock
 Screen background and its text color, like `AndroidLiveUpdateOptions.color`
-on Android. `buttonBackgroundColor` and `buttonForegroundColor` color the
-buttons (see below).
+on Android. `buttonBackgroundColor`, `buttonForegroundColor` and
+`buttonBorderColor` style the buttons (see below).
 
 - **Choose an accent that reads well on dark and on light backgrounds:**
   the same activity can appear on both. The Dynamic Island is always black,
@@ -1079,6 +1079,8 @@ const LiveUpdateContent(
   ios: IosLiveUpdateOptions(
     buttonBackgroundColor: Color(0xFFD32F2F), // fills the buttons
     buttonForegroundColor: Color(0xFFFFFFFF), // their text and SF Symbols
+    buttonBorderColor: Color(0xFFFFFFFF), // a border along their edge
+    buttonBorderWidth: 1.5, // in points, 0.5 to 4 (default 1)
   ),
 );
 ```
@@ -1086,17 +1088,24 @@ const LiveUpdateContent(
 - Without `buttonBackgroundColor` the buttons keep the light fill of the
   accent. Without `buttonForegroundColor` their text is white on a
   `buttonBackgroundColor` (so set it with a light background), else the
-  accent color. Both apply to every button of the content.
+  accent color. With `buttonBorderColor` they get a border and the shape
+  of a capsule (as iOS 26 and later draws them anyway); without it they
+  have no border, as before. These apply to every button of the content.
+- For buttons that show only a border, make the fill fully transparent:
+  `buttonBackgroundColor: Color(0x00000000)` with `buttonBorderColor`.
+  Their text then takes the border color unless `buttonForegroundColor` is
+  set (the accent without a border).
 - They stay while the Always-On display dims the Lock Screen, where the
   system may adapt colors ([source][ios-hig-lock-screen]); check the
   buttons on a device with an Always-On display. Without
-  `buttonBackgroundColor`, `buttonForegroundColor` gives way to the system
-  color there, like the card around it.
+  `buttonBackgroundColor` (or with a fully transparent one),
+  `buttonForegroundColor` and the border give way to the system style
+  there, like the card around it.
 - These need the widget files of this version: run
   `dart run live_updates:create ios` again after updating (older files
   ignore them, and [`diagnose()`](#diagnose-the-setup) reports that).
-- Android ignores them: notification buttons have no color setting
-  ([source][android-action-builder]) and a Live Update must not be
+- Android ignores them: notification buttons have no color or border
+  setting ([source][android-action-builder]) and a Live Update must not be
   colorized ([source][android-live-update]), so the system picks the
   button colors.
 
@@ -1278,7 +1287,7 @@ LiveUpdateContent(
 | `IosLiveUpdateOptions.showThumbnail` | `false` hides the image or icon on the Lock Screen. | Not available: the large icon is `image`, so leave out `image` instead. |
 | `LiveUpdateContent.imageShape` | `circle` cuts the Lock Screen thumbnail and the Dynamic Island icon to a circle when they show a picture ([Images](#images)). | `circle` cuts the large icon to a circle. |
 | `IosLiveUpdateOptions.bodyMaxLines` | Lines of the body in the standard layout, 1 to 3 (default 2, or 1 with a caption or a secondary row). | Not available: live_updates uses the system notification templates. |
-| `IosLiveUpdateOptions.buttonBackgroundColor`, `buttonForegroundColor` | The fill and the text color of the buttons, on the Lock Screen and in the expanded Dynamic Island ([Colors and the Dynamic Island](#colors-and-the-dynamic-island)). | Not available: the system picks the button colors. |
+| `IosLiveUpdateOptions.buttonBackgroundColor`, `buttonForegroundColor`, `buttonBorderColor`, `buttonBorderWidth` | The fill, the text color and the border of the buttons, on the Lock Screen and in the expanded Dynamic Island ([Colors and the Dynamic Island](#colors-and-the-dynamic-island)). | Not available: the system draws the buttons. |
 
 - **Height:** the standard layout with a caption, a metrics row and two
   buttons just fits the Lock Screen height limit (see
@@ -2044,8 +2053,9 @@ Send pushes with `apns-push-type: liveactivity` and topic
 
 - Times (`timerStart`, `timerEnd`) are seconds since 1970, and colors
   (`tintArgb`, `backgroundArgb`, `foregroundArgb`, `buttonBackgroundArgb`,
-  `buttonForegroundArgb`) are 32-bit ARGB integers, unsigned
-  (`4294901760` for opaque red) or signed as on Android (`-65536`). Other
+  `buttonForegroundArgb`, `buttonBorderArgb`) are 32-bit ARGB integers,
+  unsigned (`4294901760` for opaque red) or signed as on Android
+  (`-65536`). `buttonBorderWidth` is in points (0.5 to 4). Other
   keys include `route`, `actions`, `extra`, `publicContent` (see
   [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)),
   the icons (`icon`, `iosIcon`, `islandIcon`, each an object such as

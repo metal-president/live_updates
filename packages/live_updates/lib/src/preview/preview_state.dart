@@ -37,6 +37,8 @@ final class IosPreviewState {
     this.foreground,
     this.buttonBackground,
     this.buttonForeground,
+    this.buttonBorder,
+    this.buttonBorderWidth = 1,
     this.showThumbnail = true,
     this.bodyMaxLines,
   }) : caption = (caption == null || caption.isEmpty) ? null : caption;
@@ -78,6 +80,11 @@ final class IosPreviewState {
       foreground: ios?.foregroundColor,
       buttonBackground: ios?.buttonBackgroundColor,
       buttonForeground: ios?.buttonForegroundColor,
+      buttonBorder: ios?.buttonBorderColor,
+      buttonBorderWidth: switch (ios?.buttonBorderWidth) {
+        final w? when w.isFinite => w.clamp(0.5, 4).toDouble(),
+        _ => 1,
+      },
       showThumbnail: ios?.showThumbnail ?? true,
       bodyMaxLines: ios?.bodyMaxLines?.clamp(1, 3),
     );
@@ -181,6 +188,12 @@ final class IosPreviewState {
 
   /// [IosLiveUpdateOptions.buttonForegroundColor].
   final Color? buttonForeground;
+
+  /// [IosLiveUpdateOptions.buttonBorderColor].
+  final Color? buttonBorder;
+
+  /// [IosLiveUpdateOptions.buttonBorderWidth], clamped; 1 by default.
+  final double buttonBorderWidth;
   final bool showThumbnail;
   final int? bodyMaxLines;
 

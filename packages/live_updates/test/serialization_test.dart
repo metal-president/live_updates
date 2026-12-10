@@ -433,6 +433,32 @@ void main() {
     ).toJson();
     expect(plain.containsKey('buttonBackgroundArgb'), isFalse);
     expect(plain.containsKey('buttonForegroundArgb'), isFalse);
+    expect(plain.containsKey('buttonBorderArgb'), isFalse);
+    expect(plain.containsKey('buttonBorderWidth'), isFalse);
+  });
+
+  test('ios button border', () {
+    Map<String, Object?> json(double? width) => LiveUpdateContent(
+      title: 't',
+      ios: IosLiveUpdateOptions(
+        buttonBorderColor: const Color(0x80FFFFFF),
+        buttonBorderWidth: width,
+      ),
+    ).toJson();
+    expect(json(null)['buttonBorderArgb'], 0x80FFFFFF);
+    expect(json(null).containsKey('buttonBorderWidth'), isFalse);
+    expect(json(2)['buttonBorderWidth'], 2.0);
+    // Clamped to 0.5–4; not a number: left out (the default width).
+    expect(json(10)['buttonBorderWidth'], 4.0);
+    expect(json(0)['buttonBorderWidth'], 0.5);
+    expect(json(double.nan).containsKey('buttonBorderWidth'), isFalse);
+    expect(json(double.infinity).containsKey('buttonBorderWidth'), isFalse);
+    // Without a border color the width has no effect: left out.
+    final widthOnly = const LiveUpdateContent(
+      title: 't',
+      ios: IosLiveUpdateOptions(buttonBorderWidth: 2),
+    ).toJson();
+    expect(widthOnly.containsKey('buttonBorderWidth'), isFalse);
   });
 
   test('steps, journey and layout', () {

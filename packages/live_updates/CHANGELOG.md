@@ -1,5 +1,17 @@
 ## 0.7.5
 
+- `IosLiveUpdateOptions.buttonBorderColor` and `buttonBorderWidth`: a border
+  along the edge of the buttons in the built-in layouts, on the Lock Screen
+  and in the expanded Dynamic Island (1 point by default, 0.5 to 4). Bordered
+  buttons are capsules, as iOS 26 and later draws these buttons anyway. With a
+  fully transparent `buttonBackgroundColor` the buttons show only the border,
+  with text in the border color (the accent without a border) unless
+  `buttonForegroundColor` is set; such a fill counts as none while the
+  Always-On display dims the Lock Screen, where the buttons then take the
+  system style. Without a border color the buttons look as before. Pushes
+  accept the same keys (`buttonBorderArgb`, an ARGB integer, and
+  `buttonBorderWidth`). Android ignores them: the system draws notification
+  buttons. The approximate Flutter previews draw the border.
 - iOS: `dart run live_updates:create ios` sets `OTHER_LDFLAGS` and
   `OTHER_SWIFT_FLAGS` of the widget extension to an empty value. With
   CocoaPods, Runner's `.xcconfig` (the widget's base configuration)

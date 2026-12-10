@@ -92,6 +92,11 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     /// Button text and icons as ARGB
     /// (`IosLiveUpdateOptions.buttonForegroundColor`).
     public var buttonForegroundArgb: Int?
+    /// Button border as ARGB (`IosLiveUpdateOptions.buttonBorderColor`).
+    public var buttonBorderArgb: Int?
+    /// `IosLiveUpdateOptions.buttonBorderWidth` in points, 0.5 to 4
+    /// (clamped when decoded), or `nil` for the default (1).
+    public var buttonBorderWidth: Double?
 
     public init(
       title: String, body: String? = nil, progress: Double? = nil,
@@ -108,7 +113,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       secondaryRow: String? = nil, expandedTrailing: String? = nil,
       lockScreenTrailing: String? = nil, showThumbnail: Bool? = nil, bodyMaxLines: Int? = nil,
       expandedLeading: String? = nil, imageShape: String? = nil,
-      buttonBackgroundArgb: Int? = nil, buttonForegroundArgb: Int? = nil
+      buttonBackgroundArgb: Int? = nil, buttonForegroundArgb: Int? = nil,
+      buttonBorderArgb: Int? = nil, buttonBorderWidth: Double? = nil
     ) {
       self.title = title
       self.body = body
@@ -145,6 +151,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.imageShape = imageShape
       self.buttonBackgroundArgb = Self.argb(buttonBackgroundArgb)
       self.buttonForegroundArgb = Self.argb(buttonForegroundArgb)
+      self.buttonBorderArgb = Self.argb(buttonBorderArgb)
+      self.buttonBorderWidth = Self.borderWidth(buttonBorderWidth)
     }
 
     // Lenient decoding so APNs `content-state` may omit optional keys. Only
@@ -215,6 +223,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       imageShape = (try? c.decodeIfPresent(String.self, forKey: .imageShape)) ?? nil
       buttonBackgroundArgb = Self.argb(c, .buttonBackgroundArgb)
       buttonForegroundArgb = Self.argb(c, .buttonForegroundArgb)
+      buttonBorderArgb = Self.argb(c, .buttonBorderArgb)
+      buttonBorderWidth = Self.borderWidth(Self.lenient(c, .buttonBorderWidth))
     }
 
     /// The value for `key`, or `nil` when it is missing or does not decode.
@@ -237,6 +247,13 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     private static func argb(_ value: Int?) -> Int? {
       guard let value, value >= Int(Int32.min), value <= Int(UInt32.max) else { return nil }
       return value & 0xFFFF_FFFF
+    }
+
+    /// A button border width clamped to 0.5...4 points; `nil` (the default,
+    /// 1) when absent or not a finite number.
+    private static func borderWidth(_ value: Double?) -> Double? {
+      guard let value, value.isFinite else { return nil }
+      return max(0.5, min(value, 4))
     }
   }
 

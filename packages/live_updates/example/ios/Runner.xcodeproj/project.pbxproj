@@ -485,6 +485,8 @@
 				);
 				LIVE_UPDATES_APP_GROUP = group.com.t-tech-app.liveUpdatesExample;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				OTHER_LDFLAGS = "";
+				OTHER_SWIFT_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.t-tech-app.liveUpdatesExample.LiveUpdatesWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -591,6 +593,8 @@
 				);
 				LIVE_UPDATES_APP_GROUP = group.com.t-tech-app.liveUpdatesExample;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				OTHER_LDFLAGS = "";
+				OTHER_SWIFT_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.t-tech-app.liveUpdatesExample.LiveUpdatesWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -831,6 +835,8 @@
 				);
 				LIVE_UPDATES_APP_GROUP = group.com.t-tech-app.liveUpdatesExample;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				OTHER_LDFLAGS = "";
+				OTHER_SWIFT_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.t-tech-app.liveUpdatesExample.LiveUpdatesWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

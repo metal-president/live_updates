@@ -8,6 +8,21 @@ file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
 
+## From 0.7.4 to 0.7.5
+
+- **iOS, apps with CocoaPods:** running `dart run live_updates:create ios`
+  (as after every update) sets `OTHER_LDFLAGS` and `OTHER_SWIFT_FLAGS` of
+  the widget extension to an empty value, so the widget no longer inherits
+  the settings of the app's pods. With static frameworks
+  (`use_frameworks! :linkage => :static`) the widget no longer contains
+  the plugins and Flutter, which could make it fail to link. Apps that
+  build now keep working without running it again. A widget whose code
+  imports a module that is not in the iOS SDK (such as a pod) is left as
+  it is; if it fails to build, set only what it needs in these settings of
+  the widget target. If your layout depends on Swift flags that Runner's
+  settings define (such as `-D STAGING`), add them to the widget.
+  `create ios` keeps a value that is already set.
+
 ## From 0.7.1 to 0.7.2
 
 - **iOS, only to use the button colors**

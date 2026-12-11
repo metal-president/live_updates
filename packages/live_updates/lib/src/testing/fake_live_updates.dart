@@ -575,6 +575,15 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   }
 
   @override
+  Future<String?> idForKeyIncludingEnded(String key) async {
+    final update = byKey(key);
+    return update != null &&
+            (update._running || update._state == LiveUpdateState.ended)
+        ? update.id
+        : null;
+  }
+
+  @override
   Future<String?> keyForId(String id) async => switch (byId(id)) {
     final u? when u._state != null => u.key,
     _ => null,
@@ -659,6 +668,12 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   Future<List<String>> activeIds() async => [
     for (final u in _updates)
       if (u._running) u.id,
+  ];
+
+  @override
+  Future<List<String>> activeIdsIncludingEnded() async => [
+    for (final u in _updates)
+      if (u._running || u._state == LiveUpdateState.ended) u.id,
   ];
 
   @override

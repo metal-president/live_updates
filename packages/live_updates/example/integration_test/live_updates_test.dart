@@ -347,10 +347,60 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
     expect(await u.state(), LiveUpdateState.ended);
     expect(await LiveUpdates.stateOf(key), LiveUpdateState.ended);
+    // Ended and still shown: found only with includeEnded.
+    expect(await LiveUpdates.find(key), isNull);
+    expect(await LiveUpdates.find(key, includeEnded: true), u);
+    expect(await LiveUpdates.active(), isNot(contains(u)));
+    expect(await LiveUpdates.active(includeEnded: true), contains(u));
     await u.end(dismissAfter: Duration.zero);
     await Future<void>.delayed(const Duration(seconds: 1));
     // iOS may still list the dismissed activity for a moment.
     expect(await u.state(), anyOf(isNull, LiveUpdateState.dismissed));
+    expect(await LiveUpdates.find(key, includeEnded: true), isNull);
+    expect(await LiveUpdates.active(includeEnded: true), isNot(contains(u)));
+  });
+
+  testWidgets('remove removes running and ended updates and schedules', (
+    tester,
+  ) async {
+    if (!await LiveUpdates.isSupported()) return;
+    const running = 'order-remove-running';
+    const ended = 'order-remove-ended';
+    final a = await LiveUpdates.startOrUpdate(
+      running,
+      const LiveUpdateContent(title: 'Running'),
+    );
+    final b = await LiveUpdates.startOrUpdate(
+      ended,
+      const LiveUpdateContent(title: 'Ended'),
+    );
+    await b.end();
+    final scheduled = await LiveUpdates.canSchedule();
+    if (scheduled) {
+      await LiveUpdates.schedule(
+        running,
+        const LiveUpdateContent(title: 'Later'),
+        at: DateTime.now().add(const Duration(hours: 1)),
+      );
+    }
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await LiveUpdates.find(ended, includeEnded: true), b);
+    expect(
+      (await LiveUpdates.active(includeEnded: true))
+          .where((u) => u.id == b.id)
+          .single
+          .key,
+      ended,
+    );
+
+    await LiveUpdates.remove(running);
+    await LiveUpdates.remove(ended);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await LiveUpdates.find(running, includeEnded: true), isNull);
+    expect(await LiveUpdates.find(ended, includeEnded: true), isNull);
+    expect(await LiveUpdates.findScheduled(running), isNull);
+    expect(await a.state(), anyOf(isNull, LiveUpdateState.dismissed));
+    expect(await b.state(), anyOf(isNull, LiveUpdateState.dismissed));
   });
 
   testWidgets('Android options do not affect iOS push settings', (

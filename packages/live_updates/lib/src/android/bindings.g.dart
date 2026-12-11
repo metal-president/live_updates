@@ -1059,6 +1059,44 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     ).object<jni$_.JString?>();
   }
 
+  static final _id_idForKeyIncludingEnded = _class.staticMethodId(
+    r'idForKeyIncludingEnded',
+    r'(Ljava/lang/String;)Ljava/lang/String;',
+  );
+
+  static final _idForKeyIncludingEnded =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Pointer<jni$_.Void>,)>,
+              )
+            >
+          >('globalEnv_CallStaticObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `static public java.lang.String idForKeyIncludingEnded(java.lang.String key)`
+  /// The returned object must be released after use, by calling the [release] method.
+  ///
+  /// {@code key} if a live update with that id is shown, running or ended (the notification kept
+  /// after the end), else {@code null}.
+  static jni$_.JString? idForKeyIncludingEnded(jni$_.JString key) {
+    final _$$classRef = _class.reference;
+    final _$key = key.reference;
+    return _idForKeyIncludingEnded(
+      _$$classRef.pointer,
+      _id_idForKeyIncludingEnded.pointer,
+      _$key.pointer,
+    ).object<jni$_.JString?>();
+  }
+
   static final _id_stateOf = _class.staticMethodId(
     r'stateOf',
     r'(Ljava/lang/String;)Ljava/lang/String;',
@@ -1562,6 +1600,39 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     return _activeIds(
       _$$classRef.pointer,
       _id_activeIds.pointer,
+    ).object<jni$_.JArray<jni$_.JString?>>();
+  }
+
+  static final _id_activeIdsIncludingEnded = _class.staticMethodId(
+    r'activeIdsIncludingEnded',
+    r'()[Ljava/lang/String;',
+  );
+
+  static final _activeIdsIncludingEnded =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+              )
+            >
+          >('globalEnv_CallStaticObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+            )
+          >();
+
+  /// from: `static public java.lang.String[] activeIdsIncludingEnded()`
+  /// The returned object must be released after use, by calling the [release] method.
+  ///
+  /// Ids of live updates currently shown, running or ended (the notification kept after the end).
+  static jni$_.JArray<jni$_.JString?> activeIdsIncludingEnded() {
+    final _$$classRef = _class.reference;
+    return _activeIdsIncludingEnded(
+      _$$classRef.pointer,
+      _id_activeIdsIncludingEnded.pointer,
     ).object<jni$_.JArray<jni$_.JString?>>();
   }
 

@@ -229,6 +229,37 @@ public class LiveUpdatesEndTest {
   }
 
   @Test
+  public void includingEndedFindsEndedNotificationsStillShown() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("ie-running", "{\"title\":\"Running\"}");
+    LiveUpdatesBridge.startOrUpdate("ie-ended", "{\"title\":\"Ended\"}");
+    LiveUpdatesBridge.end("ie-ended", null, -1);
+    assertNull(LiveUpdatesBridge.idForKey("ie-ended"));
+    assertEquals("ie-ended", LiveUpdatesBridge.idForKeyIncludingEnded("ie-ended"));
+    assertEquals("ie-running", LiveUpdatesBridge.idForKeyIncludingEnded("ie-running"));
+    List<String> ids = Arrays.asList(LiveUpdatesBridge.activeIdsIncludingEnded());
+    assertTrue(ids.contains("ie-running"));
+    assertTrue(ids.contains("ie-ended"));
+    assertFalse(Arrays.asList(LiveUpdatesBridge.activeIds()).contains("ie-ended"));
+    // The ended notification keeps its key, also after a process restart.
+    assertEquals("ie-ended", LiveUpdatesBridge.keyForId("ie-ended"));
+    LiveUpdatesBridge.forgetPostsInProcess("ie-ended");
+    assertEquals("ie-ended", LiveUpdatesBridge.keyForId("ie-ended"));
+    // Ending it again removes it.
+    LiveUpdatesBridge.end("ie-ended", null, 0);
+    assertNull(shown("ie-ended"));
+    assertNull(LiveUpdatesBridge.idForKeyIncludingEnded("ie-ended"));
+    assertFalse(Arrays.asList(LiveUpdatesBridge.activeIdsIncludingEnded()).contains("ie-ended"));
+    // A dismissed update is not shown.
+    LiveUpdatesBridge.startOrUpdate("ie-dismissed", "{\"title\":\"D\"}");
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "ie-dismissed", LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.markDismissed(app, "ie-dismissed");
+    LiveUpdatesBridge.forgetPostsInProcess("ie-dismissed");
+    assertNull(LiveUpdatesBridge.idForKeyIncludingEnded("ie-dismissed"));
+    assertFalse(
+        Arrays.asList(LiveUpdatesBridge.activeIdsIncludingEnded()).contains("ie-dismissed"));
+  }
+
+  @Test
   public void endedContentAtEndAtIsStale() throws Exception {
     long endAt = System.currentTimeMillis() + 20 * MINUTE;
     LiveUpdatesBridge.startOrUpdate(

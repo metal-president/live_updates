@@ -55,6 +55,10 @@ fvm dart run tool/ffigen.dart
 cd example && fvm flutter build apk --debug && cd ..
 fvm dart run tool/jnigen.dart
 ```
+
+When the Dart code already calls a new Java method, `flutter build apk`
+fails until the Android bindings have it; run `tool/jnigen.dart` anyway
+(the failed build has already configured Gradle), then build again.
 <!-- /repo-specific -->
 
 ## Checks

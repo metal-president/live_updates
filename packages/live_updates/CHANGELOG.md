@@ -1,3 +1,24 @@
+## 0.7.6
+
+- `LiveUpdates.remove(key)` removes the live updates with a key at once,
+  running or ended and still shown (as `end(dismissAfter: Duration.zero)`
+  does), and cancels the schedule with that key first, so one that starts
+  meanwhile is removed too (`includeScheduled: false` keeps the schedule).
+  It does not forget a key the user dismissed.
+- `LiveUpdates.find(key, includeEnded: true)` and
+  `LiveUpdates.active(includeEnded: true)` also return live updates that
+  ended and are still shown, so an app can remove them with
+  `end(dismissAfter: Duration.zero)`. On iOS the system ends a Live
+  Activity after eight hours and keeps it on the Lock Screen for up to four
+  more; `find` and `active` did not return it, so only `endAll` could remove
+  it. Without `includeEnded` they return running updates only, as before.
+  `LiveUpdatesPlatform` has two new methods for this
+  (`idForKeyIncludingEnded` and `activeIdsIncludingEnded`), which default
+  to `idForKey` and `activeIds`; `FakeLiveUpdates` implements them.
+- Android: an ended notification keeps its key, as an ended iOS activity
+  does, so `LiveUpdate.key` of an ended update from
+  `active(includeEnded: true)` is no longer `null`.
+
 ## 0.7.5
 
 - `IosLiveUpdateOptions.buttonBorderColor` and `buttonBorderWidth`: a border

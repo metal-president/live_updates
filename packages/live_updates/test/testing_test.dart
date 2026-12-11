@@ -70,6 +70,9 @@ void main() {
     await a.end();
     expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.ended);
     expect(await LiveUpdates.find('order-1'), isNull);
+    expect(await LiveUpdates.find('order-1', includeEnded: true), a);
+    expect(await LiveUpdates.active(), isEmpty);
+    expect(await LiveUpdates.active(includeEnded: true), [a]);
     final c = await LiveUpdates.startOrUpdate('order-1', _content);
     expect(c, isNot(a));
     expect(await a.state(), isNull);
@@ -89,6 +92,59 @@ void main() {
     await a.end();
     final b = await LiveUpdates.startOrUpdate('order-1', _next);
     expect(b, isNot(a));
+  });
+
+  test('includeEnded finds an ended update to remove it', () async {
+    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    fake.simulateState(a.id, LiveUpdateState.ended);
+    final ended = await LiveUpdates.find('order-1', includeEnded: true);
+    expect(ended, a);
+    await ended!.end(dismissAfter: Duration.zero);
+    expect(await LiveUpdates.stateOf('order-1'), isNull);
+    expect(await LiveUpdates.find('order-1', includeEnded: true), isNull);
+    expect(await LiveUpdates.active(includeEnded: true), isEmpty);
+
+    // A dismissed update is not shown, so it is never returned.
+    final b = await LiveUpdates.startOrUpdate('order-2', _content);
+    fake.simulateState(b.id, LiveUpdateState.dismissed);
+    expect(await LiveUpdates.find('order-2', includeEnded: true), isNull);
+    expect(await LiveUpdates.active(includeEnded: true), isEmpty);
+  });
+
+  test('remove removes running and ended updates and the schedule', () async {
+    final running = await LiveUpdates.startOrUpdate('order-1', _content);
+    final ended = await LiveUpdates.startOrUpdate('order-2', _content);
+    await ended.end();
+    final other = await LiveUpdates.startOrUpdate('other', _content);
+    await LiveUpdates.schedule('order-1', _next, at: DateTime(2026, 12, 1, 13));
+
+    final before = fake.calls.length;
+    await LiveUpdates.remove('order-1');
+    expect(fake.calls.skip(before).map((c) => c.method), [
+      'cancelScheduled',
+      'end',
+    ]);
+    expect(await running.state(), isNull);
+    expect(fake.byId(running.id)!.dismissAfter, Duration.zero);
+    expect(await LiveUpdates.findScheduled('order-1'), isNull);
+
+    await LiveUpdates.remove('order-2');
+    expect(await ended.state(), isNull);
+    expect(await other.state(), LiveUpdateState.active);
+
+    // includeScheduled: false keeps the schedule.
+    await LiveUpdates.schedule('other', _next, at: DateTime(2026, 12, 1, 13));
+    await LiveUpdates.remove('other', includeScheduled: false);
+    expect(await other.state(), isNull);
+    expect(await LiveUpdates.findScheduled('other'), isNotNull);
+  });
+
+  test('remove leaves a dismissal remembered', () async {
+    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    fake.simulateState(a.id, LiveUpdateState.dismissed);
+    await LiveUpdates.remove('order-1');
+    expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.dismissed);
+    expect(await LiveUpdates.startOrUpdate('order-1', _next), a);
   });
 
   test('updating a stale update makes it active again', () async {

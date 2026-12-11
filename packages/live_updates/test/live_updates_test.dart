@@ -83,6 +83,17 @@ void main() {
     expect((await LiveUpdates.active()).map((u) => u.id), ['a1', 'a2']);
   });
 
+  test('includeEnded falls back to running updates by default', () async {
+    // A platform without the new methods returns running ones only.
+    expect((await LiveUpdates.active(includeEnded: true)).map((u) => u.id), [
+      'a1',
+      'a2',
+    ]);
+    LiveUpdatesPlatform.instance = _RunningOnlyPlatform();
+    expect((await LiveUpdates.find('k', includeEnded: true))?.id, 'id-k');
+    expect(await LiveUpdates.find('other', includeEnded: true), isNull);
+  });
+
   test('taps are forwarded', () async {
     final next = LiveUpdates.onTap.first;
     fake.taps$.add('/orders/1');
@@ -142,8 +153,32 @@ void eventTests() {
   });
 }
 
+/// A platform that implements only the running-only lookups.
+class _RunningOnlyPlatform extends NoopLiveUpdatesPlatform {
+  @override
+  Future<String?> idForKey(String key) async => key == 'k' ? 'id-k' : null;
+}
+
 class KeyedPlatform extends NoopLiveUpdatesPlatform {
   final ids = <String, String>{};
+
+  /// Keys and ids of ended updates that are still shown.
+  final endedIds = <String, String>{};
+
+  /// Keys of more running updates, by id (a key can have more than one).
+  final extraKeys = <String, String>{};
+  final calls = <String>[];
+
+  @override
+  Future<void> cancelScheduled(String key) async =>
+      calls.add('cancelScheduled:$key');
+
+  @override
+  Future<void> end(
+    String id, {
+    LiveUpdateContent? finalContent,
+    Duration? dismissAfter,
+  }) async => calls.add('end:$id:${dismissAfter?.inSeconds}');
   final actionsController = StreamController<(String, String)>.broadcast();
   var counter = 0;
 
@@ -157,6 +192,25 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
 
   @override
   Future<String?> idForKey(String key) async => ids[key];
+
+  @override
+  Future<String?> idForKeyIncludingEnded(String key) async =>
+      ids[key] ?? endedIds[key];
+
+  @override
+  Future<List<String>> activeIdsIncludingEnded() async => [
+    ...ids.values,
+    ...extraKeys.keys,
+    ...endedIds.values,
+  ];
+
+  @override
+  Future<String?> keyForId(String id) async =>
+      extraKeys[id] ??
+      [
+        ...ids.entries,
+        ...endedIds.entries,
+      ].where((e) => e.value == id).firstOrNull?.key;
 
   @override
   Stream<(String, String)> actions({String? updateId}) => actionsController
@@ -175,6 +229,34 @@ void keyedTests() {
     expect(b, a);
     expect(await LiveUpdates.find('k'), a);
     expect(await LiveUpdates.find('other'), isNull);
+  });
+
+  test(
+    'remove cancels the schedule, then ends every update with the key',
+    () async {
+      p.ids['k'] = 'running';
+      p.endedIds['k2'] = 'ended';
+      p.extraKeys['dup'] = 'k';
+      await LiveUpdates.remove('k');
+      expect(p.calls, ['cancelScheduled:k', 'end:running:0', 'end:dup:0']);
+      p.calls.clear();
+      await LiveUpdates.remove('k2', includeScheduled: false);
+      expect(p.calls, ['end:ended:0']);
+    },
+  );
+
+  test('includeEnded also returns ended updates still shown', () async {
+    p.ids['k'] = 'running';
+    p.endedIds['old'] = 'ended';
+    expect(await LiveUpdates.find('old'), isNull);
+    final ended = await LiveUpdates.find('old', includeEnded: true);
+    expect(ended?.id, 'ended');
+    expect(ended?.key, 'old');
+    expect((await LiveUpdates.active()).map((u) => u.id), isEmpty);
+    expect(
+      (await LiveUpdates.active(includeEnded: true)).map((u) => (u.id, u.key)),
+      [('running', 'k'), ('ended', 'old')],
+    );
   });
 
   test('actions are routed', () async {

@@ -307,7 +307,8 @@ abstract final class LiveUpdates {
         null => null,
       };
 
-  /// The running live update identified by [key], if any.
+  /// The live update identified by [key], if any: a running one, or with
+  /// [includeEnded] one that ended and is still shown.
   ///
   /// A live update that ended can still be shown: after [LiveUpdate.end]
   /// for its `dismissAfter`, and on iOS also after an end by push or by the

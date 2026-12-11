@@ -3,7 +3,8 @@ import 'diagnostics.dart';
 import 'models.dart';
 import 'platform/live_updates_platform.dart';
 
-/// A running live update.
+/// A live update that is running, or one that ended and is still shown
+/// (from [LiveUpdates.find] or [LiveUpdates.active] with `includeEnded`).
 final class LiveUpdate {
   LiveUpdate._(this.id, [this.key]);
 
@@ -306,12 +307,26 @@ abstract final class LiveUpdates {
         null => null,
       };
 
-  /// The running live update identified by [key], if any.
-  static Future<LiveUpdate?> find(String key) async =>
-      switch (await _platform.idForKey(key)) {
-        final id? => LiveUpdate._(id, key),
-        null => null,
-      };
+  /// The live update identified by [key], if any: a running one, or with
+  /// [includeEnded] one that ended and is still shown.
+  ///
+  /// A live update that ended can still be shown: after [LiveUpdate.end]
+  /// for its `dismissAfter`, and on iOS also after an end by push or by the
+  /// system, which ends a Live Activity after eight hours and keeps it on
+  /// the Lock Screen for up to four more. It is not returned unless
+  /// [includeEnded] is `true`; then a running one comes first, else one that
+  /// ended and is still shown. Remove that one with
+  /// `end(dismissAfter: Duration.zero)` (or use [remove]); it can no longer
+  /// be updated. Dismissed ones are never returned.
+  static Future<LiveUpdate?> find(
+    String key, {
+    bool includeEnded = false,
+  }) async => switch (await (includeEnded
+      ? _platform.idForKeyIncludingEnded(key)
+      : _platform.idForKey(key))) {
+    final id? => LiveUpdate._(id, key),
+    null => null,
+  };
 
   /// Button presses on any live update, while the app is in the foreground.
   /// Presses made while it was in the background are run by the background
@@ -350,11 +365,19 @@ abstract final class LiveUpdates {
   ) => registerBackgroundActionHandler(handler);
 
   /// Currently running live updates started by this app, including ones
-  /// started remotely with a push-to-start token. Ended and dismissed ones
-  /// are not included, nor scheduled ones that have not been shown yet
-  /// (see [scheduled]).
-  static Future<List<LiveUpdate>> active() async => [
-    for (final id in await _platform.activeIds())
+  /// started remotely with a push-to-start token. Dismissed ones are not
+  /// included, nor scheduled ones that have not been shown yet (see
+  /// [scheduled]).
+  ///
+  /// Ended ones that are still shown (see [find]) are included only when
+  /// [includeEnded] is `true`, for example to remove them with
+  /// `end(dismissAfter: Duration.zero)`; [LiveUpdate.state] tells them
+  /// apart.
+  static Future<List<LiveUpdate>> active({bool includeEnded = false}) async => [
+    for (final id
+        in await (includeEnded
+            ? _platform.activeIdsIncludingEnded()
+            : _platform.activeIds()))
       LiveUpdate._(id, await _platform.keyForId(id)),
   ];
 
@@ -370,6 +393,49 @@ abstract final class LiveUpdates {
       return await _platform.keyForId(id);
     } on Object {
       return null; // A missing key must not drop the update from the stream.
+    }
+  }
+
+  /// Removes the live updates with [key] at once, as
+  /// `end(dismissAfter: Duration.zero)` does: running ones and ones that
+  /// ended and are still shown (see [find]), also more than one with the
+  /// same key (on iOS a push-to-start can add a second one). Unless
+  /// [includeScheduled] is `false`, the schedule with [key] that has not
+  /// been shown yet is cancelled first ([cancelScheduled]), so one that
+  /// starts meanwhile is removed too.
+  ///
+  /// The dismissal of a live update the user dismissed is not forgotten:
+  /// [startOrUpdate] still does not show that key until the app ends it
+  /// with [LiveUpdate.end] or calls [endAll].
+  ///
+  /// When cancelling the schedule, listing the live updates or removing one
+  /// fails, the rest is still done, and then the first error is thrown.
+  static Future<void> remove(String key, {bool includeScheduled = true}) async {
+    (Object, StackTrace)? failure;
+    if (includeScheduled) {
+      try {
+        await _platform.cancelScheduled(key);
+      } on Object catch (error, stackTrace) {
+        failure = (error, stackTrace);
+      }
+    }
+    var ids = const <String>[];
+    try {
+      ids = await _platform.activeIdsIncludingEnded();
+    } on Object catch (error, stackTrace) {
+      failure ??= (error, stackTrace);
+    }
+    for (final id in ids) {
+      try {
+        if (await _platform.keyForId(id) == key) {
+          await _platform.end(id, dismissAfter: Duration.zero);
+        }
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
+      }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 

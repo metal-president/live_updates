@@ -157,6 +157,10 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
       LiveUpdatesBridge.idForKey(_ns(key))?.toDartString();
 
   @override
+  Future<String?> idForKeyIncludingEnded(String key) async =>
+      LiveUpdatesBridge.idForKeyIncludingEnded(_ns(key))?.toDartString();
+
+  @override
   Future<String?> keyForId(String id) async =>
       LiveUpdatesBridge.keyForId(_ns(id))?.toDartString();
 
@@ -227,6 +231,12 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   @override
   Future<List<String>> activeIds() async => [
     for (final o in LiveUpdatesBridge.activeIds().asDart())
+      objc.NSString.as(o).toDartString(),
+  ];
+
+  @override
+  Future<List<String>> activeIdsIncludingEnded() async => [
+    for (final o in LiveUpdatesBridge.activeIdsIncludingEnded().asDart())
       objc.NSString.as(o).toDartString(),
   ];
 

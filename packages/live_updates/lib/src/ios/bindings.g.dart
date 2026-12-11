@@ -180,6 +180,16 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     return objc.NSArray.fromPointer($ret, retain: true, release: true);
   }
 
+  /// Ids of the activities that are running or ended and still shown (not
+  /// dismissed, nor scheduled ones that have not started).
+  static objc.NSArray activeIdsIncludingEnded() {
+    final $ret = _objc_msgSend_151sglz(
+      _class_LiveUpdatesBridge,
+      _sel_activeIdsIncludingEnded,
+    );
+    return objc.NSArray.fromPointer($ret, retain: true, release: true);
+  }
+
   /// alloc
   static LiveUpdatesBridge alloc() {
     final $ret = _objc_msgSend_151sglz(_class_LiveUpdatesBridge, _sel_alloc);
@@ -323,6 +333,21 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     final $ret = _objc_msgSend_1sotr3r(
       _class_LiveUpdatesBridge,
       _sel_idForKey_,
+      _$$ref.pointer,
+    );
+    return $ret.address == 0
+        ? null
+        : objc.NSString.fromPointer($ret, retain: true, release: true);
+  }
+
+  /// Id of the running activity whose key is <code>key</code>, else of one with that
+  /// key that ended and is still shown (the Lock Screen keeps an ended
+  /// activity until its dismissal time, at most four hours).
+  static objc.NSString? idForKeyIncludingEnded(objc.NSString key) {
+    final _$$ref = key.ref;
+    final $ret = _objc_msgSend_1sotr3r(
+      _class_LiveUpdatesBridge,
+      _sel_idForKeyIncludingEnded_,
       _$$ref.pointer,
     );
     return $ret.address == 0
@@ -2096,6 +2121,9 @@ final _objc_msgSend_xtuoz7 = objc.msgSendPointer
       )
     >();
 late final _sel_activeIds = objc.registerName("activeIds");
+late final _sel_activeIdsIncludingEnded = objc.registerName(
+  "activeIdsIncludingEnded",
+);
 late final _sel_alloc = objc.registerName("alloc");
 late final _sel_allocWithZone_ = objc.registerName("allocWithZone:");
 late final _sel_arg0 = objc.registerName("arg0");
@@ -2119,6 +2147,9 @@ late final _sel_end_json_dismissAfter_completion_ = objc.registerName(
 late final _sel_engineDetached_ = objc.registerName("engineDetached:");
 late final _sel_enqueueAction_actionId_ = objc.registerName(
   "enqueueAction:actionId:",
+);
+late final _sel_idForKeyIncludingEnded_ = objc.registerName(
+  "idForKeyIncludingEnded:",
 );
 late final _sel_idForKey_ = objc.registerName("idForKey:");
 late final _sel_imageDirectory = objc.registerName("imageDirectory");

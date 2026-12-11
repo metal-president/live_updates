@@ -363,7 +363,8 @@ try {
 // link: validate before acting on them.
 LiveUpdates.onTap.listen((route) => router.go(route));
 
-// Live updates still running, e.g. after an app restart.
+// Live updates still running, e.g. after an app restart. With
+// includeEnded: true, also ended ones that are still shown.
 final running = await LiveUpdates.active();
 
 // The current state, to set up your UI after a restart (null when gone):
@@ -422,6 +423,17 @@ duplicate, and `find` gets it back after an app restart:
 ```dart
 await LiveUpdates.startOrUpdate('order-1234', content);
 final update = await LiveUpdates.find('order-1234');
+```
+
+`find` and `active` return running updates only. An ended update can still
+be shown: after `end` for its `dismissAfter`, and on iOS also after the
+system ends a Live Activity at its eight-hour limit (see
+[Platform limits](#platform-limits)). `includeEnded: true` returns those
+too. To remove everything with a key, running, ended or scheduled, use
+`remove`:
+
+```dart
+await LiveUpdates.remove('order-1234');
 ```
 
 On Android the key is the update's id and is the same as `live_updates_id`

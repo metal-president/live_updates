@@ -160,6 +160,11 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
       LiveUpdatesBridge.idForKey(_j(key))?.toDartString(releaseOriginal: true);
 
   @override
+  Future<String?> idForKeyIncludingEnded(String key) async =>
+      LiveUpdatesBridge.idForKeyIncludingEnded(_j(key))
+          ?.toDartString(releaseOriginal: true);
+
+  @override
   Future<String?> keyForId(String id) async =>
       LiveUpdatesBridge.keyForId(_j(id))?.toDartString(releaseOriginal: true);
 
@@ -231,6 +236,15 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   @override
   Future<List<String>> activeIds() async {
     final ids = LiveUpdatesBridge.activeIds();
+    return [
+      for (var i = 0; i < ids.length; i++)
+        ids[i]!.toDartString(releaseOriginal: true),
+    ];
+  }
+
+  @override
+  Future<List<String>> activeIdsIncludingEnded() async {
+    final ids = LiveUpdatesBridge.activeIdsIncludingEnded();
     return [
       for (var i = 0; i < ids.length; i++)
         ids[i]!.toDartString(releaseOriginal: true),

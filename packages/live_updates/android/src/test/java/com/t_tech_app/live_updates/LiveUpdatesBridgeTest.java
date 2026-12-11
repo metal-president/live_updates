@@ -222,7 +222,8 @@ public class LiveUpdatesBridgeTest {
     assertNotNull(n.contentIntent);
     assertEquals(4 * HOUR, n.getTimeoutAfter());
     assertEndedLook(n.publicVersion, "Delivery");
-    assertEquals(null, LiveUpdatesBridge.keyForId(id));
+    // The ended notification keeps its key, as an ended iOS activity does.
+    assertEquals("order-k", LiveUpdatesBridge.keyForId(id));
     assertEquals(Arrays.asList("ended:" + id), events);
     assertFalse(Arrays.asList(LiveUpdatesBridge.activeIds()).contains(id));
     // The key starts a new update.

@@ -407,6 +407,15 @@ public final class LiveUpdatesBridge {
   }
 
   /**
+   * {@code key} if a live update with that id is shown, running or ended (the notification kept
+   * after the end), else {@code null}.
+   */
+  @Nullable
+  public static String idForKeyIncludingEnded(@NonNull String key) {
+    return isShownOrEnded(stateOf(key)) ? key : null;
+  }
+
+  /**
    * State of the live update {@code id} as the system shows it: {@code active}, {@code stale}
    * (past its endAt), {@code ended} (the notification kept after the end) or, when it is not
    * shown, {@code dismissed} if the user swiped it away (remembered until the app ends it, calls
@@ -1041,6 +1050,8 @@ public final class LiveUpdatesBridge {
       wasKnown = known.contains(id);
     }
     if (emit && (running || wasKnown)) emit("ended", id);
+    // The ended notification keeps the key, as an ended iOS activity does.
+    boolean keyed = keyForId(id) != null;
     synchronized (keyedIds) {
       keyedIds.remove(id);
     }
@@ -1081,6 +1092,11 @@ public final class LiveUpdatesBridge {
     if (builder != null) {
       if (Build.VERSION.SDK_INT >= 26) {
         builder.setTimeoutAfter(keepEndedMillis(dismissAfterSeconds));
+      }
+      if (keyed) {
+        android.os.Bundle extras = new android.os.Bundle();
+        extras.putBoolean(EXTRA_KEYED, true);
+        builder.addExtras(extras);
       }
       synchronized (keptEnded) {
         keptEnded.add(id);
@@ -1274,6 +1290,33 @@ public final class LiveUpdatesBridge {
       ids.removeAll(recentlyEnded.keySet());
     }
     return ids.toArray(new String[0]);
+  }
+
+  /** Ids of live updates currently shown, running or ended (the notification kept after the end). */
+  @NonNull
+  public static String[] activeIdsIncludingEnded() {
+    Context c = context;
+    if (c == null) return new String[0];
+    Set<String> ids = new LinkedHashSet<>(java.util.Arrays.asList(activeIds()));
+    for (StatusBarNotification n : manager(c).getActiveNotifications()) {
+      String tag = n.getTag();
+      if (n.getId() == NOTIFICATION_ID && tag != null && tag.startsWith(TAG_PREFIX)) {
+        ids.add(tag.substring(TAG_PREFIX.length()));
+      }
+    }
+    // Ended a moment ago: the system may not list the kept notification yet.
+    synchronized (keptEnded) {
+      ids.addAll(keptEnded);
+    }
+    Set<String> shown = new LinkedHashSet<>();
+    for (String id : ids) {
+      if (isShownOrEnded(stateOf(id))) shown.add(id);
+    }
+    return shown.toArray(new String[0]);
+  }
+
+  private static boolean isShownOrEnded(@Nullable String state) {
+    return "active".equals(state) || "stale".equals(state) || "ended".equals(state);
   }
 
   /**

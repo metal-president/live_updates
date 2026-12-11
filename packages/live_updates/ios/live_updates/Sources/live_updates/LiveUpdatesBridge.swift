@@ -391,6 +391,17 @@ public final class LiveUpdatesBridge: NSObject {
     return findByKey(key)?.id
   }
 
+  /// Id of the running activity whose key is `key`, else of one with that
+  /// key that ended and is still shown (the Lock Screen keeps an ended
+  /// activity until its dismissal time, at most four hours).
+  @objc public static func idForKeyIncludingEnded(_ key: String) -> String? {
+    guard #available(iOS 16.2, *) else { return nil }
+    if let running = findByKey(key) { return running.id }
+    return Activity<LiveUpdatesAttributes>.activities.first {
+      $0.attributes.key == key && $0.activityState == .ended
+    }?.id
+  }
+
   /// State of the activity with `id` as ActivityKit reports it ("active",
   /// "stale", "ended" or "dismissed"), or `nil` when the system no longer
   /// lists it or it is scheduled and has not started.
@@ -521,6 +532,18 @@ public final class LiveUpdatesBridge: NSObject {
     guard #available(iOS 16.2, *) else { return [] }
     return Activity<LiveUpdatesAttributes>.activities
       .filter { $0.activityState == .active || $0.activityState == .stale }
+      .map(\.id)
+  }
+
+  /// Ids of the activities that are running or ended and still shown (not
+  /// dismissed, nor scheduled ones that have not started).
+  @objc public static func activeIdsIncludingEnded() -> [String] {
+    guard #available(iOS 16.2, *) else { return [] }
+    return Activity<LiveUpdatesAttributes>.activities
+      .filter {
+        $0.activityState == .active || $0.activityState == .stale
+          || $0.activityState == .ended
+      }
       .map(\.id)
   }
 

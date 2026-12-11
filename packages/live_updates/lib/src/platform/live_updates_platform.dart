@@ -47,6 +47,10 @@ abstract class LiveUpdatesPlatform {
   /// Id of the running live update with key [key].
   Future<String?> idForKey(String key);
 
+  /// Id of the running live update with key [key], else of one with that
+  /// key that ended and is still shown. Defaults to [idForKey].
+  Future<String?> idForKeyIncludingEnded(String key) => idForKey(key);
+
   /// Key of the live update [id], or `null` when it was started without one.
   Future<String?> keyForId(String id) async => null;
 
@@ -85,8 +89,13 @@ abstract class LiveUpdatesPlatform {
     Duration? dismissAfter,
   });
 
-  /// Ids of live updates currently shown.
+  /// Ids of live updates currently running (not ended ones that are still
+  /// shown: see [activeIdsIncludingEnded]).
   Future<List<String>> activeIds();
+
+  /// Ids of live updates currently shown, also ones that ended and are
+  /// still shown. Defaults to [activeIds].
+  Future<List<String>> activeIdsIncludingEnded() => activeIds();
 
   /// See [LiveUpdates.preloadIcons].
   Future<void> preloadIcons(List<String> assets) async {}

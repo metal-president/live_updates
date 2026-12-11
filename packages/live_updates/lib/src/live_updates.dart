@@ -407,11 +407,17 @@ abstract final class LiveUpdates {
   /// [startOrUpdate] still does not show that key until the app ends it
   /// with [LiveUpdate.end] or calls [endAll].
   ///
-  /// When removing one fails, the others are still removed, and then the
-  /// first error is thrown.
+  /// When cancelling the schedule or removing one fails, the others are
+  /// still removed, and then the first error is thrown.
   static Future<void> remove(String key, {bool includeScheduled = true}) async {
-    if (includeScheduled) await _platform.cancelScheduled(key);
     (Object, StackTrace)? failure;
+    if (includeScheduled) {
+      try {
+        await _platform.cancelScheduled(key);
+      } on Object catch (error, stackTrace) {
+        failure = (error, stackTrace);
+      }
+    }
     for (final id in await _platform.activeIdsIncludingEnded()) {
       try {
         if (await _platform.keyForId(id) == key) {

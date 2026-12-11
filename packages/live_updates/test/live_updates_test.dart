@@ -172,6 +172,7 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
   /// Ids whose end fails.
   final failingEnds = <String>{};
   var failingCancel = false;
+  var failingList = false;
 
   @override
   Future<void> cancelScheduled(String key) async {
@@ -208,11 +209,10 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
       ids[key] ?? endedIds[key];
 
   @override
-  Future<List<String>> activeIdsIncludingEnded() async => [
-    ...ids.values,
-    ...extraKeys.keys,
-    ...endedIds.values,
-  ];
+  Future<List<String>> activeIdsIncludingEnded() async {
+    if (failingList) throw const LiveUpdateException('list failed');
+    return [...ids.values, ...extraKeys.keys, ...endedIds.values];
+  }
 
   @override
   Future<String?> keyForId(String id) async =>
@@ -282,6 +282,21 @@ void keyedTests() {
       ),
     );
     expect(p.calls, ['end:dup:0']);
+  });
+
+  test('remove throws the first error when listing fails too', () async {
+    p.failingCancel = true;
+    p.failingList = true;
+    await expectLater(
+      LiveUpdates.remove('k'),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.message,
+          'message',
+          'cancel failed',
+        ),
+      ),
+    );
   });
 
   test('includeEnded also returns ended updates still shown', () async {

@@ -89,7 +89,8 @@ abstract class LiveUpdatesPlatform {
     Duration? dismissAfter,
   });
 
-  /// Ids of live updates currently shown.
+  /// Ids of live updates currently running (not ended ones that are still
+  /// shown: see [activeIdsIncludingEnded]).
   Future<List<String>> activeIds();
 
   /// Ids of live updates currently shown, also ones that ended and are

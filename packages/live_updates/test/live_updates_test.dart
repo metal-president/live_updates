@@ -169,6 +169,9 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
   final extraKeys = <String, String>{};
   final calls = <String>[];
 
+  /// Ids whose end fails.
+  final failingEnds = <String>{};
+
   @override
   Future<void> cancelScheduled(String key) async =>
       calls.add('cancelScheduled:$key');
@@ -178,7 +181,11 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
     String id, {
     LiveUpdateContent? finalContent,
     Duration? dismissAfter,
-  }) async => calls.add('end:$id:${dismissAfter?.inSeconds}');
+  }) async {
+    if (failingEnds.contains(id)) throw const LiveUpdateException('failed');
+    calls.add('end:$id:${dismissAfter?.inSeconds}');
+  }
+
   final actionsController = StreamController<(String, String)>.broadcast();
   var counter = 0;
 
@@ -244,6 +251,17 @@ void keyedTests() {
       expect(p.calls, ['end:ended:0']);
     },
   );
+
+  test('remove ends the others when one fails, then throws', () async {
+    p.ids['k'] = 'running';
+    p.extraKeys['dup'] = 'k';
+    p.failingEnds.add('running');
+    await expectLater(
+      LiveUpdates.remove('k'),
+      throwsA(isA<LiveUpdateException>()),
+    );
+    expect(p.calls, ['cancelScheduled:k', 'end:dup:0']);
+  });
 
   test('includeEnded also returns ended updates still shown', () async {
     p.ids['k'] = 'running';

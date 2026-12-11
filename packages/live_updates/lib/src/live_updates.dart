@@ -3,7 +3,8 @@ import 'diagnostics.dart';
 import 'models.dart';
 import 'platform/live_updates_platform.dart';
 
-/// A running live update.
+/// A live update that is running, or one that ended and is still shown
+/// (from [LiveUpdates.find] or [LiveUpdates.active] with `includeEnded`).
 final class LiveUpdate {
   LiveUpdate._(this.id, [this.key]);
 
@@ -405,12 +406,23 @@ abstract final class LiveUpdates {
   /// The dismissal of a live update the user dismissed is not forgotten:
   /// [startOrUpdate] still does not show that key until the app ends it
   /// with [LiveUpdate.end] or calls [endAll].
+  ///
+  /// When removing one fails, the others are still removed, and then the
+  /// first error is thrown.
   static Future<void> remove(String key, {bool includeScheduled = true}) async {
     if (includeScheduled) await _platform.cancelScheduled(key);
+    (Object, StackTrace)? failure;
     for (final id in await _platform.activeIdsIncludingEnded()) {
-      if (await _platform.keyForId(id) == key) {
-        await _platform.end(id, dismissAfter: Duration.zero);
+      try {
+        if (await _platform.keyForId(id) == key) {
+          await _platform.end(id, dismissAfter: Duration.zero);
+        }
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
       }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 

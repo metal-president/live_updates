@@ -1,9 +1,17 @@
 version: 2
+# Version updates wait a week after a release (cooldown), so that a
+# malicious release is likely to be found and removed first. Security
+# updates do not wait.
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows, and the composite actions they use.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -14,6 +22,8 @@ updates:
     directory: /packages/live_updates/android
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       gradle:
         patterns: ["*"]
@@ -26,6 +36,8 @@ updates:
     directory: /packages/live_updates/example/android
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       gradle-example:
         patterns: ["*"]
@@ -39,6 +51,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       pub:
         patterns: ["*"]

@@ -31,7 +31,9 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           cache: true
-      - run: flutter pub get
+      # The lock file must match the pubspecs, and each package must match
+      # the content hash in the lock file.
+      - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed packages tool
       - run: flutter analyze packages tool
       - name: Check README code examples

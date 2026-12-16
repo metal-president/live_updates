@@ -20,8 +20,8 @@ import UIKit
 /// empty results, and `start`, `startOrUpdate` and `update` report an error.
 @objc(LiveUpdatesBridge)
 public final class LiveUpdatesBridge: NSObject {
-  private static var tokenTasks: [String: Task<Void, Never>] = [:]
-  private static var pushToStartTask: Task<Void, Never>?
+  /// Tasks watching the push tokens of each activity (main thread).
+  static var tokenTasks: [String: Task<Void, Never>] = [:]
 
   /// Whether this iOS version supports live_updates (iOS 16.2 or later) and
   /// the app's widget extension can run on it, so started activities show.
@@ -91,8 +91,9 @@ public final class LiveUpdatesBridge: NSObject {
 
   /// Facts about the setup for `LiveUpdates.diagnose()`, as JSON: the iOS
   /// version, the widget extensions, `NSSupportsLiveActivities`, whether
-  /// Live Activities are enabled for the app (iOS 16.2+), the App Group and
-  /// the tap URL scheme. Works on every iOS version the plugin builds for.
+  /// Live Activities are enabled for the app (iOS 16.2+), the App Group, the
+  /// tap URL scheme and how many presses of buttons that open the app wait
+  /// for a listener. Works on every iOS version the plugin builds for.
   @objc public static func diagnosticsJson() -> String {
     let info = Bundle.main.infoDictionary ?? [:]
     let os = ProcessInfo.processInfo.operatingSystemVersion
@@ -113,6 +114,8 @@ public final class LiveUpdatesBridge: NSObject {
     if #available(iOS 16.2, *) {
       facts["activitiesEnabled"] = ActivityAuthorizationInfo().areActivitiesEnabled
     }
+    // Presses of buttons that open the app that no Dart listener took.
+    facts["waitingOpenAppPresses"] = waitingOpenAppPresses
     if let group = info["LiveUpdatesAppGroup"] as? String {
       facts["appGroup"] = group
       facts["appGroupReachable"] =
@@ -341,7 +344,7 @@ public final class LiveUpdatesBridge: NSObject {
   static func endNow(_ activity: Activity<LiveUpdatesAttributes>) async {
     noteEndedByApp(activity.id)
     await activity.end(nil, dismissalPolicy: .immediate)
-    await MainActor.run { tokenTasks.removeValue(forKey: activity.id)?.cancel() }
+    await MainActor.run { forgetToken(of: activity.id) }
   }
 
   /// Whether `activity` is scheduled and has not started yet (iOS 26+).
@@ -488,7 +491,7 @@ public final class LiveUpdatesBridge: NSObject {
           final: finalContent, shown: running ? activity.content : nil, now: Date())
         noteEndedByApp(activity.id)
         await activity.end(content, dismissalPolicy: policy)
-        await MainActor.run { tokenTasks.removeValue(forKey: id)?.cancel() }
+        await MainActor.run { forgetToken(of: id) }
         completion(nil)
       } catch {
         completion(bridged(error))
@@ -547,34 +550,6 @@ public final class LiveUpdatesBridge: NSObject {
       .map(\.id)
   }
 
-  /// Calls `handler` with every push token (hex) of the activity `id`.
-  @objc public static func observePushTokens(
-    _ id: String, handler: @escaping (String) -> Void
-  ) {
-    guard #available(iOS 16.2, *), let activity = find(id) else { return }
-    tokenTasks[id]?.cancel()
-    tokenTasks[id] = Task {
-      for await token in activity.pushTokenUpdates {
-        handler(token.hexString)
-      }
-    }
-  }
-
-  /// Calls `handler` with every push-to-start token (hex). Push-to-start
-  /// needs iOS 17.2: before that no token comes.
-  @objc public static func observePushToStartTokens(_ handler: @escaping (String) -> Void) {
-    guard #available(iOS 17.2, *) else { return }
-    pushToStartTask?.cancel()
-    pushToStartTask = Task {
-      for await token in Activity<LiveUpdatesAttributes>.pushToStartTokenUpdates {
-        handler(token.hexString)
-      }
-    }
-  }
-
-  private static var activityTask: Task<Void, Never>?
-  private static var stateTasks: [String: Task<Void, Never>] = [:]
-
   /// Ends every activity of this app immediately, except scheduled ones
   /// that have not started.
   @objc public static func endAll(_ completion: @escaping () -> Void) {
@@ -583,95 +558,14 @@ public final class LiveUpdatesBridge: NSObject {
       for activity in Activity<LiveUpdatesAttributes>.activities where !isPending(activity) {
         await endNow(activity)
       }
+      // Nothing is shown any more: presses that open the app are stale.
+      await MainActor.run { dropOpenAppPresses(of: nil) }
       completion()
     }
   }
 
-  /// Calls `handler` with `"<state>:<id>"` for activity lifecycle changes:
-  /// `started` (including activities started by push-to-start, and
-  /// scheduled activities when they start), then `active`, `stale`, `ended`
-  /// or `dismissed`. Scheduled activities report nothing before they start.
-  ///
-  /// Each engine (`engineId`) has its own handler, so a background engine
-  /// does not take the events of the app's engine.
-  @objc public static func observeActivities(
-    _ handler: @escaping (String) -> Void, engineId: Int64
-  ) {
-    guard #available(iOS 16.2, *) else { return }
-    onMain {
-      activityHandlers[engineId] = handler
-      guard activityTask == nil else { return }
-      func emit(_ event: String) {
-        DispatchQueue.main.async { activityHandlers.values.forEach { $0(event) } }
-      }
-      // `activityUpdates` can list an activity again (seen when another
-      // activity with its key ends it), so each one is reported once.
-      func emitStarted(_ id: String) {
-        DispatchQueue.main.async {
-          guard startedIds.insert(id).inserted else { return }
-          activityHandlers.values.forEach { $0("started:\(id)") }
-        }
-      }
-      func watch(_ activity: Activity<LiveUpdatesAttributes>) {
-        guard stateTasks[activity.id] == nil else { return }
-        stateTasks[activity.id] = Task {
-          var pending = isPending(activity)
-          for await state in activity.activityStateUpdates {
-            if name(of: state) == "pending" {
-              pending = true
-              continue
-            }
-            // A scheduled activity appears when it starts; one cancelled
-            // before that never appeared.
-            if pending {
-              guard state == .active || state == .stale else { break }
-              pending = false
-              emitStarted(activity.id)
-            }
-            emit("\(name(of: state)):\(activity.id)")
-            // Ended by a push, the system or the user: its push token is of
-            // no more use, so stop watching for new ones (end() does too).
-            if state == .ended || state == .dismissed {
-              await MainActor.run { tokenTasks.removeValue(forKey: activity.id)?.cancel() }
-            }
-            // An ended activity stays listed until it is dismissed.
-            if state == .dismissed { break }
-          }
-        }
-      }
-      Activity<LiveUpdatesAttributes>.activities.forEach {
-        if !isPending($0) { startedIds.insert($0.id) }
-        watch($0)
-      }
-      activityTask = Task {
-        for await activity in Activity<LiveUpdatesAttributes>.activityUpdates {
-          if !isPending(activity) { emitStarted(activity.id) }
-          await MainActor.run { watch(activity) }
-        }
-      }
-    }
-  }
-
-  private static var activityHandlers: [Int64: (String) -> Void] = [:]
-  /// Activities reported as `started` (main thread).
-  private static var startedIds: Set<String> = []
-
-  /// Called when an engine goes away: its isolate's handlers are dead, so
-  /// presses are queued again and taps wait for the next listener.
-  @objc public static func engineDetached(_ engineId: Int64) {
-    onMain {
-      activityHandlers.removeValue(forKey: engineId)
-      tapHandlers.removeValue(forKey: engineId)
-      if actionEngine == engineId {
-        actionHandler = nil
-        actionFilter = nil
-        if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
-      }
-    }
-  }
-
   @available(iOS 16.2, *)
-  private static func name(of state: ActivityState) -> String {
+  static func name(of state: ActivityState) -> String {
     switch state {
     case .active: return "active"
     case .ended: return "ended"
@@ -682,103 +576,69 @@ public final class LiveUpdatesBridge: NSObject {
     }
   }
 
-  private static var actionHandler: ((String) -> Void)?
-  /// Activities whose presses Dart takes; `nil` for all (`onAction`). Other
-  /// presses stay queued for the background handler.
-  private static var actionFilter: Set<String>?
-  private static var actionEngine: Int64 = 0
-  private static var activeObserver: NSObjectProtocol?
+  // MARK: - Delivery to Dart (LiveUpdatesDelivery.swift)
 
-  /// Calls `handler` with `"<activity id>\n<action id>"` for presses of
-  /// `activityIds` (`nil`: all), including
-  /// presses queued while Dart was not listening; other presses stay queued
-  /// for the background handler.
+  /// Calls `handler` with `"<state>:<id>"` for activity lifecycle changes:
+  /// `started` (including activities started by push-to-start, and
+  /// scheduled activities when they start), then `active`, `stale`, `ended`
+  /// or `dismissed`. Scheduled activities report nothing before they start.
+  ///
+  /// Starts since the plugin registered that no app engine has taken are
+  /// given to the first app engine that observes. Each engine (`engineId`)
+  /// has its own handler, so a background engine does not take the events
+  /// of the app's engine.
+  @objc public static func observeActivities(
+    _ handler: @escaping (String) -> Void, engineId: Int64
+  ) { observeActivitiesFromDart(handler, engineId: engineId) }
+
+  /// Calls `handler` with every push token as JSON: `{"type":"pushToStart",
+  /// "value"}` or `{"type":"activity","value","update","key"}`, and
+  /// `{"type":"activity","update"}` when an activity's token is gone. The
+  /// current tokens come first. A token equal to the current one of its
+  /// kind is not repeated.
+  @objc public static func observeTokens(_ handler: @escaping (String) -> Void, engineId: Int64) {
+    observeTokensFromDart(handler, engineId: engineId)
+  }
+
+  /// Calls `handler` with every tap after the launch as JSON:
+  /// `{"update","key","route"}`. Taps that came before an app engine
+  /// observes are given to the first one. Each engine has its own handler.
+  @objc public static func observeTaps(_ handler: @escaping (String) -> Void, engineId: Int64) {
+    observeTapsFromDart(handler, engineId: engineId)
+  }
+
+  /// The tap that launched the app as JSON, as `observeTaps` gives taps, or
+  /// `nil`. Always the same value.
+  @objc public static func launchTap() -> String? { launchTapFromDart() }
+
+  /// Calls `handler` with every press of `activityIds` (`nil`: all) as JSON:
+  /// `{"id","update","action","key","at","openApp"}`, including presses
+  /// queued while Dart was not listening; other presses stay queued for the
+  /// background handler.
   @objc public static func observeActions(
     _ handler: @escaping (String) -> Void, activityIds: [String]?, engineId: Int64
-  ) {
-    onMain {
-      actionHandler = handler
-      actionEngine = engineId
-      actionFilter = activityIds.map(Set.init)
-      // Presses wait while the app is in the background; hand them over
-      // when it comes back.
-      if activeObserver == nil {
-        activeObserver = NotificationCenter.default.addObserver(
-          forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { _ in drainActions() }
-      }
-      drainActions()
-      if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
-    }
-  }
+  ) { observeActionsFromDart(handler, activityIds: activityIds, engineId: engineId) }
 
   /// Limits the presses Dart takes to those of `activityIds` (`nil`: all).
   @objc public static func setActionFilter(_ activityIds: [String]?, engineId: Int64) {
-    onMain {
-      guard actionEngine == engineId else { return }
-      actionFilter = activityIds.map(Set.init)
-      drainActions()
-      if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
-    }
+    setActionFilterFromDart(activityIds, engineId: engineId)
   }
 
   /// Queues presses again that reached Dart but no listener took (it
   /// stopped listening in the meantime), for a listener that takes them or
   /// the background handler.
-  @objc public static func requeueActions(_ presses: [String]) {
-    onMain {
-      // In front: they were pressed before anything queued since.
-      pendingActions = presses + pendingActions
-      drainActions()
-      if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
-    }
-  }
-
-  /// Whether the app's Dart listener takes `press`. Not while the app is in
-  /// the background: it could be suspended mid-handler, so the background
-  /// handler (which the intent waits for) runs it.
-  private static func dartTakes(_ press: String) -> Bool {
-    guard actionHandler != nil, UIApplication.shared.applicationState == .active else {
-      return false
-    }
-    guard let filter = actionFilter else { return true }
-    return filter.contains(String(press.prefix { $0 != "\n" }))
-  }
+  @objc public static func requeueActions(_ presses: [String]) { requeueActionsFromDart(presses) }
 
   /// Stops delivering presses to Dart (nothing listens any more): queued and
-  /// later presses are run by the background handler.
+  /// later presses are run by the background handler, except presses of
+  /// buttons that open the app, which wait for the next listener.
   @objc public static func unobserveActions(_ engineId: Int64) {
-    onMain {
-      guard actionEngine == engineId else { return }
-      actionHandler = nil
-      actionFilter = nil
-      if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
-    }
-  }
-
-  /// Runs `work` on the main thread, where the queue and handlers live.
-  private static func onMain(_ work: @escaping () -> Void) {
-    if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
-  }
-
-  /// Whether presses wait for the background handler (no Dart listener).
-  static var hasQueuedBackgroundActions: Bool {
-    pendingActions.contains { !dartTakes($0) }
-  }
-
-  /// Hands Dart the queued presses it takes; the rest stay queued.
-  static func drainActions() {
-    guard let handler = actionHandler else { return }
-    let pending = pendingActions
-    let taken = pending.filter(dartTakes)
-    guard !taken.isEmpty else { return }
-    pendingActions = pending.filter { !dartTakes($0) }
-    taken.forEach(handler)
+    unobserveActionsFromDart(engineId)
   }
 
   /// Queues a button press and delivers it if Dart listens. Called on the
   /// main thread by `LiveUpdatesActionIntent` (looked up by name, so the
-  /// widget extension does not link the plugin) and for open-app URLs.
+  /// widget extension does not link the plugin).
   ///
   /// Returns a positive number when the background action handler runs the
   /// press: the caller should then wait for a `LiveUpdatesBackgroundDone`
@@ -786,41 +646,22 @@ public final class LiveUpdatesBridge: NSObject {
   @objc(enqueueAction:actionId:)
   @discardableResult
   public static func enqueueAction(_ activityId: String, actionId: String) -> NSNumber {
-    queueAction(activityId, actionId: actionId, startBackground: true)
+    queueAction(activityId, actionId: actionId, openApp: false)
   }
 
-  /// Queues a press. Open-app presses pass `startBackground: false`: the app
-  /// is coming to the foreground and its `onAction` listener handles them.
-  static func queueAction(_ activityId: String, actionId: String, startBackground: Bool)
-    -> NSNumber
-  {
-    // Only accept presses of buttons the activity actually shows.
-    guard #available(iOS 16.2, *),
-      let activity = find(activityId), !isPending(activity),
-      case let state = activity.content.state,
-      state.actions.contains(where: { $0.id == actionId })
-    else { return false }
-    pendingActions.append("\(activityId)\n\(actionId)")
-    drainActions()
-    if !startBackground {
-      // Open-app press: the app's onAction listener should take it. If none
-      // does soon after launch, the background handler runs it instead.
-      DispatchQueue.main.asyncAfter(deadline: .now() + openAppGrace) {
-        drainActions()
-        if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
-      }
-      return 0
-    }
-    guard hasQueuedBackgroundActions, startBackgroundHandler().boolValue else { return 0 }
-    // The intent waits until a run took this press: the next take.
-    return NSNumber(value: takeCount + 1)
+  /// Removes and returns the queued presses for the background handler.
+  @objc public static func takeQueuedActions() -> [String] { takeQueuedActionsFromDart() }
+
+  /// Called by the Dart background action handler before it takes presses:
+  /// its engine gets no starts or taps kept for the app (also when the app
+  /// registers no plugins for that engine, so the plugin never saw it).
+  @objc public static func markBackgroundEngine(_ engineId: Int64) {
+    markBackgroundEngineFromDart(engineId)
   }
 
-  /// How many times the background handler took queued presses.
-  static var takeCount = 0
-
-  /// Time an app opened by a button gets to start listening to `onAction`.
-  private static let openAppGrace: TimeInterval = 5
+  /// Called when an engine goes away: its isolate's handlers are dead, so
+  /// presses are queued again and taps wait for the next listener.
+  @objc public static func engineDetached(_ engineId: Int64) { engineDetachedNow(engineId) }
 
   // MARK: - Background action handler
 
@@ -836,17 +677,6 @@ public final class LiveUpdatesBridge: NSObject {
   /// Raw callback handle of the background handler, or 0.
   @objc public static func backgroundActionHandler() -> Int64 {
     (storedValue(handlerName) as? NSNumber)?.int64Value ?? 0
-  }
-
-  /// Removes and returns queued presses as `"<activity id>\n<action id>"`.
-  @objc public static func takeQueuedActions() -> [String] {
-    // The queue is also written on the main thread (enqueueAction).
-    guard Thread.isMainThread else { return DispatchQueue.main.sync { takeQueuedActions() } }
-    let pending = pendingActions
-    // Presses a Dart listener of the app takes are left to it.
-    pendingActions = pending.filter(dartTakes)
-    takeCount += 1
-    return pending.filter { !dartTakes($0) }
   }
 
   /// Called by the background engine when the handler finished.
@@ -868,22 +698,8 @@ public final class LiveUpdatesBridge: NSObject {
     return started
   }
 
-  private static var tapHandlers: [Int64: (String) -> Void] = [:]
-  private static var pendingRoutes: [String] = []
-
-  /// Calls `handler` with the route of every tap, including a tap that
-  /// launched the app before Dart subscribed. Each engine has its own.
-  @objc public static func observeTaps(_ handler: @escaping (String) -> Void, engineId: Int64) {
-    onMain {
-      tapHandlers[engineId] = handler
-      let pending = pendingRoutes
-      pendingRoutes.removeAll()
-      pending.forEach(handler)
-    }
-  }
-
   @available(iOS 16.2, *)
-  private static func find(_ id: String) -> Activity<LiveUpdatesAttributes>? {
+  static func find(_ id: String) -> Activity<LiveUpdatesAttributes>? {
     Activity<LiveUpdatesAttributes>.activities.first { $0.id == id }
   }
 }
@@ -984,50 +800,6 @@ struct Payload: Decodable {
         body: LocalizedStringResource(stringLiteral: $0.body),
         sound: $0.sound.map { .named($0) } ?? .default)
     }
-  }
-}
-
-extension Data {
-  fileprivate var hexString: String { map { String(format: "%02x", $0) }.joined() }
-}
-
-// MARK: - Taps
-
-extension LiveUpdatesBridge {
-  /// URL scheme used by the widget template's `widgetURL`:
-  /// `liveupdates-<app bundle id>://tap?route=<percent-encoded route>`.
-  /// It is unique per app; `create ios` registers it in Info.plist.
-  static var tapScheme: String { "liveupdates-" + (Bundle.main.bundleIdentifier ?? "") }
-
-  /// Returns `true` if `url` is a live_updates tap URL.
-  @discardableResult
-  static func handleURL(_ url: URL) -> Bool {
-    guard #available(iOS 16.2, *) else { return false }
-    guard url.scheme?.lowercased() == tapScheme.lowercased() else { return false }
-    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-    func item(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
-    if url.host == "action", let activity = item("activity"), let action = item("action") {
-      // URL schemes are not authenticated: only accept an open-app action
-      // that the activity actually shows, so other apps cannot forge presses.
-      guard
-        let shown = find(activity), !isPending(shown),
-        case let state = shown.content.state,
-        state.actions.contains(where: { $0.id == action && $0.opensApp })
-      else { return true }
-      queueAction(activity, actionId: action, startBackground: false)
-      return true
-    }
-    guard url.host == "tap", let route = item("route") else { return false }
-    // URL schemes are not authenticated: only deliver a route that one of the
-    // app's activities actually carries, so other apps cannot inject routes.
-    // Not a scheduled activity's route: it is not shown yet.
-    guard
-      Activity<LiveUpdatesAttributes>.activities.contains(where: {
-        $0.content.state.route == route && !isPending($0)
-      })
-    else { return true }
-    if tapHandlers.isEmpty { pendingRoutes.append(route) } else { tapHandlers.values.forEach { $0(route) } }
-    return true
   }
 }
 

@@ -603,12 +603,15 @@ final class LiveUpdateAction {
   /// Button label.
   final String title;
 
-  /// Opens the app when pressed. Otherwise the press is handled in the
-  /// background: through a `LiveActivityIntent` on iOS and a broadcast on
-  /// Android. It reaches [LiveUpdates.onAction] (or that update's
-  /// [LiveUpdate.actions]) while the app is in the foreground; otherwise the
-  /// background action handler runs it (without one, it waits until the app
-  /// listens in the foreground).
+  /// Opens the app when pressed. The press then waits until the app listens
+  /// to [LiveUpdates.onAction] (or that update's [LiveUpdate.actions]); it
+  /// never goes to the background action handler.
+  ///
+  /// Otherwise the press is handled in the background: through a
+  /// `LiveActivityIntent` on iOS and a broadcast on Android. It reaches
+  /// [LiveUpdates.onAction] (or that update's [LiveUpdate.actions]) while the
+  /// app is in the foreground; otherwise the background action handler runs
+  /// it (without one, it waits until the app listens in the foreground).
   final bool opensApp;
 
   /// Requires the device to be unlocked before a background press is
@@ -657,10 +660,24 @@ final class LiveUpdateAction {
 }
 
 /// A press of a [LiveUpdateAction].
+///
+/// A press is delivered at least once: in rare cases (for example when the
+/// app is stopped while handling it) the same press comes again. Use [id]
+/// to recognize it, such as an idempotency key for a request to your
+/// server.
 @immutable
 final class LiveUpdateActionEvent {
   /// Creates an event.
-  const LiveUpdateActionEvent({required this.updateId, required this.actionId});
+  const LiveUpdateActionEvent({
+    required this.id,
+    required this.updateId,
+    required this.actionId,
+    this.key,
+    required this.pressedAt,
+  });
+
+  /// Identifies this press, unique per press on the device.
+  final String id;
 
   /// [LiveUpdate.id] of the update the button belongs to.
   final String updateId;
@@ -668,17 +685,61 @@ final class LiveUpdateActionEvent {
   /// [LiveUpdateAction.id] of the pressed button.
   final String actionId;
 
+  /// [LiveUpdate.key] of the update the button belongs to, as the platform
+  /// knew it when the button was pressed, or `null` for an update started
+  /// without a key.
+  final String? key;
+
+  /// When the button was pressed.
+  final DateTime pressedAt;
+
   @override
   bool operator ==(Object other) =>
       other is LiveUpdateActionEvent &&
+      other.id == id &&
       other.updateId == updateId &&
-      other.actionId == actionId;
+      other.actionId == actionId &&
+      other.key == key &&
+      other.pressedAt == pressedAt;
 
   @override
-  int get hashCode => Object.hash(updateId, actionId);
+  int get hashCode => Object.hash(id, updateId, actionId, key, pressedAt);
 
   @override
+  // The key may be your own id, such as an order number: keep it out of logs.
   String toString() => 'LiveUpdateActionEvent($updateId, $actionId)';
+}
+
+/// A tap on a live update, outside its buttons ([LiveUpdates.onTap],
+/// [LiveUpdates.launchTap]).
+@immutable
+final class LiveUpdateTap {
+  /// Creates a tap.
+  const LiveUpdateTap({required this.updateId, this.key, this.route});
+
+  /// [LiveUpdate.id] of the tapped update.
+  final String updateId;
+
+  /// [LiveUpdate.key] of the tapped update, or `null` for an update started
+  /// without a key.
+  final String? key;
+
+  /// [LiveUpdateContent.route] of the content the update showed, if any.
+  final String? route;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveUpdateTap &&
+      other.updateId == updateId &&
+      other.key == key &&
+      other.route == route;
+
+  @override
+  int get hashCode => Object.hash(updateId, key, route);
+
+  @override
+  // The key and route may hold your own ids: keep them out of logs.
+  String toString() => 'LiveUpdateTap($updateId)';
 }
 
 /// An icon for [LiveUpdateContent.icon], [IosLiveUpdateOptions.icon],
@@ -1958,6 +2019,70 @@ final class LiveUpdatePushToken {
   @override
   // The token is a credential for pushing to this device: keep it out of logs.
   String toString() => 'LiveUpdatePushToken(<redacted>)';
+}
+
+/// What a [LiveUpdateToken] is for.
+///
+/// New values may be added in minor releases: give a `switch` over it a
+/// default branch.
+enum LiveUpdateTokenType {
+  /// Firebase Installation ID of this app instance, the recommended FCM send
+  /// target. Only from `LiveUpdatesFcm.tokens` of the `live_updates_fcm`
+  /// package.
+  fcmInstallationId,
+
+  /// Legacy FCM registration token. Only from `LiveUpdatesFcm.tokens` of the
+  /// `live_updates_fcm` package, with `includeRegistrationToken: true`.
+  fcmRegistrationToken,
+
+  /// iOS push-to-start token: starts a Live Activity remotely (iOS 17.2+).
+  pushToStart,
+
+  /// iOS push token of one running Live Activity, started with
+  /// `pushUpdates: true`: updates or ends it.
+  activity,
+}
+
+/// A token to register with your server, from [LiveUpdates.tokens].
+@immutable
+final class LiveUpdateToken {
+  /// Creates a token.
+  const LiveUpdateToken({
+    required this.type,
+    required this.value,
+    this.updateId,
+    this.key,
+  });
+
+  /// What the token is for.
+  final LiveUpdateTokenType type;
+
+  /// The token. APNs tokens are lowercase hex; FCM values are opaque
+  /// strings.
+  final String value;
+
+  /// [LiveUpdate.id] for [LiveUpdateTokenType.activity] tokens, else `null`.
+  final String? updateId;
+
+  /// [LiveUpdate.key] of that update, so your server can address it by your
+  /// own id (the same id Android uses as `live_updates_id`).
+  final String? key;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveUpdateToken &&
+      other.type == type &&
+      other.value == value &&
+      other.updateId == updateId &&
+      other.key == key;
+
+  @override
+  int get hashCode => Object.hash(type, value, updateId, key);
+
+  @override
+  // Tokens are credentials for pushing to this device: keep them out of logs.
+  String toString() =>
+      'LiveUpdateToken(${type.name}${updateId == null ? '' : ', $updateId'})';
 }
 
 /// Why a [LiveUpdateException] was thrown, in terms shared by both

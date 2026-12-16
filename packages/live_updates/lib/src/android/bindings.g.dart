@@ -40,7 +40,7 @@ const _$jniVersionCheck = jni$_.JniVersionCheck(1, 2);
 
 /// from: `com.t_tech_app.live_updates.LiveUpdatesBridge$ActionListener`
 ///
-/// Receives button presses.
+/// Receives button presses as JSON.
 extension type LiveUpdatesBridge$ActionListener._(jni$_.JObject _$this)
     implements jni$_.JObject {
   static final _class = jni$_.JClass.forName(
@@ -79,11 +79,8 @@ extension type LiveUpdatesBridge$ActionListener._(jni$_.JObject _$this)
     try {
       final $d = $i.methodDescriptor.toDartString(releaseOriginal: true);
       final $a = $i.args;
-      if ($d == r'onAction(Ljava/lang/String;Ljava/lang/String;)V') {
-        _$impls[$p]!.onAction(
-          ($a![0] as jni$_.JString),
-          ($a![1] as jni$_.JString),
-        );
+      if ($d == r'onAction(Ljava/lang/String;)V') {
+        _$impls[$p]!.onAction(($a![0] as jni$_.JString));
         return jni$_.nullptr;
       }
     } catch (e) {
@@ -112,10 +109,7 @@ extension type LiveUpdatesBridge$ActionListener._(jni$_.JObject _$this)
       r'com.t_tech_app.live_updates.LiveUpdatesBridge$ActionListener',
       $p,
       _$invokePointer,
-      [
-        if ($impl.onAction$async)
-          r'onAction(Ljava/lang/String;Ljava/lang/String;)V',
-      ],
+      [if ($impl.onAction$async) r'onAction(Ljava/lang/String;)V'],
     );
     final $a = $p.sendPort.nativePort;
     _$impls[$a] = $impl;
@@ -133,10 +127,7 @@ extension type LiveUpdatesBridge$ActionListener._(jni$_.JObject _$this)
 extension LiveUpdatesBridge$ActionListener$$Methods
     on LiveUpdatesBridge$ActionListener {
   static final _id_onAction = LiveUpdatesBridge$ActionListener._class
-      .instanceMethodId(
-        r'onAction',
-        r'(Ljava/lang/String;Ljava/lang/String;)V',
-      );
+      .instanceMethodId(r'onAction', r'(Ljava/lang/String;)V');
 
   static final _onAction =
       jni$_.ProtectedJniExtensions.lookup<
@@ -144,9 +135,7 @@ extension LiveUpdatesBridge$ActionListener$$Methods
               jni$_.JThrowablePtr Function(
                 jni$_.Pointer<jni$_.Void>,
                 jni$_.JMethodIDPtr,
-                jni$_.VarArgs<
-                  (jni$_.Pointer<jni$_.Void>, jni$_.Pointer<jni$_.Void>)
-                >,
+                jni$_.VarArgs<(jni$_.Pointer<jni$_.Void>,)>,
               )
             >
           >('globalEnv_CallVoidMethod')
@@ -155,48 +144,43 @@ extension LiveUpdatesBridge$ActionListener$$Methods
               jni$_.Pointer<jni$_.Void>,
               jni$_.JMethodIDPtr,
               jni$_.Pointer<jni$_.Void>,
-              jni$_.Pointer<jni$_.Void>,
             )
           >();
 
-  /// from: `public abstract void onAction(java.lang.String updateId, java.lang.String actionId)`
-  void onAction(jni$_.JString updateId, jni$_.JString actionId) {
+  /// from: `public abstract void onAction(java.lang.String press)`
+  void onAction(jni$_.JString press) {
     final _$$selfRef = reference;
-    final _$updateId = updateId.reference;
-    final _$actionId = actionId.reference;
+    final _$press = press.reference;
     _onAction(
       _$$selfRef.nonNullPointer,
       _id_onAction.pointer,
-      _$updateId.pointer,
-      _$actionId.pointer,
+      _$press.pointer,
     ).check();
   }
 }
 
 abstract base mixin class $LiveUpdatesBridge$ActionListener {
   factory $LiveUpdatesBridge$ActionListener({
-    required void Function(jni$_.JString updateId, jni$_.JString actionId)
-    onAction,
+    required void Function(jni$_.JString press) onAction,
     core$_.bool onAction$async,
   }) = _$LiveUpdatesBridge$ActionListener;
 
-  void onAction(jni$_.JString updateId, jni$_.JString actionId);
+  void onAction(jni$_.JString press);
   core$_.bool get onAction$async => false;
 }
 
 final class _$LiveUpdatesBridge$ActionListener
     with $LiveUpdatesBridge$ActionListener {
   _$LiveUpdatesBridge$ActionListener({
-    required void Function(jni$_.JString updateId, jni$_.JString actionId)
-    onAction,
+    required void Function(jni$_.JString press) onAction,
     this.onAction$async = false,
   }) : _onAction = onAction;
 
-  final void Function(jni$_.JString updateId, jni$_.JString actionId) _onAction;
+  final void Function(jni$_.JString press) _onAction;
   final core$_.bool onAction$async;
 
-  void onAction(jni$_.JString updateId, jni$_.JString actionId) {
-    return _onAction(updateId, actionId);
+  void onAction(jni$_.JString press) {
+    return _onAction(press);
   }
 }
 
@@ -528,7 +512,7 @@ final class $LiveUpdatesBridge$ResultListener$Type$
 
 /// from: `com.t_tech_app.live_updates.LiveUpdatesBridge$RouteListener`
 ///
-/// Receives routes from notification taps.
+/// Receives taps as JSON.
 extension type LiveUpdatesBridge$RouteListener._(jni$_.JObject _$this)
     implements jni$_.JObject {
   static final _class = jni$_.JClass.forName(
@@ -1305,6 +1289,42 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     ).check();
   }
 
+  static final _id_markBackgroundEngine = _class.staticMethodId(
+    r'markBackgroundEngine',
+    r'(J)V',
+  );
+
+  static final _markBackgroundEngine =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Int64,)>,
+              )
+            >
+          >('globalEnv_CallStaticVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              core$_.int,
+            )
+          >();
+
+  /// from: `static public void markBackgroundEngine(long engineId)`
+  ///
+  /// Called by the Dart background action handler before it takes presses: its engine gets no
+  /// starts or taps kept for the app (also when the plugin did not see it start).
+  static void markBackgroundEngine(core$_.int engineId) {
+    final _$$classRef = _class.reference;
+    _markBackgroundEngine(
+      _$$classRef.pointer,
+      _id_markBackgroundEngine.pointer,
+      engineId,
+    ).check();
+  }
+
   static final _id_setBackgroundActionHandler = _class.staticMethodId(
     r'setBackgroundActionHandler',
     r'(JJ)V',
@@ -1567,6 +1587,39 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     return _imageDirectory(
       _$$classRef.pointer,
       _id_imageDirectory.pointer,
+    ).object<jni$_.JString?>();
+  }
+
+  static final _id_launchTap = _class.staticMethodId(
+    r'launchTap',
+    r'()Ljava/lang/String;',
+  );
+
+  static final _launchTap =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+              )
+            >
+          >('globalEnv_CallStaticObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+            )
+          >();
+
+  /// from: `static public java.lang.String launchTap()`
+  /// The returned object must be released after use, by calling the [release] method.
+  ///
+  /// The tap that launched the app, as JSON.
+  static jni$_.JString? launchTap() {
+    final _$$classRef = _class.reference;
+    return _launchTap(
+      _$$classRef.pointer,
+      _id_launchTap.pointer,
     ).object<jni$_.JString?>();
   }
 

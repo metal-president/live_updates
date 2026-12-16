@@ -12,7 +12,7 @@ import io.flutter.plugin.common.PluginRegistry
  *
  * All functionality is exposed to Dart through JNIgen-generated bindings to
  * [LiveUpdatesBridge], not through platform channels. The plugin only provides
- * the context, the activity, tap intents and permission results.
+ * the context, the engines, the activity, tap intents and permission results.
  */
 class LiveUpdatesPlugin :
     FlutterPlugin,
@@ -20,9 +20,15 @@ class LiveUpdatesPlugin :
     PluginRegistry.NewIntentListener,
     PluginRegistry.RequestPermissionsResultListener {
     private var binding: ActivityPluginBinding? = null
+    private var engineId = 0L
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        LiveUpdatesBridge.engineAttached(binding.applicationContext)
+        engineId = binding.engineId
+        LiveUpdatesBridge.engineAttached(
+            binding.applicationContext,
+            binding.engineId,
+            LiveUpdatesBackgroundRunner.registeringPlugins,
+        )
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -34,7 +40,10 @@ class LiveUpdatesPlugin :
         LiveUpdatesBridge.activity = binding.activity
         binding.addOnNewIntentListener(this)
         binding.addRequestPermissionsResultListener(this)
-        LiveUpdatesBridge.handleIntent(binding.activity.intent)
+        // The intent that started the activity: a tap there is the launch tap
+        // of this engine's Dart program.
+        LiveUpdatesBridge.activityAttached(engineId)
+        LiveUpdatesBridge.handleIntent(binding.activity.intent, true)
         // Presses queued while the app was in the background.
         LiveUpdatesBridge.deliverQueuedActions()
     }
@@ -59,7 +68,7 @@ class LiveUpdatesPlugin :
     override fun onDetachedFromActivityForConfigChanges() = detach()
 
     override fun onNewIntent(intent: Intent): Boolean {
-        LiveUpdatesBridge.handleIntent(intent)
+        LiveUpdatesBridge.handleIntent(intent, false)
         return false
     }
 

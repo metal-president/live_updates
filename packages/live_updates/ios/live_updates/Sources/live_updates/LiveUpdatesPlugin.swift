@@ -9,7 +9,8 @@ import UIKit
 ///
 /// All functionality is exposed to Dart through FFIgen-generated Objective-C
 /// bindings to `LiveUpdatesBridge`, not through platform channels. The plugin
-/// only listens for tap URLs opened from a Live Activity.
+/// starts watching activities when it registers and listens for tap URLs
+/// opened from a Live Activity.
 public class LiveUpdatesPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
   /// Registers plugins for the headless engine that runs the background
   /// action handler, so the handler can use plugins with platform channels.
@@ -33,6 +34,10 @@ public class LiveUpdatesPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDe
     // Every engine: tell the bridge when it goes away, so the handlers of its
     // dead isolate are dropped.
     registrar.publish(LiveUpdatesEngineWatcher(engineId: registrar.engineIdentifier))
+    // Watch activities from now on, before Dart runs, so starts, tokens,
+    // taps and presses during the launch are kept for the app.
+    LiveUpdatesBridge.engineAttached(
+      registrar.engineIdentifier, background: LiveUpdatesBackgroundRunner.registeringPlugins)
     // Background engines register plugins again; the URL handling delegate
     // is process-wide, so it is added only once, by an app engine (a
     // headless engine never receives scene callbacks).

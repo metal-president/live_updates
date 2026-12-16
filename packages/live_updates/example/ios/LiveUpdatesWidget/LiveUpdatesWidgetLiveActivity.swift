@@ -7,7 +7,7 @@ import WidgetKit
 // building blocks. Raise it only after making the changes that the
 // live_updates README ("Upgrading the layout file") gives for that version,
 // and run `create ios` again after changing the expanded leading region.
-// live_updates layout version: 2
+// live_updates layout version: 3
 
 /// Live Activity UI for live_updates. Generated once by
 /// `dart run live_updates:create ios` and yours to edit: running
@@ -46,7 +46,7 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
         }
       }
       .padding()
-      .widgetURL(state.liveUpdatesTapURL)
+      .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
     } dynamicIsland: { context in
       let state = context.state.liveUpdatesShown(isStale: context.isStale)
       return DynamicIsland {
@@ -74,7 +74,7 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
         LiveUpdatesMinimal(state: state)
       }
       .keylineTint(state.liveUpdatesKeylineTint)
-      .widgetURL(state.liveUpdatesTapURL)
+      .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
     }
   }
 }

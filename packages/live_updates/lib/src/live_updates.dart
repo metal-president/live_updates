@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'background.dart';
 import 'diagnostics.dart';
 import 'models.dart';
@@ -73,13 +75,36 @@ final class LiveUpdate {
         null => null,
       };
 
-  /// Lifecycle changes of this live update, such as the user dismissing it or
-  /// the update becoming stale at [LiveUpdateContent.endAt].
-  Stream<LiveUpdateState> get states => _platform.events
-      .where((e) => e.$1 == id)
-      .map((e) => _stateFromName(e.$2))
-      .where((s) => s != null)
-      .cast<LiveUpdateState>();
+  /// The state of this live update: first its current state (as [state]
+  /// reports it, unless a change arrives first), then each change, such as
+  /// the user dismissing it or the update becoming stale at
+  /// [LiveUpdateContent.endAt]. A state is not repeated.
+  ///
+  /// Nothing comes for an update the platform no longer knows (see
+  /// [state]).
+  Stream<LiveUpdateState> get states => Stream.multi((controller) {
+    LiveUpdateState? last;
+    var changed = false;
+    void emit(LiveUpdateState state) {
+      if (state == last) return;
+      last = state;
+      controller.add(state);
+    }
+
+    // Listens before reading the current state, so a change made in
+    // between is not missed; the current state no longer counts then.
+    final subscription = _platform.events.where((e) => e.$1 == id).listen((e) {
+      final state = _stateFromName(e.$2);
+      if (state == null) return;
+      changed = true;
+      emit(state);
+    }, onError: controller.addError);
+    _platform.stateForId(id).then((name) {
+      final state = name == null ? null : _stateFromName(name);
+      if (!changed && state != null) emit(state);
+    }, onError: controller.addError);
+    controller.onCancel = subscription.cancel;
+  });
 
   /// Presses of this update's buttons ([LiveUpdateContent.actions]).
   ///
@@ -87,13 +112,41 @@ final class LiveUpdate {
   /// of the background action handler. Presses of other updates go to
   /// [LiveUpdates.onAction] if it is listened to, else to the background
   /// handler.
-  Stream<String> get actions =>
-      _platform.actions(updateId: id).map((e) => e.$2);
+  Stream<LiveUpdateActionEvent> get actions => _platform.actions(updateId: id);
 
   /// Per-activity APNs push tokens (iOS only, empty elsewhere). A new
   /// listener first receives the current token, if one is known. Requires
-  /// starting with `pushUpdates: true`.
-  Stream<LiveUpdatePushToken> get pushTokens => _platform.pushTokens(id);
+  /// starting with `pushUpdates: true`. The stream is done once the update
+  /// ends or is dismissed. [LiveUpdates.tokens] has the tokens of every
+  /// update in one stream.
+  Stream<LiveUpdatePushToken> get pushTokens => Stream.multi((controller) {
+    late final StreamSubscription<Object?> tokens;
+    late final StreamSubscription<Object?> ends;
+    var closed = false;
+    Future<void> close() async {
+      if (closed) return;
+      closed = true;
+      await Future.wait([tokens.cancel(), ends.cancel()]);
+      await controller.close();
+    }
+
+    ends = _platform.events
+        .where((e) => e.$1 == id && (e.$2 == 'ended' || e.$2 == 'dismissed'))
+        .listen((_) => close());
+    tokens = _platform.tokens
+        .where(
+          (t) => t.type == LiveUpdateTokenType.activity && t.updateId == id,
+        )
+        .listen(
+          (t) => controller.add(LiveUpdatePushToken(t.value)),
+          onError: controller.addError,
+        );
+    // One that already ended gets no more tokens.
+    _platform.stateForId(id).then((name) {
+      if (name == null || name == 'ended' || name == 'dismissed') close();
+    }, onError: controller.addError);
+    controller.onCancel = () => Future.wait([tokens.cancel(), ends.cancel()]);
+  });
 
   @override
   bool operator ==(Object other) => other is LiveUpdate && other.id == id;
@@ -332,9 +385,12 @@ abstract final class LiveUpdates {
   /// Presses made while it was in the background are run by the background
   /// action handler, or, without one, delivered here once the app listens in
   /// the foreground.
-  static Stream<LiveUpdateActionEvent> get onAction => _platform.actions().map(
-    (e) => LiveUpdateActionEvent(updateId: e.$1, actionId: e.$2),
-  );
+  ///
+  /// Presses of buttons that open the app ([LiveUpdateAction.opensApp]) are
+  /// always delivered here (or to that update's [LiveUpdate.actions]), never
+  /// to the background action handler: they wait until the app listens,
+  /// however long it takes to start.
+  static Stream<LiveUpdateActionEvent> get onAction => _platform.actions();
 
   /// Runs [handler] for button presses made while the app is in the
   /// background or not running: the plugin starts a headless Flutter engine,
@@ -344,8 +400,8 @@ abstract final class LiveUpdates {
   /// `@pragma('vm:entry-point')`. It has a few seconds to finish (the system
   /// limits background work). It also runs while the app is open for presses
   /// that no [onAction] (or that update's [LiveUpdate.actions]) listener
-  /// takes, and for an open-app press that no listener takes within a few
-  /// seconds of the launch.
+  /// takes. Presses of buttons that open the app ([LiveUpdateAction.opensApp])
+  /// never reach it: they wait for those listeners.
   ///
   /// Buttons can be pressed on the Lock Screen, so the handler may run
   /// without the device being unlocked. Make destructive actions require an
@@ -384,9 +440,73 @@ abstract final class LiveUpdates {
   /// Live updates that appear while the app runs, including ones started by
   /// a push-to-start notification (iOS), a remote payload (Android) or a
   /// schedule ([schedule]) when its time comes.
-  static Stream<LiveUpdate> get onStarted => _platform.events
-      .where((e) => e.$2 == 'started')
-      .asyncMap((e) async => LiveUpdate._(e.$1, await _keyOrNull(e.$1)));
+  ///
+  /// Starts made before anything listens are delivered to the first
+  /// listener. Ones that were already running when the app started are not
+  /// reported: list them with [active], or use [watchActive], which covers
+  /// both.
+  static Stream<LiveUpdate> get onStarted => _platform.startedIds.asyncMap(
+    (id) async => LiveUpdate._(id, await _keyOrNull(id)),
+  );
+
+  /// The running live updates ([active]): first the current list, then the
+  /// list again each time one starts or ends. With [includeEnded], also
+  /// those that ended and are still shown. When one of those is removed,
+  /// the list comes again on iOS; Android reports no event for that, so
+  /// read [active] again where it matters, for example when the app
+  /// resumes.
+  ///
+  /// It does not miss a start or an end that happens while it reads the
+  /// list. A list equal to the previous one is not repeated.
+  static Stream<List<LiveUpdate>> watchActive({bool includeEnded = false}) =>
+      Stream.multi((controller) {
+        List<LiveUpdate>? last;
+        var reading = false;
+        var again = false;
+        var cancelled = false;
+        Future<void> read() async {
+          if (reading) {
+            again = true;
+            return;
+          }
+          reading = true;
+          try {
+            do {
+              again = false;
+              final list = await active(includeEnded: includeEnded);
+              if (cancelled) return;
+              if (last == null || !_sameUpdates(last!, list)) {
+                last = list;
+                controller.add(List.unmodifiable(list));
+              }
+            } while (again && !cancelled);
+          } on Object catch (error, stackTrace) {
+            if (!cancelled) controller.addError(error, stackTrace);
+          } finally {
+            reading = false;
+          }
+        }
+
+        // Listens before the first read, so nothing that happens during it
+        // is missed.
+        final subscription = _platform.events.listen(
+          (_) => read(),
+          onError: controller.addError,
+        );
+        read();
+        controller.onCancel = () {
+          cancelled = true;
+          return subscription.cancel();
+        };
+      });
+
+  static bool _sameUpdates(List<LiveUpdate> a, List<LiveUpdate> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id || a[i].key != b[i].key) return false;
+    }
+    return true;
+  }
 
   static Future<String?> _keyOrNull(String id) async {
     try {
@@ -636,11 +756,37 @@ abstract final class LiveUpdates {
 
   /// iOS push-to-start tokens (iOS 17.2+, empty elsewhere). A new listener
   /// first receives the current token, if one is known.
-  static Stream<LiveUpdatePushToken> get pushToStartTokens =>
-      _platform.pushToStartTokens;
+  static Stream<LiveUpdatePushToken> get pushToStartTokens => _platform.tokens
+      .where((t) => t.type == LiveUpdateTokenType.pushToStart)
+      .map((t) => LiveUpdatePushToken(t.value));
 
-  /// Routes from taps on a live update ([LiveUpdateContent.route]).
-  static Stream<String> get onTap => _platform.taps;
+  /// Every iOS push token in one stream, to register with your server: the
+  /// push-to-start token ([pushToStartTokens]) and the token of each running
+  /// live update started with `pushUpdates: true` ([LiveUpdate.pushTokens]),
+  /// with the update's id and key. Empty on other platforms.
+  ///
+  /// The plugin watches for tokens from the app's start, also of updates
+  /// started by push-to-start or a schedule, so none is missed however late
+  /// this is listened to. A new listener first receives the current tokens,
+  /// then each new one. A token equal to the current one of its kind is not
+  /// repeated, so the server can store the latest per device, key and
+  /// [LiveUpdateToken.type].
+  static Stream<LiveUpdateToken> get tokens => _platform.tokens;
+
+  /// Taps on a live update, outside its buttons, made
+  /// while the app runs. The tap that launched the app comes from
+  /// [launchTap] instead. Taps made before anything listens are delivered to
+  /// the first listener.
+  ///
+  /// On iOS, a tap on an update without a [LiveUpdateContent.route] is
+  /// reported only with a layout file made by `create ios` of version 0.8.0
+  /// or later (see `diagnose()`).
+  static Stream<LiveUpdateTap> get onTap => _platform.taps;
+
+  /// The tap that launched the app, or `null` when the app was not launched
+  /// by a tap on a live update. It returns the same tap every time, so every
+  /// part of the app (a router, analytics) can read it.
+  static Future<LiveUpdateTap?> launchTap() => _platform.launchTap();
 
   /// Applies a remote payload received by the app on Android, for example
   /// from an FCM data message, and returns whether it was a live_updates

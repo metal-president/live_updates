@@ -9,8 +9,6 @@ import 'package:live_updates/live_updates.dart';
 
 import 'src/tokens.dart';
 
-export 'src/tokens.dart' show LiveUpdatesToken, LiveUpdatesTokenType;
-
 /// Connects FCM data messages to [LiveUpdates].
 ///
 /// Android: FCM data messages carrying `live_updates_*` keys start, update
@@ -42,22 +40,22 @@ abstract final class LiveUpdatesFcm {
 
   /// Every token your server needs, as one stream:
   ///
-  /// - the Firebase Installation ID ([LiveUpdatesTokenType.fcmInstallationId],
+  /// - the Firebase Installation ID ([LiveUpdateTokenType.fcmInstallationId],
   ///   send to it with `message.fid`) whenever FCM reports a registration:
   ///   at startup (unless auto-init is off, possibly before you listen),
   ///   after each `FirebaseMessaging.instance.register()` call and when the
   ///   ID changes; call `register()` after listening,
   /// - optionally the legacy registration token
-  ///   ([LiveUpdatesTokenType.fcmRegistrationToken], `message.token`) when
+  ///   ([LiveUpdateTokenType.fcmRegistrationToken], `message.token`) when
   ///   [includeRegistrationToken] is `true`. Firebase only issues it while
   ///   installation IDs are turned off; with them on, the stream reports an
   ///   error for it instead,
-  /// - on iOS, the push-to-start token and the push token of each live
-  ///   update that is running or starts later (those started with
-  ///   `pushUpdates: true`).
+  /// - on iOS, the tokens of [LiveUpdates.tokens]: the push-to-start token
+  ///   and the push token of each live update that is running or starts
+  ///   later (those started with `pushUpdates: true`).
   ///
-  /// Send each [LiveUpdatesToken] to your server and keep the latest per
-  /// [LiveUpdatesToken.type] (and [LiveUpdatesToken.updateId]). Tokens let
+  /// Send each [LiveUpdateToken] to your server and keep the latest per
+  /// [LiveUpdateToken.type] (and [LiveUpdateToken.key]). Tokens let
   /// anyone holding them push to this device: send them over an
   /// authenticated connection and do not log them.
   ///
@@ -65,7 +63,7 @@ abstract final class LiveUpdatesFcm {
   /// LiveUpdatesFcm.tokens().listen(api.registerToken, onError: report);
   /// await FirebaseMessaging.instance.register();
   /// ```
-  static Stream<LiveUpdatesToken> tokens({
+  static Stream<LiveUpdateToken> tokens({
     FirebaseMessaging? messaging,
     bool includeRegistrationToken = false,
   }) {

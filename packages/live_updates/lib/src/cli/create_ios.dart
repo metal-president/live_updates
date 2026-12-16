@@ -113,18 +113,20 @@ Future<int> createIos({
   if (layoutVersion != null && stated != null && stated > layoutVersion) {
     stdout.writeln(
       '\nYour ${name}LiveActivity.swift states layout version $stated but '
-      'does not call LiveUpdatesExpandedLeading(state: state) (in '
-      'DynamicIslandExpandedRegion(.leading)), so it is recorded as layout '
-      'version $layoutVersion. See "Upgrading the layout file" in the '
-      'live_updates README.',
+      'does not ${layoutVersionNeeds(layoutVersion + 1)}, so it is recorded '
+      'as layout version $layoutVersion. See "Upgrading the layout file" in '
+      'the live_updates README.',
     );
   } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
+    final adds = [
+      if (layoutVersion < 2) 'IosLiveUpdateOptions.expandedLeading',
+      'taps on live updates without a route (LiveUpdates.onTap)',
+    ];
     stdout.writeln(
       '\nNote: your ${name}LiveActivity.swift is layout version '
-      '$layoutVersion. Nothing changes for your app; only '
-      'IosLiveUpdateOptions.expandedLeading needs layout version '
-      '$iosWidgetLayoutVersion. To use it, see "Upgrading the layout file" '
-      'in the live_updates README.',
+      '$layoutVersion. Your app works as before; layout version '
+      '$iosWidgetLayoutVersion adds ${adds.join(' and ')}. See "Upgrading '
+      'the layout file" in the live_updates README.',
     );
   }
 
@@ -256,13 +258,15 @@ bool _plistBuddy(String command, String plist) =>
 /// The layout version of the layout [file], which `create ios` records in
 /// Info.plist; `null` when there is no such file.
 ///
-/// Version 2 is decided by the code: a file that calls
-/// `LiveUpdatesExpandedLeading(` outside comments, inside its
+/// Versions 2 and 3 are decided by the code outside comments, whatever the
+/// [iosWidgetLayoutMarker] comment says (so upgrading needs no edit of the
+/// comment): a file that calls `LiveUpdatesExpandedLeading(`, inside its
 /// `DynamicIslandExpandedRegion(.leading)` when the file has one, is at
-/// least version 2, whatever its [iosWidgetLayoutMarker] comment says (so
-/// upgrading needs no edit of the comment). Any other file is version 1,
-/// since the building blocks would otherwise leave out of the expanded
-/// island what its leading region does not show.
+/// least version 2, and one that also calls
+/// `liveUpdatesTapURL(activityID:` at least version 3. A file without the
+/// first call is version 1, since the building blocks would otherwise leave
+/// out of the expanded island what its leading region does not show; one
+/// without the second is version 2. Later versions come from the comment.
 @visibleForTesting
 int? layoutFileVersion(File file) {
   final stated = statedLayoutVersion(file);
@@ -287,9 +291,18 @@ int? layoutFileVersion(File file) {
     ).firstMatch(rest);
     scope = end == null ? rest : rest.substring(0, end.start);
   }
-  final calls = scope.contains('LiveUpdatesExpandedLeading(');
-  return calls ? (stated < 2 ? 2 : stated) : 1;
+  if (!scope.contains('LiveUpdatesExpandedLeading(')) return 1;
+  if (!RegExp(r'liveUpdatesTapURL\(\s*activityID\s*:').hasMatch(code)) return 2;
+  return stated < 3 ? 3 : stated;
 }
+
+/// What the layout file needs for layout [version] (2 or 3), for messages.
+@visibleForTesting
+String layoutVersionNeeds(int version) => version <= 2
+    ? 'call LiveUpdatesExpandedLeading(state: state) in '
+          'DynamicIslandExpandedRegion(.leading)'
+    : 'pass state.liveUpdatesTapURL(activityID: context.activityID) to '
+          '.widgetURL';
 
 /// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1
 /// without one, `null` when there is no such file.

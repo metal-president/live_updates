@@ -296,6 +296,17 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     );
   }
 
+  /// Called by the Dart background action handler before it takes presses:
+  /// its engine gets no starts or taps kept for the app (also when the app
+  /// registers no plugins for that engine, so the plugin never saw it).
+  static void markBackgroundEngine(int engineId) {
+    _objc_msgSend_17gvxvj(
+      _class_LiveUpdatesBridge,
+      _sel_markBackgroundEngine_,
+      engineId,
+    );
+  }
+
   /// Called when an engine goes away: its isolate’s handlers are dead, so
   /// presses are queued again and taps wait for the next listener.
   static void engineDetached(int engineId) {
@@ -358,6 +369,17 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// Directory for images shared with the widget, or <code>nil</code> when the
   /// <code>LiveUpdatesAppGroup</code> Info.plist key is missing or the App Group is not
   /// enabled for this app.
+  /// The tap that launched the app, as JSON. See the Swift source.
+  static objc.NSString? launchTap() {
+    final $ret = _objc_msgSend_151sglz(
+      _class_LiveUpdatesBridge,
+      _sel_launchTap,
+    );
+    return $ret.address == 0
+        ? null
+        : objc.NSString.fromPointer($ret, retain: true, release: true);
+  }
+
   static objc.NSString? imageDirectory() {
     final $ret = _objc_msgSend_151sglz(
       _class_LiveUpdatesBridge,
@@ -438,31 +460,17 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     );
   }
 
-  /// Calls <code>handler</code> with every push-to-start token (hex). Push-to-start
-  /// needs iOS 17.2: before that no token comes.
-  static void observePushToStartTokens(
-    objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler,
-  ) {
-    final _$$ref = handler.ref;
-    _objc_msgSend_f167m6(
-      _class_LiveUpdatesBridge,
-      _sel_observePushToStartTokens_,
-      _$$ref.pointer,
-    );
-  }
-
-  /// Calls <code>handler</code> with every push token (hex) of the activity <code>id</code>.
-  static void observePushTokens(
-    objc.NSString id, {
-    required objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler,
+  /// Calls <code>handler</code> with every push token as JSON. See the Swift source.
+  static void observeTokens(
+    objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
+    required int engineId,
   }) {
-    final _$$ref = id.ref;
-    final _$$ref$1 = handler.ref;
-    _objc_msgSend_o762yo(
+    final _$$ref = handler.ref;
+    _objc_msgSend_145rqre(
       _class_LiveUpdatesBridge,
-      _sel_observePushTokens_handler_,
+      _sel_observeTokens_engineId_,
       _$$ref.pointer,
-      _$$ref$1.pointer,
+      engineId,
     );
   }
 
@@ -2158,6 +2166,10 @@ late final _sel_isAvailable = objc.registerName("isAvailable");
 late final _sel_isKindOfClass_ = objc.registerName("isKindOfClass:");
 late final _sel_isSupported = objc.registerName("isSupported");
 late final _sel_keyForId_ = objc.registerName("keyForId:");
+late final _sel_launchTap = objc.registerName("launchTap");
+late final _sel_markBackgroundEngine_ = objc.registerName(
+  "markBackgroundEngine:",
+);
 late final _sel_new = objc.registerName("new");
 late final _sel_observeActions_activityIds_engineId_ = objc.registerName(
   "observeActions:activityIds:engineId:",
@@ -2165,11 +2177,8 @@ late final _sel_observeActions_activityIds_engineId_ = objc.registerName(
 late final _sel_observeActivities_engineId_ = objc.registerName(
   "observeActivities:engineId:",
 );
-late final _sel_observePushToStartTokens_ = objc.registerName(
-  "observePushToStartTokens:",
-);
-late final _sel_observePushTokens_handler_ = objc.registerName(
-  "observePushTokens:handler:",
+late final _sel_observeTokens_engineId_ = objc.registerName(
+  "observeTokens:engineId:",
 );
 late final _sel_observeTaps_engineId_ = objc.registerName(
   "observeTaps:engineId:",

@@ -48,6 +48,7 @@ public class LiveUpdatesBridgeTest {
             info);
     manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
     LiveUpdatesBridge.engineAttached(app);
+    LiveUpdatesBridge.forgetKeptForTests();
   }
 
   @After
@@ -69,6 +70,48 @@ public class LiveUpdatesBridgeTest {
       if ((LiveUpdatesBridge.TAG_PREFIX + id).equals(n.getTag())) return n.getNotification();
     }
     return null;
+  }
+
+  private static JSONObject json(String text) {
+    try {
+      return new JSONObject(text);
+    } catch (org.json.JSONException e) {
+      throw new AssertionError(text, e);
+    }
+  }
+
+  /** {@code "<update>:<action>"} of a press as JSON. */
+  private static String summary(String press) {
+    JSONObject p = json(press);
+    return p.optString("update") + ":" + p.optString("action");
+  }
+
+  private static List<String> summaries(String[] presses) {
+    List<String> out = new ArrayList<>();
+    for (String p : presses) out.add(summary(p));
+    return out;
+  }
+
+  /** A press as Dart hands it back. */
+  private static String press(String update, String action) {
+    return "{\"id\":\"" + update + action + "\",\"update\":\"" + update + "\",\"action\":\""
+        + action + "\",\"at\":1,\"openApp\":false}";
+  }
+
+  /** {@code "<update>|<key>|<route>"} of a tap as JSON. */
+  private static String tapOf(String tap) {
+    JSONObject t = json(tap);
+    return t.optString("update") + "|" + t.optString("key", "-") + "|" + t.optString("route", "-");
+  }
+
+  private static List<String> tapsOf(List<String> taps) {
+    List<String> out = new ArrayList<>();
+    for (String t : taps) out.add(tapOf(t));
+    return out;
+  }
+
+  private Intent tapIntentOf(String id) {
+    return new Intent(shadowOf(shown(id).contentIntent).getSavedIntent());
   }
 
   @Test
@@ -224,7 +267,8 @@ public class LiveUpdatesBridgeTest {
     assertEndedLook(n.publicVersion, "Delivery");
     // The ended notification keeps its key, as an ended iOS activity does.
     assertEquals("order-k", LiveUpdatesBridge.keyForId(id));
-    assertEquals(Arrays.asList("ended:" + id), events);
+    // The start made before anything listened is kept for the first listener.
+    assertEquals(Arrays.asList("started:" + id, "ended:" + id), events);
     assertFalse(Arrays.asList(LiveUpdatesBridge.activeIds()).contains(id));
     // The key starts a new update.
     LiveUpdatesBridge.startOrUpdate("order-k", "{\"title\":\"Again\"}");
@@ -804,17 +848,18 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.observeTaps(routes::add, 1);
 
     Intent forged = new Intent().putExtra(LiveUpdatesBridge.EXTRA_ROUTE, "/evil");
-    LiveUpdatesBridge.handleIntent(forged);
+    LiveUpdatesBridge.handleIntent(forged, false);
     Intent wrongToken =
         new Intent()
             .putExtra(LiveUpdatesBridge.EXTRA_ROUTE, "/evil")
+            .putExtra(LiveUpdatesBridge.EXTRA_UPDATE_ID, id)
             .putExtra(LiveUpdatesBridge.EXTRA_TOKEN, "guess");
-    LiveUpdatesBridge.handleIntent(wrongToken);
+    LiveUpdatesBridge.handleIntent(wrongToken, false);
     assertTrue(routes.isEmpty());
 
     Intent launch = new Intent(tap);
-    LiveUpdatesBridge.handleIntent(launch);
-    assertEquals(Arrays.asList("/orders/1"), routes);
+    LiveUpdatesBridge.handleIntent(launch, false);
+    assertEquals(Arrays.asList(id + "|-|/orders/1"), tapsOf(routes));
     // The internal data URI must not reach Flutter as a deep link.
     assertEquals(null, launch.getData());
   }
@@ -822,27 +867,26 @@ public class LiveUpdatesBridgeTest {
   @Test
   public void listenersOfADetachedEngineAreDropped() {
     List<String> got = new ArrayList<>();
-    LiveUpdatesBridge.observeActions((update, action) -> got.add(update + ":" + action), 1, null);
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
     LiveUpdatesBridge.engineDetached(2); // another engine: still listening
     LiveUpdatesBridge.emitAction(app, "u1", "a");
     assertEquals(Arrays.asList("u1:a"), got);
     LiveUpdatesBridge.engineDetached(1);
     LiveUpdatesBridge.emitAction(app, "u1", "b");
     assertEquals(1, got.size());
-    assertEquals(Arrays.asList("u1\nb"), Arrays.asList(LiveUpdatesBridge.takeQueuedActions()));
+    assertEquals(Arrays.asList("u1:b"), summaries(LiveUpdatesBridge.takeQueuedActions()));
   }
 
   @Test
   public void unobservedPressesAreQueuedAgain() {
     List<String> got = new ArrayList<>();
-    LiveUpdatesBridge.observeActions((update, action) -> got.add(update + ":" + action), 1, null);
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
     LiveUpdatesBridge.unobserveActions(1);
-    LiveUpdatesBridge.requeueActions(new String[] {"u3\nlater"});
+    LiveUpdatesBridge.requeueActions(new String[] {press("u3", "later"), "not json"});
     LiveUpdatesBridge.emitAction(app, "u3", "next");
     assertTrue(got.isEmpty());
     assertEquals(
-        Arrays.asList("u3\nlater", "u3\nnext"),
-        Arrays.asList(LiveUpdatesBridge.takeQueuedActions()));
+        Arrays.asList("u3:later", "u3:next"), summaries(LiveUpdatesBridge.takeQueuedActions()));
   }
 
   @Test
@@ -851,21 +895,20 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.emitAction(app, "b", "queued");
     List<String> got = new ArrayList<>();
     LiveUpdatesBridge.observeActions(
-        (update, action) -> got.add(update + ":" + action), 1, new String[] {"a"});
+        p -> got.add(summary(p)), 1, new String[] {"a"});
     LiveUpdatesBridge.emitAction(app, "a", "live");
     LiveUpdatesBridge.emitAction(app, "b", "live");
     assertEquals(Arrays.asList("a:queued", "a:live"), got);
     // B's presses stay in the persistent queue, for the background handler.
     assertEquals(
-        Arrays.asList("b\nqueued", "b\nlive"),
-        Arrays.asList(LiveUpdatesBridge.takeQueuedActions()));
+        Arrays.asList("b:queued", "b:live"), summaries(LiveUpdatesBridge.takeQueuedActions()));
   }
 
   @Test
   public void wideningTheFilterHandsOverQueuedPresses() {
     List<String> got = new ArrayList<>();
     LiveUpdatesBridge.observeActions(
-        (update, action) -> got.add(update + ":" + action), 1, new String[] {"a"});
+        p -> got.add(summary(p)), 1, new String[] {"a"});
     LiveUpdatesBridge.emitAction(app, "b", "x");
     assertTrue(got.isEmpty());
     LiveUpdatesBridge.setActionFilter(1, null);
@@ -881,8 +924,8 @@ public class LiveUpdatesBridgeTest {
     List<String> got = new ArrayList<>();
     LiveUpdatesBridge.emitAction(app, "b", "x");
     LiveUpdatesBridge.observeActions(
-        (update, action) -> got.add(update + ":" + action), 1, new String[] {"a"});
-    assertEquals(Arrays.asList("b\nx"), Arrays.asList(LiveUpdatesBridge.takeQueuedActions()));
+        p -> got.add(summary(p)), 1, new String[] {"a"});
+    assertEquals(Arrays.asList("b:x"), summaries(LiveUpdatesBridge.takeQueuedActions()));
     assertTrue(got.isEmpty());
   }
 
@@ -1061,7 +1104,7 @@ public class LiveUpdatesBridgeTest {
     tap.addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY);
     List<String> routes = new ArrayList<>();
     LiveUpdatesBridge.observeTaps(routes::add, 1);
-    LiveUpdatesBridge.handleIntent(tap);
+    LiveUpdatesBridge.handleIntent(tap, false);
     assertTrue(routes.isEmpty());
   }
 
@@ -1127,7 +1170,7 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.emitAction(app, "u1", "cancel");
     LiveUpdatesBridge.emitAction(app, "u1", "details");
     List<String> got = new ArrayList<>();
-    LiveUpdatesBridge.observeActions((update, action) -> got.add(update + ":" + action), 1, null);
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
     assertEquals(Arrays.asList("u1:cancel", "u1:details"), got);
     LiveUpdatesBridge.emitAction(app, "u2", "cancel");
     assertEquals("u2:cancel", got.get(2));
@@ -1426,9 +1469,9 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.engineDetached(2);
 
     String id = LiveUpdatesBridge.start("{\"title\":\"A\",\"route\":\"/r\"}");
-    LiveUpdatesBridge.handleIntent(new Intent(shadowOf(shown(id).contentIntent).getSavedIntent()));
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), false);
     // The app's engine still gets them after the background engine left.
-    assertEquals(Arrays.asList("/r"), app1);
+    assertEquals(Arrays.asList(id + "|-|/r"), tapsOf(app1));
     assertTrue(bg.isEmpty());
     assertEquals(Arrays.asList("started:" + id), events1);
   }
@@ -1436,13 +1479,139 @@ public class LiveUpdatesBridgeTest {
   @Test
   public void pendingTapsGoToTheNextListenerOnce() throws Exception {
     String id = LiveUpdatesBridge.start("{\"title\":\"A\",\"route\":\"/later\"}");
-    LiveUpdatesBridge.handleIntent(new Intent(shadowOf(shown(id).contentIntent).getSavedIntent()));
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), false);
     List<String> first = new ArrayList<>();
     List<String> second = new ArrayList<>();
     LiveUpdatesBridge.observeTaps(first::add, 1);
     LiveUpdatesBridge.observeTaps(second::add, 2);
-    assertEquals(Arrays.asList("/later"), first);
+    assertEquals(Arrays.asList(id + "|-|/later"), tapsOf(first));
     assertTrue(second.isEmpty());
+  }
+
+  @Test
+  public void theTapThatStartedTheActivityIsTheLaunchTap() throws Exception {
+    String id = LiveUpdatesBridge.startOrUpdate("order-l", "{\"title\":\"A\",\"route\":\"/l\"}");
+    LiveUpdatesBridge.activityAttached(1);
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), false);
+    // The same launch tap on every read; the later tap waits for a listener.
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    assertEquals(Arrays.asList("order-l|order-l|/l"), tapsOf(taps));
+    // Another plugin's headless engine leaves the launch tap as it is.
+    LiveUpdatesBridge.engineAttached(app, 3, false);
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    LiveUpdatesBridge.engineDetached(3);
+    // The same engine attached again (a configuration change) keeps it too.
+    LiveUpdatesBridge.activityAttached(1);
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    // A new engine in the activity runs a new program, which has no launch
+    // tap yet.
+    LiveUpdatesBridge.activityAttached(4);
+    assertNull(LiveUpdatesBridge.launchTap());
+  }
+
+  @Test
+  public void aTapOnAnEndedUpdateThatClosedOnTheTapHasItsKey() throws Exception {
+    String id = LiveUpdatesBridge.startOrUpdate("order-e", "{\"title\":\"A\"}");
+    LiveUpdatesBridge.end(id, "{\"title\":\"Done\",\"route\":\"/e\"}", 60);
+    Intent tap = tapIntentOf(id);
+    // The system closes an ended notification when it is tapped.
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    LiveUpdatesBridge.handleIntent(tap, false);
+    assertEquals(Arrays.asList("order-e|order-e|/e"), tapsOf(taps));
+    // An update without a key has none.
+    String plain = LiveUpdatesBridge.start("{\"title\":\"B\"}");
+    LiveUpdatesBridge.handleIntent(tapIntentOf(plain), false);
+    assertEquals(plain + "|-|-", tapsOf(taps).get(1));
+  }
+
+  @Test
+  public void aTapAfterTheLaunchTapWasReadGoesToListeners() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    // Read before the tap came: the tap must not be lost.
+    assertNull(LiveUpdatesBridge.launchTap());
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
+    assertNull(LiveUpdatesBridge.launchTap());
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    // A tap on an update without a route is reported too.
+    assertEquals(Arrays.asList(id + "|-|-"), tapsOf(taps));
+  }
+
+  @Test
+  public void aTapWhileTheAppListensIsNotTheLaunchTap() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
+    assertEquals(1, taps.size());
+    assertNull(LiveUpdatesBridge.launchTap());
+  }
+
+  @Test
+  public void startsBeforeTheAppListensAreKeptForItsEngine() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    List<String> background = new ArrayList<>();
+    LiveUpdatesBridge.markBackgroundEngine(2);
+    LiveUpdatesBridge.observeEvents(background::add, 2);
+    assertTrue(background.isEmpty());
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    assertEquals(Arrays.asList("started:" + id), events);
+    // Then as they happen, to both.
+    String next = LiveUpdatesBridge.start("{\"title\":\"B\"}");
+    assertEquals(Arrays.asList("started:" + id, "started:" + next), events);
+    assertEquals(Arrays.asList("started:" + next), background);
+  }
+
+  @Test
+  public void aBackgroundEngineDoesNotTakeKeptTaps() throws Exception {
+    LiveUpdatesBridge.engineAttached(app, 2, true);
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), false);
+    List<String> background = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(background::add, 2);
+    assertTrue(background.isEmpty());
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    assertEquals(Arrays.asList(id + "|-|-"), tapsOf(taps));
+  }
+
+  @Test
+  public void tapsOfNotificationsFromEarlierVersionsFindTheirUpdate() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\",\"route\":\"/old\"}");
+    String token = tapIntentOf(id).getStringExtra(LiveUpdatesBridge.EXTRA_TOKEN);
+    // As posted before 0.8.0: the tap carries only the route.
+    Intent legacy = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
+    legacy
+        .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        .putExtra(LiveUpdatesBridge.EXTRA_ROUTE, "/old")
+        .putExtra(LiveUpdatesBridge.EXTRA_TOKEN, token)
+        .setData(LiveUpdatesBridge.intentUri("tap", "/old", ""));
+    android.app.PendingIntent tap =
+        android.app.PendingIntent.getActivity(
+            app,
+            0,
+            legacy,
+            android.app.PendingIntent.FLAG_IMMUTABLE
+                | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+    manager.notify(
+        LiveUpdatesBridge.TAG_PREFIX + id,
+        LiveUpdatesBridge.NOTIFICATION_ID,
+        new Notification.Builder(app, shown(id).getChannelId())
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("A")
+            .setContentIntent(tap)
+            .build());
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    LiveUpdatesBridge.handleIntent(new Intent(legacy), false);
+    assertEquals(Arrays.asList(id + "|-|/old"), tapsOf(taps));
   }
 
   @Test
@@ -1452,45 +1621,124 @@ public class LiveUpdatesBridgeTest {
             "{\"title\":\"A\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
     Intent press = shadowOf(shown(id).actions[0].actionIntent).getSavedIntent();
     List<String> got = new ArrayList<>();
-    LiveUpdatesBridge.observeActions((u, a) -> got.add(u + ":" + a), 1, null);
-    LiveUpdatesBridge.handleIntent(new Intent(press));
-    assertEquals(Arrays.asList(id + ":track"), got);
-    // Taken: nothing is left for the background handler after the grace time.
-    org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS);
+    LiveUpdatesBridge.observeActions(got::add, 1, null);
+    LiveUpdatesBridge.handleIntent(new Intent(press), false);
+    assertEquals(1, got.size());
+    JSONObject taken = json(got.get(0));
+    assertEquals(id, taken.optString("update"));
+    assertEquals("track", taken.optString("action"));
+    assertTrue(taken.optBoolean("openApp"));
+    assertFalse(taken.optString("id").isEmpty());
+    assertTrue(Math.abs(taken.optLong("at") - System.currentTimeMillis()) < 60_000);
     assertEquals(0, LiveUpdatesBridge.takeQueuedActions().length);
   }
 
   @Test
-  public void openAppPressWithoutListenerStaysForTheBackgroundHandler() throws Exception {
+  public void openAppPressWaitsForTheAppNotTheBackgroundHandler() throws Exception {
     String id =
         LiveUpdatesBridge.start(
             "{\"title\":\"A\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
     Intent press = shadowOf(shown(id).actions[0].actionIntent).getSavedIntent();
-    LiveUpdatesBridge.handleIntent(new Intent(press));
-    org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS);
-    assertEquals(
-        Arrays.asList(id + "\ntrack"), Arrays.asList(LiveUpdatesBridge.takeQueuedActions()));
+    LiveUpdatesBridge.handleIntent(new Intent(press), false);
+    org.robolectric.shadows.ShadowLooper.idleMainLooper(11, java.util.concurrent.TimeUnit.SECONDS);
+    // Never for the background handler, however long it waits.
+    assertEquals(0, LiveUpdatesBridge.takeQueuedActions().length);
+    assertFalse(LiveUpdatesBridge.hasQueuedBackgroundActions());
+    assertEquals(1, LiveUpdatesBridge.waitingOpenAppPresses(app));
+    assertEquals(1, json(LiveUpdatesBridge.diagnosticsJson("x")).optInt("waitingOpenAppPresses"));
+    // However late the app listens, it gets it.
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
+    assertEquals(Arrays.asList(id + ":track"), got);
+    assertEquals(0, LiveUpdatesBridge.waitingOpenAppPresses(app));
+  }
+
+  @Test
+  public void onlyTheLatestOpenAppPressesOfAnUpdateWait() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
+    Intent press = shadowOf(shown(id).actions[0].actionIntent).getSavedIntent();
+    for (int i = 0; i < 7; i++) LiveUpdatesBridge.handleIntent(new Intent(press), false);
+    LiveUpdatesBridge.emitAction(app, id, "cancel"); // not one that opens the app
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
+    assertEquals(6, got.size());
+    assertEquals(5, java.util.Collections.frequency(got, id + ":track"));
+  }
+
+  @Test
+  public void openAppPressesGoWhenTheirUpdateIsRemoved() throws Exception {
+    String a =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
+    String b =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"B\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
+    LiveUpdatesBridge.handleIntent(
+        new Intent(shadowOf(shown(a).actions[0].actionIntent).getSavedIntent()), false);
+    LiveUpdatesBridge.handleIntent(
+        new Intent(shadowOf(shown(b).actions[0].actionIntent).getSavedIntent()), false);
+    LiveUpdatesBridge.emitAction(app, a, "cancel");
+    // Removed at once by the app: its presses that open the app go.
+    LiveUpdatesBridge.end(a, null, 0);
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, new String[] {"none"});
+    LiveUpdatesBridge.unobserveActions(1);
+    assertEquals(Arrays.asList(a + ":cancel"), summaries(LiveUpdatesBridge.takeQueuedActions()));
+    // endAll: every update's.
+    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
+    assertTrue(got.isEmpty());
+  }
+
+  @Test
+  public void aSwipedUpdateDropsItsOpenAppPresses() throws Exception {
+    LiveUpdatesBridge.startOrUpdate(
+        "order-o",
+        "{\"title\":\"A\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
+    LiveUpdatesBridge.handleIntent(
+        new Intent(shadowOf(shown("order-o").actions[0].actionIntent).getSavedIntent()), false);
+    Intent delete = shadowOf(shown("order-o").deleteIntent).getSavedIntent();
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-o", LiveUpdatesBridge.NOTIFICATION_ID);
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(got::add, 1, null);
+    assertTrue(got.isEmpty());
   }
 
   @Test
   public void forgedOpenAppPressesAreIgnored() {
     List<String> got = new ArrayList<>();
-    LiveUpdatesBridge.observeActions((u, a) -> got.add(u + ":" + a), 1, null);
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
     LiveUpdatesBridge.handleIntent(
         new Intent()
             .putExtra(LiveUpdatesBridge.EXTRA_TOKEN, "guess")
             .putExtra("com.ttechapp.live_updates.ACTION_ID", "cancel")
-            .putExtra("com.ttechapp.live_updates.UPDATE_ID", "u1"));
+            .putExtra("com.ttechapp.live_updates.UPDATE_ID", "u1"),
+        false);
     assertTrue(got.isEmpty());
   }
 
   @Test
   public void requeuedPressesKeepTheirOrder() {
     LiveUpdatesBridge.emitAction(app, "u", "second");
-    LiveUpdatesBridge.requeueActions(new String[] {"u\nfirst"});
+    LiveUpdatesBridge.requeueActions(new String[] {press("u", "first")});
     assertEquals(
-        Arrays.asList("u\nfirst", "u\nsecond"),
-        Arrays.asList(LiveUpdatesBridge.takeQueuedActions()));
+        Arrays.asList("u:first", "u:second"), summaries(LiveUpdatesBridge.takeQueuedActions()));
+  }
+
+  @Test
+  public void pressesStoredByEarlierVersionsAreStillRun() {
+    LiveUpdatesStore.prefs(app)
+        .edit()
+        .putString("pendingActions", "[[\"u\",\"old\"],\"junk\",[\"x\"]]")
+        .commit();
+    String[] taken = LiveUpdatesBridge.takeQueuedActions();
+    assertEquals(Arrays.asList("u:old"), summaries(taken));
+    JSONObject press = json(taken[0]);
+    assertFalse(press.optBoolean("openApp"));
+    assertFalse(press.optString("id").isEmpty());
   }
 
   @Test

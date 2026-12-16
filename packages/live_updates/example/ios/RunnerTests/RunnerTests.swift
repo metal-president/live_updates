@@ -251,6 +251,16 @@ struct ContentStateDecodingTests {
   }
 }
 
+/// A press as the bridge queues it.
+private func press(
+  _ update: String, _ action: String, openApp: Bool = false, at: Date = Date()
+) -> String {
+  LiveUpdatesBridge.jsonString([
+    "id": UUID().uuidString, "update": update, "action": action,
+    "at": Int64(at.timeIntervalSince1970 * 1000), "openApp": openApp,
+  ])!
+}
+
 /// Button press routing between the app's Dart listeners and the background
 /// handler. Uses the bridge's real queue, so the tests run one at a time.
 /// Engine ids 1001 and 1002 stay clear of the host app's own engine.
@@ -274,71 +284,240 @@ struct PressRoutingTests {
 
   @Test func aPerUpdateListenerTakesOnlyItsPresses() async throws {
     try #require(appActive)
+    let a = press("a", "x")
+    let b = press("b", "y")
     var got: [String] = []
     LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: ["a"], engineId: 1001)
-    LiveUpdatesBridge.requeueActions(["a\nx", "b\ny"])
-    #expect(got == ["a\nx"])
-    #expect(queued == ["b\ny"])
+    LiveUpdatesBridge.requeueActions([a, b])
+    #expect(got == [a])
+    #expect(queued == [b])
     // The background handler takes what the app does not.
     let before = LiveUpdatesBridge.takeCount
-    #expect(LiveUpdatesBridge.takeQueuedActions() == ["b\ny"])
+    #expect(LiveUpdatesBridge.takeQueuedActions() == [b])
     #expect(LiveUpdatesBridge.takeCount == before + 1)
   }
 
   @Test func wideningTheFilterHandsOverQueuedPresses() async throws {
     try #require(appActive)
+    let b = press("b", "y")
     var got: [String] = []
     LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: ["a"], engineId: 1001)
-    LiveUpdatesBridge.requeueActions(["b\ny"])
+    LiveUpdatesBridge.requeueActions([b])
     #expect(got.isEmpty)
     // Another engine cannot change this engine's filter.
     LiveUpdatesBridge.setActionFilter(nil, engineId: 1002)
     #expect(got.isEmpty)
     LiveUpdatesBridge.setActionFilter(nil, engineId: 1001)
-    #expect(got == ["b\ny"])
+    #expect(got == [b])
   }
 
   @Test func requeuedPressesGoFirst() async throws {
-    LiveUpdatesBridge.pendingActions = ["u\nsecond"]
-    LiveUpdatesBridge.requeueActions(["u\nfirst"])
-    #expect(queued == ["u\nfirst", "u\nsecond"])
+    let first = press("u", "first")
+    let second = press("u", "second")
+    LiveUpdatesBridge.pendingActions = [second]
+    LiveUpdatesBridge.requeueActions([first])
+    #expect(queued == [first, second])
   }
 
   @Test func theQueueIsKeptOutOfBackups() throws {
-    LiveUpdatesBridge.pendingActions = ["u\nx"]
+    let x = press("u", "x")
+    LiveUpdatesBridge.pendingActions = [x]
     let url = try #require(LiveUpdatesBridge.storeURL(LiveUpdatesBridge.pendingActionsName))
     let folder = url.deletingLastPathComponent()
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
     #expect(FileManager.default.fileExists(atPath: url.path))
-    #expect(queued == ["u\nx"])
+    #expect(queued == [x])
     LiveUpdatesBridge.pendingActions = []
     #expect(!FileManager.default.fileExists(atPath: url.path))
   }
 
   @Test func aDetachedEngineNoLongerTakesPresses() async throws {
     try #require(appActive)
+    let x = press("a", "x")
+    let y = press("a", "y")
     var got: [String] = []
     LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
     LiveUpdatesBridge.engineDetached(1002)  // another engine: still listening
-    LiveUpdatesBridge.requeueActions(["a\nx"])
-    #expect(got == ["a\nx"])
+    LiveUpdatesBridge.requeueActions([x])
+    #expect(got == [x])
     LiveUpdatesBridge.engineDetached(1001)
-    LiveUpdatesBridge.requeueActions(["a\ny"])
-    #expect(got == ["a\nx"])
-    #expect(queued == ["a\ny"])
+    LiveUpdatesBridge.requeueActions([y])
+    #expect(got == [x])
+    #expect(queued == [y])
   }
 
   @Test func unobservingLeavesPressesForTheBackground() async throws {
     try #require(appActive)
+    let x = press("a", "x")
+    let y = press("a", "y")
     var got: [String] = []
     LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
     LiveUpdatesBridge.unobserveActions(1002)  // not the owner: ignored
-    LiveUpdatesBridge.requeueActions(["a\nx"])
+    LiveUpdatesBridge.requeueActions([x])
     LiveUpdatesBridge.unobserveActions(1001)
-    LiveUpdatesBridge.requeueActions(["a\ny"])
-    #expect(got == ["a\nx"])
-    #expect(queued == ["a\ny"])
+    LiveUpdatesBridge.requeueActions([y])
+    #expect(got == [x])
+    #expect(queued == [y])
+  }
+
+  @Test func openAppPressesWaitForTheApp() async throws {
+    try #require(appActive)
+    let open = press("a", "details", openApp: true)
+    let cancel = press("a", "cancel")
+    LiveUpdatesBridge.requeueActions([open, cancel])
+    // The background handler never takes a press that opens the app.
+    #expect(LiveUpdatesBridge.takeQueuedActions() == [cancel])
+    #expect(queued == [open])
+    #expect(!LiveUpdatesBridge.hasQueuedBackgroundActions)
+    // However late the app listens, it gets it.
+    var got: [String] = []
+    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
+    #expect(got == [open])
+    #expect(queued.isEmpty)
+  }
+
+  @Test func openAppPressesOfAnUpdateNoLongerShownAreDropped() {
+    let openA = press("a", "details", openApp: true)
+    let openB = press("b", "details", openApp: true)
+    let cancelA = press("a", "cancel")
+    LiveUpdatesBridge.pendingActions = [openA, cancelA, openB]
+    LiveUpdatesBridge.dropOpenAppPresses(of: "a")
+    #expect(queued == [cancelA, openB])
+    // endAll: every update.
+    LiveUpdatesBridge.dropOpenAppPresses(of: nil)
+    #expect(queued == [cancelA])
+  }
+
+  @Test func openAppPressesThatWaitAreCounted() {
+    let old = press("a", "details", openApp: true, at: Date().addingTimeInterval(-60))
+    let new = press("a", "details", openApp: true)
+    let cancel = press("a", "cancel", at: Date().addingTimeInterval(-60))
+    LiveUpdatesBridge.pendingActions = [old, new, cancel]
+    #expect(LiveUpdatesBridge.waitingOpenAppPresses == 1)
+    let facts = try? JSONSerialization.jsonObject(
+      with: Data(LiveUpdatesBridge.diagnosticsJson().utf8)) as? [String: Any]
+    #expect(facts?["waitingOpenAppPresses"] as? Int == 1)
+  }
+
+  @Test func pressesOfOlderVersionsAreUpgraded() throws {
+    let upgraded = LiveUpdatesBridge.upgradedPress("a\nx")
+    let fields = try #require(
+      try JSONSerialization.jsonObject(with: Data(upgraded.utf8)) as? [String: Any])
+    #expect(fields["update"] as? String == "a")
+    #expect(fields["action"] as? String == "x")
+    #expect(fields["openApp"] as? Bool == false)
+    #expect((fields["id"] as? String)?.isEmpty == false)
+    #expect(fields["at"] is NSNumber)
+    // Current presses stay as they are.
+    let current = press("a", "x")
+    #expect(LiveUpdatesBridge.upgradedPress(current) == current)
+  }
+}
+
+/// Starts, taps and tokens that come before Dart listens are kept for the
+/// app's engine, not for engines that run the background action handler.
+/// Uses the bridge's real state, so the tests run one at a time and restore
+/// the host app's handlers.
+@MainActor
+@Suite(.serialized)
+struct KeptEventTests {
+  @Test func startsAreKeptForTheAppEngineOnly() {
+    let saved = LiveUpdatesBridge.activityHandlers
+    LiveUpdatesBridge.activityHandlers = [:]
+    defer {
+      LiveUpdatesBridge.engineDetached(1001)
+      LiveUpdatesBridge.engineDetached(1002)
+      LiveUpdatesBridge.activityHandlers.merge(saved) { new, _ in new }
+    }
+    let id = "kept-start-" + UUID().uuidString
+    LiveUpdatesBridge.reportStarted(id)
+    LiveUpdatesBridge.reportStarted(id)  // reported once
+    var background: [String] = []
+    LiveUpdatesBridge.markBackgroundEngine(1002)
+    LiveUpdatesBridge.observeActivities({ background.append($0) }, engineId: 1002)
+    #expect(background.filter { $0.contains("kept-start-") }.isEmpty)
+    var app: [String] = []
+    LiveUpdatesBridge.observeActivities({ app.append($0) }, engineId: 1001)
+    let ours = { (events: [String]) in events.filter { $0.contains("kept-start-") } }
+    #expect(ours(app) == ["started:\(id)"])
+    // Then events as they happen, to both.
+    let next = "kept-start-" + UUID().uuidString
+    LiveUpdatesBridge.reportStarted(next)
+    #expect(ours(app) == ["started:\(id)", "started:\(next)"])
+    #expect(ours(background) == ["started:\(next)"])
+  }
+
+  @Test func aTapBeforeTheAppRanIsTheLaunchTap() {
+    let saved = (
+      LiveUpdatesBridge.tapHandlers, LiveUpdatesBridge.hasBeenActive,
+      LiveUpdatesBridge.launchTapJson, LiveUpdatesBridge.launchTapRead
+    )
+    LiveUpdatesBridge.tapHandlers = [:]
+    LiveUpdatesBridge.hasBeenActive = false
+    LiveUpdatesBridge.launchTapJson = nil
+    LiveUpdatesBridge.launchTapRead = false
+    defer {
+      LiveUpdatesBridge.engineDetached(1001)
+      LiveUpdatesBridge.tapHandlers.merge(saved.0) { new, _ in new }
+      LiveUpdatesBridge.hasBeenActive = saved.1
+      LiveUpdatesBridge.launchTapJson = saved.2
+      LiveUpdatesBridge.launchTapRead = saved.3
+    }
+    LiveUpdatesBridge.deliverTap("launch")
+    LiveUpdatesBridge.deliverTap("second")
+    // The same launch tap on every read; later taps wait for a listener.
+    #expect(LiveUpdatesBridge.launchTap() == "launch")
+    #expect(LiveUpdatesBridge.launchTap() == "launch")
+    var taps: [String] = []
+    LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+    #expect(taps == ["second"])
+    LiveUpdatesBridge.deliverTap("third")
+    #expect(taps == ["second", "third"])
+  }
+
+  @Test func aTapAfterTheLaunchTapWasReadGoesToListeners() {
+    let saved = (
+      LiveUpdatesBridge.tapHandlers, LiveUpdatesBridge.hasBeenActive,
+      LiveUpdatesBridge.launchTapJson, LiveUpdatesBridge.launchTapRead
+    )
+    LiveUpdatesBridge.tapHandlers = [:]
+    LiveUpdatesBridge.hasBeenActive = false
+    LiveUpdatesBridge.launchTapJson = nil
+    LiveUpdatesBridge.launchTapRead = false
+    defer {
+      LiveUpdatesBridge.engineDetached(1001)
+      LiveUpdatesBridge.tapHandlers.merge(saved.0) { new, _ in new }
+      LiveUpdatesBridge.hasBeenActive = saved.1
+      LiveUpdatesBridge.launchTapJson = saved.2
+      LiveUpdatesBridge.launchTapRead = saved.3
+    }
+    // Dart read the launch tap before the tap came: it must not be lost.
+    #expect(LiveUpdatesBridge.launchTap() == nil)
+    LiveUpdatesBridge.deliverTap("late")
+    #expect(LiveUpdatesBridge.launchTap() == nil)
+    var taps: [String] = []
+    LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+    #expect(taps == ["late"])
+  }
+
+  @Test func tokensAreReplayedAndNotRepeated() throws {
+    let id = "token-" + UUID().uuidString
+    var got: [String] = []
+    defer {
+      LiveUpdatesBridge.forgetToken(of: id)
+      LiveUpdatesBridge.engineDetached(1001)
+    }
+    let token: [String: Any] = ["type": "activity", "value": "ab", "update": id, "key": "k"]
+    LiveUpdatesBridge.reportToken(kind: id, token)
+    LiveUpdatesBridge.observeTokens({ got.append($0) }, engineId: 1001)
+    let json = try #require(LiveUpdatesBridge.jsonString(token))
+    #expect(got.filter { $0.contains(id) } == [json])
+    LiveUpdatesBridge.reportToken(kind: id, token)  // the same: not repeated
+    #expect(got.filter { $0.contains(id) } == [json])
+    LiveUpdatesBridge.forgetToken(of: id)
+    let gone = try #require(LiveUpdatesBridge.jsonString(["type": "activity", "update": id]))
+    #expect(got.filter { $0.contains(id) } == [json, gone])
   }
 }
 
@@ -360,12 +539,14 @@ struct ForgedURLTests {
     #expect(LiveUpdatesBridge.pendingActions.isEmpty)
   }
 
-  @Test func aRouteNoActivityCarriesIsNotDelivered() {
-    var routes: [String] = []
-    LiveUpdatesBridge.observeTaps({ routes.append($0) }, engineId: 1001)
-    let url = URL(string: LiveUpdatesBridge.tapScheme + "://tap?route=/evil")!
-    #expect(LiveUpdatesBridge.handleURL(url))
-    #expect(routes.isEmpty)
+  @Test func aTapNoActivityMatchesIsNotDelivered() {
+    var taps: [String] = []
+    LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+    for query in ["route=/evil", "activity=forged"] {
+      let url = URL(string: LiveUpdatesBridge.tapScheme + "://tap?" + query)!
+      #expect(LiveUpdatesBridge.handleURL(url))
+    }
+    #expect(taps.isEmpty)
     LiveUpdatesBridge.engineDetached(1001)
   }
 }
@@ -875,9 +1056,9 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 7)
+    #expect(widgets.first?["templateVersion"] as? Int == 8)
     // And the version its layout file states.
-    #expect(widgets.first?["layoutVersion"] as? Int == 2)
+    #expect(widgets.first?["layoutVersion"] as? Int == 3)
   }
 
   @Test func theTapSchemeIsFoundInURLTypes() {

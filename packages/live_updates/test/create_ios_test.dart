@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/src/cli/create.dart';
 import 'package:live_updates/src/cli/create_ios.dart'
-    show enableLiveActivities, layoutFileVersion, statedLayoutVersion;
+    show
+        enableLiveActivities,
+        layoutFileVersion,
+        layoutVersionNeeds,
+        statedLayoutVersion;
 import 'package:live_updates/src/widget_template_version.dart';
 
 void main() {
@@ -156,6 +160,10 @@ void fileRules() {
       contains('$iosWidgetLayoutMarker $iosWidgetLayoutVersion\n'),
     );
     expect(layout.readAsStringSync(), contains('LiveUpdatesExpandedLeading('));
+    expect(
+      layout.readAsStringSync(),
+      contains('liveUpdatesTapURL(activityID: context.activityID)'),
+    );
     expect(version(), '$iosWidgetLayoutVersion');
     // A layout file from before the marker, kept as yours.
     layout.writeAsStringSync('struct Mine {}\n');
@@ -163,7 +171,8 @@ void fileRules() {
     expect(version(), '1');
     // Upgraded by hand.
     layout.writeAsStringSync(
-      '  $iosWidgetLayoutMarker 7\nLiveUpdatesExpandedLeading(state: state)\n',
+      '  $iosWidgetLayoutMarker 7\nLiveUpdatesExpandedLeading(state: state)\n'
+      '.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))\n',
     );
     expect(await run(), 0);
     expect(version(), '7');
@@ -191,8 +200,11 @@ void fileRules() {
     f.writeAsStringSync('// no marker\n');
     expect(layoutFileVersion(f), 1);
     const call = 'LiveUpdatesExpandedLeading(state: state)';
-    f.writeAsStringSync('x\n$iosWidgetLayoutMarker   3 \n  $call // ok\n');
-    expect(layoutFileVersion(f), 3);
+    const tap = 'liveUpdatesTapURL(activityID: context.activityID)';
+    f.writeAsStringSync(
+      'x\n$iosWidgetLayoutMarker   4 \n  $call // ok\n$tap\n',
+    );
+    expect(layoutFileVersion(f), 4);
     // Only a comment line of its own counts; the call alone is version 2.
     f.writeAsStringSync('let s = "$iosWidgetLayoutMarker 9"\n$call\n');
     expect(statedLayoutVersion(f), 1);
@@ -220,6 +232,33 @@ void fileRules() {
     f.writeAsStringSync('$iosWidgetLayoutMarker 2\n  // $call\n');
     expect(statedLayoutVersion(f), 2);
     expect(layoutFileVersion(f), 1);
+  });
+
+  test('layout version 3 needs the tap URL with the activity id', () {
+    final f = File('${root.path}/Layout.swift');
+    const leading = 'LiveUpdatesExpandedLeading(state: state)';
+    const tap =
+        '.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))';
+    // The tap URL of older files carries only the route.
+    f.writeAsStringSync(
+      '$iosWidgetLayoutMarker 3\n$leading\n.widgetURL(state.liveUpdatesTapURL)\n',
+    );
+    expect(layoutFileVersion(f), 2);
+    // Without a marker (decided by the code) and with an older one.
+    f.writeAsStringSync('$leading\n$tap\n');
+    expect(layoutFileVersion(f), 3);
+    f.writeAsStringSync('$iosWidgetLayoutMarker 2\n$leading\n$tap\n');
+    expect(layoutFileVersion(f), 3);
+    // Later versions come from the marker.
+    f.writeAsStringSync('$iosWidgetLayoutMarker 4\n$leading\n$tap\n');
+    expect(layoutFileVersion(f), 4);
+    // Not in a comment, and version 3 needs version 2 too.
+    f.writeAsStringSync('$iosWidgetLayoutMarker 3\n$leading\n// $tap\n');
+    expect(layoutFileVersion(f), 2);
+    f.writeAsStringSync('$iosWidgetLayoutMarker 3\n$tap\n');
+    expect(layoutFileVersion(f), 1);
+    expect(layoutVersionNeeds(3), contains('liveUpdatesTapURL(activityID:'));
+    expect(layoutVersionNeeds(2), contains('LiveUpdatesExpandedLeading'));
   });
 
   test('the example widget has the current template version', () {

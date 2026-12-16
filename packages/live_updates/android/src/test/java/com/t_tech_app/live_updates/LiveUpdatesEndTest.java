@@ -60,6 +60,7 @@ public class LiveUpdatesEndTest {
     alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
     ShadowAlarmManager.setCanScheduleExactAlarms(true);
     LiveUpdatesBridge.engineAttached(app);
+    LiveUpdatesBridge.forgetKeptForTests();
     LiveUpdatesBridge.observeEvents(events::add, 1);
   }
 

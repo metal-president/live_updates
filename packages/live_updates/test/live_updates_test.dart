@@ -6,7 +6,7 @@ import 'package:live_updates/live_updates_platform_interface.dart';
 
 class FakePlatform extends NoopLiveUpdatesPlatform {
   final calls = <String>[];
-  final taps$ = StreamController<String>.broadcast();
+  final taps$ = StreamController<LiveUpdateTap>.broadcast();
 
   @override
   Future<bool> isSupported() async => true;
@@ -39,7 +39,7 @@ class FakePlatform extends NoopLiveUpdatesPlatform {
   Future<bool> isPromoted(String id) async => id == 'a1';
 
   @override
-  Stream<String> get taps => taps$.stream;
+  Stream<LiveUpdateTap> get taps => taps$.stream;
 
   @override
   Future<String?> stateForId(String id) async =>
@@ -96,8 +96,9 @@ void main() {
 
   test('taps are forwarded', () async {
     final next = LiveUpdates.onTap.first;
-    fake.taps$.add('/orders/1');
-    expect(await next, '/orders/1');
+    const tap = LiveUpdateTap(updateId: 'a1', key: 'k', route: '/orders/1');
+    fake.taps$.add(tap);
+    expect(await next, tap);
   });
 
   group('events', eventTests);
@@ -190,7 +191,7 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
     calls.add('end:$id:${dismissAfter?.inSeconds}');
   }
 
-  final actionsController = StreamController<(String, String)>.broadcast();
+  final actionsController = StreamController<LiveUpdateActionEvent>.broadcast();
   var counter = 0;
 
   @override
@@ -223,9 +224,9 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
       ].where((e) => e.value == id).firstOrNull?.key;
 
   @override
-  Stream<(String, String)> actions({String? updateId}) => actionsController
+  Stream<LiveUpdateActionEvent> actions({String? updateId}) => actionsController
       .stream
-      .where((e) => updateId == null || e.$1 == updateId);
+      .where((e) => updateId == null || e.updateId == updateId);
 }
 
 void keyedTests() {
@@ -320,14 +321,24 @@ void keyedTests() {
     );
     final global = LiveUpdates.onAction.first;
     final own = u.actions.first;
-    p.actionsController
-      ..add(('other', 'x'))
-      ..add((u.id, 'cancel'));
-    expect(
-      await global,
-      const LiveUpdateActionEvent(updateId: 'other', actionId: 'x'),
+    final other = LiveUpdateActionEvent(
+      id: 'p1',
+      updateId: 'other',
+      actionId: 'x',
+      pressedAt: DateTime(2026),
     );
-    expect(await own, 'cancel');
+    final cancel = LiveUpdateActionEvent(
+      id: 'p2',
+      updateId: u.id,
+      actionId: 'cancel',
+      key: 'k',
+      pressedAt: DateTime(2026),
+    );
+    p.actionsController
+      ..add(other)
+      ..add(cancel);
+    expect(await global, other);
+    expect(await own, cancel);
   });
 }
 

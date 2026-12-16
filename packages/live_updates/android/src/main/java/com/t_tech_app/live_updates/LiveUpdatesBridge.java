@@ -1347,14 +1347,12 @@ public final class LiveUpdatesBridge {
       // Final content replaces the update or its ended notification, but
       // does not bring back one that is gone.
       JSONObject ended = endedContent(new JSONObject(json));
-      builder = builder(c, ended, remote, true);
-      setTap(c, builder, id, ended, keyed);
+      builder = builder(c, ended, remote, true, tapIntent(c, id, ended, keyed));
     } else if (keep && emit && running && Build.VERSION.SDK_INT >= 26) {
       if (last != null) {
         // The content posted last, also when the system does not list it yet.
         JSONObject ended = endedContent((JSONObject) last[0]);
-        builder = builder(c, ended, (Boolean) last[1], true);
-        setTap(c, builder, id, ended, keyed);
+        builder = builder(c, ended, (Boolean) last[1], true, tapIntent(c, id, ended, keyed));
       } else if (shown != null) {
         // After a process restart: rebuilt from the shown notification.
         builder = endedLook(c, shown);
@@ -2153,9 +2151,11 @@ public final class LiveUpdatesBridge {
     if (isNew) emit("started", id);
     // Stale: the ended content's look (not ongoing or promoted, dismissible),
     // but not cancelled by a tap, as the update keeps running.
+    PendingIntent tap = tapIntent(c, id, content, marked);
     Notification.Builder b =
-        stale ? builder(c, content, remote, true).setAutoCancel(false) : builder(c, content, remote);
-    setTap(c, b, id, content, marked);
+        stale
+            ? builder(c, content, remote, true, tap).setAutoCancel(false)
+            : builder(c, content, remote, false, tap);
     if (wantsAlert(content, remote) && !mayAlert(id)) b.setOnlyAlertOnce(true);
     // The system sends the delete intent for timeouts too; the deadline lets
     // the receiver tell them from a swipe.
@@ -2364,24 +2364,20 @@ public final class LiveUpdatesBridge {
     markStale(id);
   }
 
-  private static Notification.Builder builder(Context c, JSONObject content) {
-    return builder(c, content, false);
-  }
-
   /**
    * Remote payloads may only use the default channel or channels that already
    * exist, so a server cannot create arbitrary channels on the device.
-   */
-  private static Notification.Builder builder(Context c, JSONObject content, boolean remote) {
-    return builder(c, content, remote, false);
-  }
-
-  /**
-   * {@code ended}: final content of an ended update, no longer ongoing or promoted (its public
-   * version too).
+   *
+   * <p>{@code ended}: final content of an ended update, no longer ongoing or promoted (its public
+   * version too). {@code tap}: what a tap on the notification and on its public version opens,
+   * from {@link #tapIntent}.
    */
   private static Notification.Builder builder(
-      Context c, JSONObject content, boolean remote, boolean ended) {
+      Context c,
+      JSONObject content,
+      boolean remote,
+      boolean ended,
+      @Nullable PendingIntent tap) {
     Notification.Builder b;
     if (Build.VERSION.SDK_INT >= 26) {
       String channelId = content.optString("channelId", DEFAULT_CHANNEL);
@@ -2448,7 +2444,8 @@ public final class LiveUpdatesBridge {
     }
     // timeoutAfterMillis is applied by post(), with the other time limits.
 
-    // The tap (content intent) is set by the caller, which knows the id: setTap().
+    // The tap is made by the caller, which knows the id: tapIntent().
+    if (tap != null) b.setContentIntent(tap);
 
     boolean hasProgress = content.has("progress") && !content.isNull("progress");
     int progress = hasProgress ? (int) Math.round(content.optDouble("progress") * 100) : 0;
@@ -2526,7 +2523,7 @@ public final class LiveUpdatesBridge {
       b.setOngoing(false).setAutoCancel(true);
       requestPromotedOngoing(b, false);
     }
-    lockScreen(c, b, content, remote, ended);
+    lockScreen(c, b, content, remote, ended, tap);
     return b;
   }
 
@@ -2537,13 +2534,18 @@ public final class LiveUpdatesBridge {
    * shows only basic information without the content).
    */
   private static void lockScreen(
-      Context c, Notification.Builder b, JSONObject content, boolean remote, boolean ended) {
+      Context c,
+      Notification.Builder b,
+      JSONObject content,
+      boolean remote,
+      boolean ended,
+      @Nullable PendingIntent tap) {
     boolean secret = "secret".equals(optString(content, "androidLockScreenVisibility"));
     b.setVisibility(secret ? Notification.VISIBILITY_SECRET : Notification.VISIBILITY_PRIVATE);
     JSONObject pub = secret ? null : content.optJSONObject("publicContent");
     if (pub == null || optString(pub, "title") == null) return;
     try {
-      b.setPublicVersion(builder(c, publicContent(content, pub), remote, ended).build());
+      b.setPublicVersion(builder(c, publicContent(content, pub), remote, ended, tap).build());
     } catch (JSONException e) {
       // Cannot happen: only strings, numbers and parsed JSON values are put.
       Log.w(LOG_TAG, "publicContent: " + e.getMessage());
@@ -2884,12 +2886,13 @@ public final class LiveUpdatesBridge {
 
   /**
    * Opens the app when the notification of the update {@code id} showing {@code content} is
-   * tapped, and reports the tap with the id, the key and the content's route.
+   * tapped, and reports the tap with the id, the key and the content's route. {@code null} when
+   * the app has no launch activity.
    */
-  private static void setTap(
-      Context c, Notification.Builder b, String id, JSONObject content, boolean keyed) {
+  @Nullable
+  private static PendingIntent tapIntent(Context c, String id, JSONObject content, boolean keyed) {
     Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-    if (launch == null) return;
+    if (launch == null) return null;
     launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     launch.putExtra(EXTRA_UPDATE_ID, id).putExtra(EXTRA_TOKEN, intentToken(c));
     // The tap carries the key itself: an ended notification is gone by the
@@ -2898,9 +2901,8 @@ public final class LiveUpdatesBridge {
     String route = optString(content, "route");
     if (route != null) launch.putExtra(EXTRA_ROUTE, route);
     launch.setData(intentUri("tap", id, ""));
-    b.setContentIntent(
-        PendingIntent.getActivity(
-            c, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+    return PendingIntent.getActivity(
+        c, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
   }
 
   /**

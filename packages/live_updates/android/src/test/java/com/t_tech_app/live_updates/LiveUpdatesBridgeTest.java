@@ -1633,6 +1633,17 @@ public class LiveUpdatesBridgeTest {
     assertEquals(0, LiveUpdatesBridge.takeQueuedActions().length);
   }
 
+  /** Moves the time of every queued press {@code millis} into the past. */
+  private void agePendingPresses(long millis) throws Exception {
+    android.content.SharedPreferences prefs = LiveUpdatesStore.prefs(app);
+    org.json.JSONArray pending = new org.json.JSONArray(prefs.getString("pendingActions", "[]"));
+    for (int i = 0; i < pending.length(); i++) {
+      JSONObject p = pending.getJSONObject(i);
+      p.put("at", p.getLong("at") - millis);
+    }
+    prefs.edit().putString("pendingActions", pending.toString()).commit();
+  }
+
   @Test
   public void openAppPressWaitsForTheAppNotTheBackgroundHandler() throws Exception {
     String id =
@@ -1644,6 +1655,10 @@ public class LiveUpdatesBridgeTest {
     // Never for the background handler, however long it waits.
     assertEquals(0, LiveUpdatesBridge.takeQueuedActions().length);
     assertFalse(LiveUpdatesBridge.hasQueuedBackgroundActions());
+    // Reported once it has waited long enough. The press time is the wall
+    // clock, which the looper does not move: make the press older instead.
+    assertEquals(0, LiveUpdatesBridge.waitingOpenAppPresses(app));
+    agePendingPresses(LiveUpdatesBridge.OPEN_APP_PRESS_WAIT_MS + 1000);
     assertEquals(1, LiveUpdatesBridge.waitingOpenAppPresses(app));
     assertEquals(1, json(LiveUpdatesBridge.diagnosticsJson("x")).optInt("waitingOpenAppPresses"));
     // However late the app listens, it gets it.

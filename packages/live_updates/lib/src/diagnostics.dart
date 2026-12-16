@@ -365,11 +365,16 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
     final layoutVersion = layoutVersions.isEmpty
         ? iosWidgetLayoutVersion
         : layoutVersions.reduce((a, b) => a < b ? a : b);
-    final layoutMisses = [
+    final misses = [
       if (layoutVersion < 2)
         'IosLiveUpdateOptions.expandedLeading has no effect',
       'taps on live updates without a route are not reported',
-    ].join(' and ');
+      'a tap on one of several live updates that show the same route may be '
+          'reported with the id and key of another',
+    ];
+    final layoutMisses =
+        '${misses.sublist(0, misses.length - 1).join(', ')} and '
+        '${misses.last}';
     old.isEmpty
         ? outdated
               ? add(

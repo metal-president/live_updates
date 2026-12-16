@@ -237,6 +237,7 @@ void main() {
           reason: '$version',
         );
         expect(item.message, contains('without a route'));
+        expect(item.message, contains('same route'));
         expect(item.hint, contains('Upgrading the layout file'));
       }
       // Older widget files come first: running create ios again may be all

@@ -786,6 +786,11 @@ abstract final class LiveUpdates {
   /// The tap that launched the app, or `null` when the app was not launched
   /// by a tap on a live update. It returns the same tap every time, so every
   /// part of the app (a router, analytics) can read it.
+  ///
+  /// It can be called as early as `main`. On iOS it waits until the launch
+  /// is decided: until the app becomes active, at most 5 seconds after the
+  /// launch. When the system started the app in the background, it returns
+  /// `null`, and a tap that brings the app up later reaches [onTap].
   static Future<LiveUpdateTap?> launchTap() => _platform.launchTap();
 
   /// Applies a remote payload received by the app on Android, for example

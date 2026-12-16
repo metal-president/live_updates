@@ -10,7 +10,9 @@
   `LiveUpdates.launchTap()` (the same tap on every call, so a router and
   analytics can both read it), no longer from `onTap`, which reports taps
   made while the app runs. Taps made before anything listens still reach
-  the first listener.
+  the first listener. `launchTap()` can be called as early as `main`: on
+  iOS it waits until the app becomes active (at most 5 seconds after the
+  launch), so a launch tap that arrives after Dart started is not missed.
 - **Breaking:** `LiveUpdate.actions` is a `Stream<LiveUpdateActionEvent>`,
   as `LiveUpdates.onAction` (before, a stream of action ids):
   `update.actions.map((e) => e.actionId)` gives the old values.
@@ -49,9 +51,10 @@
   `route` reach `onTap` once the layout file passes the activity id to the
   tap URL (one line; see "Upgrading the layout file" in the README). Until
   then such taps are not reported, and `diagnose()` warns about it; taps on
-  updates with a route keep working, with the update's id and key. Run
-  `dart run live_updates:create ios` again after updating (the generated
-  widget files changed).
+  updates with a route keep working, with the id and key of the update that
+  shows that route (when several show the same route, possibly another of
+  them than the one tapped). Run `dart run live_updates:create ios` again
+  after updating (the generated widget files changed).
 - `LiveUpdatesPlatform` (for implementers of the platform interface):
   `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
   a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are

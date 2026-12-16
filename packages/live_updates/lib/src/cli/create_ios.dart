@@ -120,7 +120,8 @@ Future<int> createIos({
   } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
     final adds = [
       if (layoutVersion < 2) 'IosLiveUpdateOptions.expandedLeading',
-      'taps on live updates without a route (LiveUpdates.onTap)',
+      'taps that always name the tapped live update (LiveUpdates.onTap), '
+          'also without a route or when several show the same route',
     ];
     stdout.writeln(
       '\nNote: your ${name}LiveActivity.swift is layout version '

@@ -33,11 +33,6 @@ upward, oldest first.
 
   It returns the same tap on every call, so several parts of the app can
   read it.
-- **Android, notifications shown before the update:** their taps still
-  reach `onTap`, with the update's id and key, while the update is shown.
-  A tap on one that had already ended is not reported, because such a
-  notification closes when tapped and the plugin can no longer tell which
-  update it was.
 - **Button presses:** `LiveUpdate.actions` gives `LiveUpdateActionEvent`s
   instead of action ids (`event.actionId`). Tests that build a
   `LiveUpdateActionEvent` pass `id` and `pressedAt` as well.
@@ -69,7 +64,14 @@ upward, oldest first.
   then run `dart run live_updates:create ios` again (see
   [Upgrading the layout file](../README.md#upgrading-the-layout-file)).
   Without it, taps on updates with a route still reach `onTap`, with the
-  update's id and key, and `diagnose()` warns about the layout file.
+  id and key of the update that shows that route, and `diagnose()` warns
+  about the layout file. When several updates show the same route (such
+  as `/orders`), the tap may name another of them than the one tapped.
+- **Android, notifications shown before the update:** their taps still
+  reach `onTap`, with the update's id and key, while the update is shown.
+  A tap on one that had already ended is not reported, because such a
+  notification closes when tapped and the plugin can no longer tell which
+  update it was.
 - **Custom platform implementations** (`LiveUpdatesPlatform`): `actions`
   and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is a
   `Stream<LiveUpdateTap>`, and `tokens` replaces `pushTokens(id)` and

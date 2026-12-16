@@ -393,6 +393,12 @@ LiveUpdates.watchActive().listen(
 await LiveUpdates.endAll();
 ```
 
+Taps and starts that came before anything listened go to the first
+listener of `onTap` or `onStarted` only. Listen to each in one place and
+pass the events on in your app if several parts need them (a router and
+analytics, for example). `launchTap()`, `active()` and `watchActive()` give
+the same answer wherever they are called.
+
 ### When the app is closed
 
 Live updates keep showing after the user closes the app, for example by
@@ -2243,7 +2249,9 @@ app:
    `.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))`.
    With the older line, a tap on an update without a `route` does not reach
    `LiveUpdates.onTap`; taps on updates with a `route` still do, with the
-   update's id and key.
+   id and key of the update that shows that route. When several updates
+   show the same route, the tap may name another of them than the one
+   tapped.
 3. Update the `// live_updates layout version:` comment, if your file has
    one, to `3`.
 

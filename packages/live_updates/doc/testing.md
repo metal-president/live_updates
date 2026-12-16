@@ -32,13 +32,20 @@ void main() {
 
   test('opens the order when the user taps it', () async {
     await trackOrder('order-1');
-    final route = fake.byKey('order-1')!.content.route!;
 
-    // A tap made before the app listens, such as the one that launched it,
-    // reaches the first listener.
-    fake.simulateTap(route);
+    // A tap made before the app listens reaches the first listener.
+    fake.simulateTap(fake.byKey('order-1')!.id);
 
-    expect(await LiveUpdates.onTap.first, '/orders/order-1');
+    final tap = await LiveUpdates.onTap.first;
+    expect(tap.key, 'order-1');
+    expect(tap.route, '/orders/order-1');
+  });
+
+  test('opens the order the user launched the app with', () async {
+    await trackOrder('order-1');
+    fake.simulateLaunchTap(fake.byKey('order-1')!.id);
+
+    expect((await LiveUpdates.launchTap())?.key, 'order-1');
   });
 }
 ```
@@ -49,8 +56,9 @@ after each one before you check the screen.
 
 ```dart
 testWidgets('the order screen opens on a tap', (tester) async {
+  await trackOrder('order-1');
   await tester.pumpWidget(const MyApp()); // listens to LiveUpdates.onTap
-  fake.simulateTap('/orders/order-1');
+  fake.simulateTap(fake.byKey('order-1')!.id);
   await tester.pumpAndSettle();
   expect(find.text('Order order-1'), findsOneWidget);
 });
@@ -101,13 +109,14 @@ them and `clearCalls()` forgets them.
 
 | Method | Stands in for | Reported on |
 | --- | --- | --- |
-| `simulateTap(route)` | The user taps an update | `LiveUpdates.onTap` |
+| `simulateTap(id)` | The user taps an update while the app runs | `LiveUpdates.onTap` |
+| `simulateLaunchTap(id)` | The user launches the app by tapping an update | `LiveUpdates.launchTap()` |
 | `simulateAction(updateId, actionId)` | The user presses a button | `LiveUpdates.onAction`, `LiveUpdate.actions` |
 | `simulateState(id, state)` | The user dismisses it, or it becomes stale | `LiveUpdate.states` |
 | `simulateRemoteStart(content, key:)` | Push-to-start or a remote payload | `LiveUpdates.onStarted`* |
 | `simulateScheduleDue(key)` | The time of a schedule comes | `LiveUpdates.onStarted`* |
-| `simulatePushToken(id, LiveUpdatePushToken(value))` | iOS issues a push token (needs `pushUpdates: true`, the default for remote starts) | `LiveUpdate.pushTokens` |
-| `simulatePushToStartToken(LiveUpdatePushToken(value))` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens` |
+| `simulatePushToken(id, LiveUpdatePushToken(value))` | iOS issues a push token (needs `pushUpdates: true`, the default for remote starts) | `LiveUpdate.pushTokens`, `LiveUpdates.tokens` |
+| `simulatePushToStartToken(LiveUpdatePushToken(value))` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens`, `LiveUpdates.tokens` |
 
 \* Only when a new update is shown: a running update with the same key is
 updated instead. A remote start also shows a key the user dismissed; a
@@ -117,10 +126,12 @@ schedule does not.
 `content.actions`), not of a stale one with `endedContent` (shown without
 buttons), and returns `false` when no listener takes the press.
 As on a device, the press then goes to the background action handler when
-the app registered one (`backgroundActions`); otherwise it is queued
-(`queuedActions`) and goes to the first listener that takes it, before
-later presses. The fake does not run the background handler: test it by
-calling it with a `LiveUpdateActionEvent`.
+the app registered one (`backgroundActions`); otherwise, and always for a
+button that opens the app (`opensApp`), it is queued (`queuedActions`) and
+goes to the first listener that takes it, before later presses. Only the
+latest 5 presses of an update's buttons that open the app wait, and they
+are dropped when the update is no longer shown. The fake does not run the
+background handler: test it by calling it with a `LiveUpdateActionEvent`.
 
 `simulateState` reports only changes. An update that ended or was
 dismissed cannot become active or stale again, and a dismissed one stays

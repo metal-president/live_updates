@@ -138,7 +138,7 @@ for `apns-priority` and frequent updates.
 Tokens allow pushing to the device: send them over an authenticated
 connection, store them per authenticated user and device on your server (the
 client chooses `updateId` and `key`, so do not trust them across users), and
-do not log them. `LiveUpdatesToken.toString()` and
+do not log them. `LiveUpdateToken.toString()` and
 `LiveUpdatePushToken.toString()` leave the value out.
 
 ## Message format

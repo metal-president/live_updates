@@ -1,3 +1,12 @@
+## Unreleased
+
+- **Breaking:** `LiveUpdatesFcm.tokens()` gives `LiveUpdateToken`s of
+  live_updates (`LiveUpdateToken`, `LiveUpdateTokenType`) instead of this
+  package's `LiveUpdatesToken` and `LiveUpdatesTokenType`, which are
+  removed. The fields and token types are the same: rename the types. The
+  iOS tokens come from `LiveUpdates.tokens`, so tokens of updates started
+  by a push or a schedule are no longer missed.
+
 ## 0.7.0
 
 - Requires live_updates 0.7.0. No changes to this package's API. Through

@@ -8,9 +8,13 @@ import 'default_platform_stub.dart'
 /// Native backend used by [LiveUpdates]. Implemented with FFIgen on iOS and
 /// JNIgen on Android; [NoopLiveUpdatesPlatform] everywhere else.
 ///
-/// Custom implementations (for example test fakes) should extend
-/// [NoopLiveUpdatesPlatform]: methods may be added to this class in minor
-/// releases, and the no-op base keeps such implementations compiling.
+/// This interface serves the plugin's own implementations and tests. It is
+/// not covered by the package's stability promise: its methods and their
+/// signatures may change in minor releases. To test code that uses
+/// live_updates, use `FakeLiveUpdates` from `package:live_updates/testing.dart`,
+/// whose public members are covered. Custom implementations should extend
+/// [NoopLiveUpdatesPlatform], so methods added with a default keep them
+/// compiling.
 // When adding a method, also implement it in FakeLiveUpdates
 // (lib/src/testing/fake_live_updates.dart), which extends this class.
 abstract class LiveUpdatesPlatform {
@@ -61,10 +65,11 @@ abstract class LiveUpdatesPlatform {
   /// Current state name of the live update with key [key], as [stateForId].
   Future<String?> stateForKey(String key) async => null;
 
-  /// Button presses as `(update id, action id)`, of update [updateId] only
-  /// when given. Presses go to the app only while one of these streams is
-  /// listened to; otherwise the background action handler runs.
-  Stream<(String, String)> actions({String? updateId});
+  /// Button presses, of update [updateId] only when given. Presses go to the
+  /// app only while one of these streams is listened to; otherwise the
+  /// background action handler runs (except for presses of buttons that open
+  /// the app, which wait for a listener).
+  Stream<LiveUpdateActionEvent> actions({String? updateId});
 
   /// Stores the callback handles used to run [LiveUpdates.setBackgroundActionHandler]'s
   /// handler in a headless engine.
@@ -74,7 +79,7 @@ abstract class LiveUpdatesPlatform {
   Future<int?> backgroundActionHandler() async => null;
 
   /// Removes and returns the presses queued for the background handler.
-  Future<List<(String, String)>> takeQueuedActions() async => const [];
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async => const [];
 
   /// Signals that the background handler finished.
   Future<void> backgroundActionsDone() async {}
@@ -103,18 +108,26 @@ abstract class LiveUpdatesPlatform {
   /// Ends every live update of this app.
   Future<void> endAll();
 
-  /// Lifecycle events as `(id, event)`; event is `started`, `active`,
-  /// `stale`, `ended` or `dismissed`.
+  /// Lifecycle events as `(id, event)` as they happen; event is `started`,
+  /// `active`, `stale`, `ended` or `dismissed`.
   Stream<(String, String)> get events;
 
-  /// Push tokens for the live update with [id].
-  Stream<LiveUpdatePushToken> pushTokens(String id);
+  /// Ids of live updates that started while the process runs. Starts
+  /// reported before anything listens are kept for the first listener.
+  Stream<String> get startedIds =>
+      events.where((e) => e.$2 == 'started').map((e) => e.$1);
 
-  /// Push-to-start tokens.
-  Stream<LiveUpdatePushToken> get pushToStartTokens;
+  /// Push tokens. A new listener first receives the current token of each
+  /// kind (push-to-start, and each running update's), then changes; a token
+  /// equal to the current one of its kind is not repeated.
+  Stream<LiveUpdateToken> get tokens => const Stream.empty();
 
-  /// Tap routes.
-  Stream<String> get taps;
+  /// Taps after the launch (see [launchTap]). Taps made before anything
+  /// listens are kept for the first listener.
+  Stream<LiveUpdateTap> get taps;
+
+  /// The tap that launched the app, if one did. Always the same value.
+  Future<LiveUpdateTap?> launchTap() async => null;
 
   /// Applies a remote payload; `false` if it is not a live_updates message.
   Future<bool> handleRemotePayload(Map<String, Object?> data);
@@ -191,7 +204,8 @@ class NoopLiveUpdatesPlatform extends LiveUpdatesPlatform {
   Future<String?> idForKey(String key) async => null;
 
   @override
-  Stream<(String, String)> actions({String? updateId}) => const Stream.empty();
+  Stream<LiveUpdateActionEvent> actions({String? updateId}) =>
+      const Stream.empty();
 
   @override
   Future<void> update(String id, LiveUpdateContent content) async {}
@@ -213,13 +227,7 @@ class NoopLiveUpdatesPlatform extends LiveUpdatesPlatform {
   Stream<(String, String)> get events => const Stream.empty();
 
   @override
-  Stream<LiveUpdatePushToken> pushTokens(String id) => const Stream.empty();
-
-  @override
-  Stream<LiveUpdatePushToken> get pushToStartTokens => const Stream.empty();
-
-  @override
-  Stream<String> get taps => const Stream.empty();
+  Stream<LiveUpdateTap> get taps => const Stream.empty();
 
   @override
   Future<bool> handleRemotePayload(Map<String, Object?> data) async => false;

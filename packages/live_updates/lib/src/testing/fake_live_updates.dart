@@ -6,9 +6,10 @@ import 'dart:async';
 import '../diagnostics.dart';
 import '../models.dart';
 import '../platform/buffered_broadcast.dart';
-import '../platform/latest_value_stream.dart';
+import '../platform/lifecycle_events.dart';
 import '../platform/live_updates_platform.dart';
 import '../platform/observed_broadcast.dart';
+import '../platform/token_store.dart';
 
 /// A call that code under test made through [LiveUpdates], as recorded by
 /// [FakeLiveUpdates.calls].
@@ -186,8 +187,8 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// and [simulateScheduleDue].
   FakeLiveUpdates({DateTime Function()? clock})
     : _clock = clock ?? DateTime.now {
-    _actions = ObservedBroadcast<(String, String)>(
-      keyOf: (e) => e.$1,
+    _actions = ObservedBroadcast<LiveUpdateActionEvent>(
+      keyOf: (e) => e.updateId,
       attach: (add, keys) {
         _deliverAction = add;
         _actionKeys = keys;
@@ -203,10 +204,8 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     );
     // Connects the streams now, so events simulated before anything listens
     // are kept for the first listener, as on a device.
-    _taps = BufferedBroadcast<String>((add) => _addTap = add)..stream;
-    _pushToStart = LatestValueStream<LiveUpdatePushToken>(
-      (add) => _addPushToStartToken = add,
-    )..stream;
+    _taps = BufferedBroadcast<LiveUpdateTap>((add) => _addTap = add)..stream;
+    _lifecycle = LifecycleEvents((add) => _addEvent = add)..events;
   }
 
   final DateTime Function() _clock;
@@ -252,17 +251,23 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   final _calls = <FakeLiveUpdatesCall>[];
   final _updates = <FakeLiveUpdate>[];
   final _schedules = <String, FakeScheduledLiveUpdate>{};
-  final _events = StreamController<(String, String)>.broadcast();
-  late final BufferedBroadcast<String> _taps;
-  late final void Function(String route) _addTap;
-  late final LatestValueStream<LiveUpdatePushToken> _pushToStart;
-  late final void Function(LiveUpdatePushToken token) _addPushToStartToken;
-  final _pushTokens = <String, _TokenStream>{};
-  late final ObservedBroadcast<(String, String)> _actions;
-  void Function((String, String) press)? _deliverAction;
+  late final LifecycleEvents _lifecycle;
+  late final void Function(String id, String event) _addEvent;
+  late final BufferedBroadcast<LiveUpdateTap> _taps;
+  late final void Function(LiveUpdateTap tap) _addTap;
+  LiveUpdateTap? _launchTap;
+  final _tokens = TokenStore((_) {});
+  late final ObservedBroadcast<LiveUpdateActionEvent> _actions;
+  void Function(LiveUpdateActionEvent press)? _deliverAction;
   Set<String>? _actionKeys;
-  final _queuedActions = <(String, String)>[];
-  final _backgroundActions = <(String, String)>[];
+  final _queuedActions = <LiveUpdateActionEvent>[];
+  final _backgroundActions = <LiveUpdateActionEvent>[];
+  // Presses of buttons that open the app: they never go to the background
+  // handler (a subset of _queuedActions).
+  final _openAppPresses = <String>{};
+  // How many of them wait per update, as on both platforms.
+  static const _maxOpenAppPresses = 5;
+  var _nextPress = 1;
   int? _backgroundHandler;
   var _nextId = 1;
   LiveUpdatesPlatform? _previous;
@@ -337,15 +342,17 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   List<FakeScheduledLiveUpdate> get schedules =>
       List.unmodifiable(_schedules.values.toList()..sort(_byTime));
 
-  /// Button presses that no listener took while no background action
-  /// handler was registered, oldest first. Each goes to the first listener
-  /// that takes it.
-  List<LiveUpdateActionEvent> get queuedActions => _events$(_queuedActions);
+  /// Button presses that no listener took, oldest first: presses of buttons
+  /// that open the app ([LiveUpdateAction.opensApp]), and others while no
+  /// background action handler was registered. Each goes to the first
+  /// listener that takes it.
+  List<LiveUpdateActionEvent> get queuedActions =>
+      List.unmodifiable(_queuedActions);
 
   /// Button presses that the background action handler would have run,
   /// because no listener took them, oldest first.
   List<LiveUpdateActionEvent> get backgroundActions =>
-      _events$(_backgroundActions);
+      List.unmodifiable(_backgroundActions);
 
   /// Whether the app registered a background action handler
   /// ([LiveUpdates.setBackgroundActionHandler]). The fake does not run it
@@ -353,28 +360,45 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// [LiveUpdateActionEvent].
   bool get hasBackgroundActionHandler => _backgroundHandler != null;
 
-  static List<LiveUpdateActionEvent> _events$(List<(String, String)> presses) =>
-      [
-        for (final (updateId, actionId) in presses)
-          LiveUpdateActionEvent(updateId: updateId, actionId: actionId),
-      ];
-
   // Simulations -------------------------------------------------------------
 
-  /// The user taps a live update whose [LiveUpdateContent.route] is
-  /// [route]. As on a device, a tap made before anything listens to
-  /// [LiveUpdates.onTap] (such as the one that launched the app) is
-  /// delivered to the first listener.
-  void simulateTap(String route) => _addTap(route);
+  /// The user taps the live update [id] while the app runs
+  /// ([LiveUpdates.onTap]). The tap carries the update's key and the
+  /// [LiveUpdateContent.route] of the content it shows. As on a device, a
+  /// tap made before anything listens is delivered to the first listener.
+  ///
+  /// Returns the tap. Throws a [StateError] when no live update with [id]
+  /// is shown.
+  LiveUpdateTap simulateTap(String id) {
+    final tap = _tapOf(_requireShown(id));
+    _addTap(tap);
+    return tap;
+  }
+
+  /// The user launches the app by tapping the live update [id]: from now on
+  /// [LiveUpdates.launchTap] returns this tap. Throws a [StateError] when no
+  /// live update with [id] is shown.
+  LiveUpdateTap simulateLaunchTap(String id) =>
+      _launchTap = _tapOf(_requireShown(id));
+
+  LiveUpdateTap _tapOf(FakeLiveUpdate update) => LiveUpdateTap(
+    updateId: update.id,
+    key: update.key,
+    route: update.content.route,
+  );
 
   /// The user presses the button [actionId] of the live update [updateId].
   /// Returns whether a listener ([LiveUpdates.onAction] or that update's
   /// [LiveUpdate.actions]) took it.
   ///
   /// Otherwise, as on a device, the background action handler runs it when
-  /// one is registered (see [backgroundActions]); without one it is queued
-  /// (see [queuedActions]) and goes to the first listener that takes it,
-  /// before any later press.
+  /// one is registered (see [backgroundActions]); without one, and always
+  /// for a button that opens the app ([LiveUpdateAction.opensApp]), it is
+  /// queued (see [queuedActions]) and goes to the first listener that takes
+  /// it, before any later press. As on a device, only the latest 5 presses
+  /// of an update's buttons that open the app wait, and they are dropped
+  /// when the update is no longer shown (dismissed, removed or ended by
+  /// [LiveUpdates.endAll]).
   ///
   /// Throws a [StateError] unless the update is running and its content
   /// has a button with [actionId] ([LiveUpdateContent.actions]), and when
@@ -390,18 +414,41 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
         'A stale live update shows its endedContent, without buttons.',
       );
     }
-    if (!update.content.actions.any((a) => a.id == actionId)) {
+    final action = update.content.actions
+        .where((a) => a.id == actionId)
+        .firstOrNull;
+    if (action == null) {
       throw StateError('The live update has no button with this id.');
     }
+    final press = LiveUpdateActionEvent(
+      id: 'fake-press-${_nextPress++}',
+      updateId: updateId,
+      actionId: actionId,
+      key: update.key,
+      pressedAt: _clock(),
+    );
     _deliverQueuedActions();
     if (_takes(updateId)) {
-      _deliverAction!((updateId, actionId));
+      _deliverAction!(press);
       return true;
     }
-    (_backgroundHandler != null ? _backgroundActions : _queuedActions).add((
-      updateId,
-      actionId,
-    ));
+    if (action.opensApp) {
+      _openAppPresses.add(press.id);
+      _queuedActions.add(press);
+      // Only the latest few of an update wait, as on both platforms.
+      final waiting = [
+        for (final p in _queuedActions)
+          if (p.updateId == updateId && _openAppPresses.contains(p.id)) p,
+      ];
+      for (var i = 0; i < waiting.length - _maxOpenAppPresses; i++) {
+        _queuedActions.remove(waiting[i]);
+        _openAppPresses.remove(waiting[i].id);
+      }
+    } else {
+      (_backgroundHandler != null ? _backgroundActions : _queuedActions).add(
+        press,
+      );
+    }
     return false;
   }
 
@@ -432,15 +479,16 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     if (state == update._state) return; // Platforms report changes only.
     if (update._ended && state == LiveUpdateState.dismissed) {
       update._state = null;
-      _closePushTokens(id);
+      _forget(id);
       return;
     }
     update._state = state;
     if (state == LiveUpdateState.ended) update._ended = true;
     if (state == LiveUpdateState.ended || state == LiveUpdateState.dismissed) {
-      _closePushTokens(id);
+      _forgetToken(id);
     }
-    _events.add((id, state.name));
+    if (state == LiveUpdateState.dismissed) _dropOpenAppPresses(id);
+    _addEvent(id, state.name);
   }
 
   /// Your server starts a live update ([LiveUpdates.onStarted] reports it),
@@ -486,10 +534,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   }
 
   /// The system issues an APNs push token for the live update [id]
-  /// ([LiveUpdate.pushTokens]). Throws a [StateError] when no live update
-  /// with [id] is running, or when it was not started with
-  /// `pushUpdates: true` (the system issues no token then; remote starts
-  /// have it by default).
+  /// ([LiveUpdate.pushTokens], [LiveUpdates.tokens]). Throws a [StateError]
+  /// when no live update with [id] is running, or when it was not started
+  /// with `pushUpdates: true` (the system issues no token then; remote
+  /// starts have it by default).
   void simulatePushToken(String id, LiveUpdatePushToken token) {
     final update = byId(id);
     if (update == null || !update._running) {
@@ -498,13 +546,25 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     if (!update.pushUpdates) {
       throw StateError('The live update was started without pushUpdates.');
     }
-    _pushTokenStream(id).add(token);
+    _tokens.report(
+      LiveUpdateTokenType.activity,
+      id,
+      LiveUpdateToken(
+        type: LiveUpdateTokenType.activity,
+        value: token.hex,
+        updateId: id,
+        key: update.key,
+      ),
+    );
   }
 
   /// The system issues a push-to-start token
-  /// ([LiveUpdates.pushToStartTokens]).
-  void simulatePushToStartToken(LiveUpdatePushToken token) =>
-      _addPushToStartToken(token);
+  /// ([LiveUpdates.pushToStartTokens], [LiveUpdates.tokens]).
+  void simulatePushToStartToken(LiveUpdatePushToken token) => _tokens.report(
+    LiveUpdateTokenType.pushToStart,
+    null,
+    LiveUpdateToken(type: LiveUpdateTokenType.pushToStart, value: token.hex),
+  );
 
   // Platform ----------------------------------------------------------------
 
@@ -596,7 +656,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   Future<String?> stateForKey(String key) async => _shownWithKey(key)?.name;
 
   @override
-  Stream<(String, String)> actions({String? updateId}) =>
+  Stream<LiveUpdateActionEvent> actions({String? updateId}) =>
       _actions.stream(updateId);
 
   @override
@@ -612,7 +672,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   Future<int?> backgroundActionHandler() async => _backgroundHandler;
 
   @override
-  Future<List<(String, String)>> takeQueuedActions() async {
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
     final queued = List.of(_backgroundActions);
     _backgroundActions.clear();
     return queued;
@@ -655,13 +715,17 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
         update._contents.add(finalContent);
       }
       if (dismissAfter == Duration.zero) update._state = null;
+      if (update._state == null) _forget(id);
       return;
     }
     if (finalContent != null) update._contents.add(finalContent);
     update._state = LiveUpdateState.ended;
-    _closePushTokens(id);
-    _events.add((id, LiveUpdateState.ended.name));
-    if (dismissAfter == Duration.zero) update._state = null;
+    _forgetToken(id);
+    _addEvent(id, LiveUpdateState.ended.name);
+    if (dismissAfter == Duration.zero) {
+      update._state = null;
+      _forget(id);
+    }
   }
 
   @override
@@ -691,27 +755,25 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       u
         .._ended = true
         .._state = null;
-      if (wasRunning) {
-        _closePushTokens(u.id);
-        _events.add((u.id, LiveUpdateState.ended.name));
-      }
+      _forget(u.id);
+      if (wasRunning) _addEvent(u.id, LiveUpdateState.ended.name);
     }
   }
 
   @override
-  Stream<(String, String)> get events => _events.stream;
+  Stream<(String, String)> get events => _lifecycle.events;
 
   @override
-  Stream<LiveUpdatePushToken> pushTokens(String id) =>
-      byId(id)?._running == true
-      ? _pushTokenStream(id).values.stream
-      : const Stream.empty();
+  Stream<String> get startedIds => _lifecycle.startedIds;
 
   @override
-  Stream<LiveUpdatePushToken> get pushToStartTokens => _pushToStart.stream;
+  Stream<LiveUpdateToken> get tokens => _tokens.stream;
 
   @override
-  Stream<String> get taps => _taps.stream;
+  Stream<LiveUpdateTap> get taps => _taps.stream;
+
+  @override
+  Future<LiveUpdateTap?> launchTap() async => _launchTap;
 
   /// Recorded, and returns whether [data] is a live_updates message, as
   /// Android does: a `live_updates_id` and a `live_updates_event` of `end`,
@@ -863,9 +925,29 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     final queued = List.of(_queuedActions);
     _queuedActions.clear();
     for (final press in queued) {
-      _takes(press.$1) ? _deliverAction!(press) : _queuedActions.add(press);
+      if (_takes(press.updateId)) {
+        _openAppPresses.remove(press.id);
+        _deliverAction!(press);
+      } else {
+        _queuedActions.add(press);
+      }
     }
   }
+
+  /// The update [id] is no longer shown: its token and the queued presses
+  /// of its buttons that open the app go (other presses stay for a listener
+  /// or the background handler, as on both platforms).
+  void _forget(String id) {
+    _forgetToken(id);
+    _dropOpenAppPresses(id);
+  }
+
+  void _forgetToken(String id) =>
+      _tokens.report(LiveUpdateTokenType.activity, id, null);
+
+  void _dropOpenAppPresses(String id) => _queuedActions.removeWhere(
+    (p) => p.updateId == id && _openAppPresses.remove(p.id),
+  );
 
   /// Shows new [content] for a running [update]: it is stale when the
   /// content's end time has passed, else active.
@@ -874,7 +956,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     final state = _stateFor(content);
     if (state != update._state) {
       update._state = state;
-      _events.add((update.id, state.name));
+      _addEvent(update.id, state.name);
     }
   }
 
@@ -910,10 +992,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       remote: remote,
     );
     _updates.add(update);
-    _events.add((update.id, 'started'));
+    _addEvent(update.id, 'started');
     if (_stateFor(content) == LiveUpdateState.stale) {
       update._state = LiveUpdateState.stale;
-      _events.add((update.id, LiveUpdateState.stale.name));
+      _addEvent(update.id, LiveUpdateState.stale.name);
     }
     return update;
   }
@@ -939,6 +1021,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       }
       // Ended and still shown: replaced by the new one.
       existing._state = null;
+      _forget(existing.id);
     }
     return _show(
       content,
@@ -968,12 +1051,6 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     return null;
   }
 
-  _TokenStream _pushTokenStream(String id) =>
-      _pushTokens.putIfAbsent(id, _TokenStream.new);
-
-  void _closePushTokens(String id) =>
-      unawaited(_pushTokens.remove(id)?.values.close());
-
   static int _byTime(FakeScheduledLiveUpdate a, FakeScheduledLiveUpdate b) {
     final byTime = a.at.compareTo(b.at);
     return byTime != 0 ? byTime : a.key.compareTo(b.key);
@@ -981,16 +1058,4 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
 
   static DateTime _toMillis(DateTime at) =>
       DateTime.fromMillisecondsSinceEpoch(at.millisecondsSinceEpoch);
-}
-
-/// The push tokens of one live update, connected at once so a token
-/// simulated before anything listens reaches the first listener.
-class _TokenStream {
-  _TokenStream() {
-    values = LatestValueStream<LiveUpdatePushToken>((add) => this.add = add)
-      ..stream;
-  }
-
-  late final LatestValueStream<LiveUpdatePushToken> values;
-  late final void Function(LiveUpdatePushToken token) add;
 }

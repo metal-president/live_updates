@@ -36,6 +36,7 @@ Map<String, Object?> _ios({
   String? group = 'group.com.example.app',
   bool reachable = true,
   bool tapScheme = true,
+  int? waitingOpenAppPresses = 0,
 }) => {
   'os': os,
   'widgets': widgets,
@@ -44,6 +45,7 @@ Map<String, Object?> _ios({
   'appGroup': ?group,
   if (group != null) 'appGroupReachable': reachable,
   'tapScheme': tapScheme,
+  'waitingOpenAppPresses': ?waitingOpenAppPresses,
 };
 
 Map<String, Object?> _android({
@@ -62,6 +64,7 @@ Map<String, Object?> _android({
   bool exactDeclared = true,
   bool canExact = true,
   String defaultIcon = 'valid',
+  int? waitingOpenAppPresses = 0,
 }) => {
   'attached': attached,
   'sdk': sdk,
@@ -74,6 +77,7 @@ Map<String, Object?> _android({
   'exactAlarmDeclared': exactDeclared,
   'canScheduleExactly': canExact,
   'defaultIcon': defaultIcon,
+  'waitingOpenAppPresses': ?waitingOpenAppPresses,
 };
 
 Map<_C, _S> _statuses(LiveUpdateDiagnostics d) => {
@@ -117,6 +121,7 @@ void main() {
         _C.buttons,
         _C.pushToStart,
         _C.scheduling,
+        _C.openAppPresses,
       ]);
       expect(_statuses(d).values.toSet(), {_S.ok});
     });
@@ -223,8 +228,17 @@ void main() {
           ),
         )[_C.widgetExtension]!;
         expect(item.status, _S.warning, reason: '$version');
-        expect(item.message, contains('expandedLeading'));
-        expect(item.hint, contains('LiveUpdatesExpandedLeading(state: state)'));
+        // Version 2 has the leading view; older ones lack it too.
+        expect(
+          item.message,
+          version == 2
+              ? isNot(contains('expandedLeading'))
+              : contains('expandedLeading'),
+          reason: '$version',
+        );
+        expect(item.message, contains('without a route'));
+        expect(item.message, contains('same route'));
+        expect(item.hint, contains('Upgrading the layout file'));
       }
       // Older widget files come first: running create ios again may be all
       // that is needed.
@@ -348,6 +362,7 @@ void main() {
         _C.promotedNotifications,
         _C.exactAlarms,
         _C.defaultIcon,
+        _C.openAppPresses,
       ]);
       expect(_statuses(d).values.toSet(), {_S.ok});
     });
@@ -468,6 +483,38 @@ void main() {
         containsPair(_C.defaultIcon, _S.warning),
       );
     });
+  });
+
+  test('presses of buttons that open the app wait for a listener', () {
+    for (final d in [
+      iosDiagnostics(_ios(waitingOpenAppPresses: 2)),
+      androidDiagnostics(
+        _android(waitingOpenAppPresses: 2),
+        channelId: 'live_updates',
+      ),
+    ]) {
+      final item = d[_C.openAppPresses]!;
+      expect(item.status, _S.warning);
+      expect(item.message, contains('2 press(es)'));
+      expect(item.hint, contains('LiveUpdates.onAction'));
+    }
+    // Not reported (an older plugin): no verdict.
+    for (final d in [
+      iosDiagnostics(_ios(waitingOpenAppPresses: null)),
+      androidDiagnostics(
+        _android(waitingOpenAppPresses: null),
+        channelId: 'live_updates',
+      ),
+    ]) {
+      expect(d[_C.openAppPresses]!.status, _S.notApplicable);
+    }
+    // Nothing runs below iOS 16.2.
+    expect(
+      iosDiagnostics(
+        _ios(os: '16.1', waitingOpenAppPresses: 2),
+      )[_C.openAppPresses]!.status,
+      _S.notApplicable,
+    );
   });
 
   test('the report lists every check with its status and hint', () {

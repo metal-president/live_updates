@@ -79,11 +79,9 @@ Future<void> runBackgroundActions(
       queued.isNotEmpty;
       queued = await platform.takeQueuedActions()
     ) {
-      for (final (updateId, actionId) in queued) {
+      for (final event in queued) {
         try {
-          await handler(
-            LiveUpdateActionEvent(updateId: updateId, actionId: actionId),
-          );
+          await handler(event);
         } on Object catch (error) {
           debugPrint('live_updates: background action handler failed: $error');
         }

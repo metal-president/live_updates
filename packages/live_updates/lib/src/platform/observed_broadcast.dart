@@ -74,7 +74,26 @@ class ObservedBroadcast<T> {
     }
   }
 
+  // A listener may cause another event while one is being delivered (an
+  // awaited `first` resumes synchronously inside the delivery): that one is
+  // delivered after it, in order.
+  final _pending = <T>[];
+  var _delivering = false;
+
   void _deliver(T event) {
+    _pending.add(event);
+    if (_delivering) return;
+    _delivering = true;
+    try {
+      while (_pending.isNotEmpty) {
+        _deliverNow(_pending.removeAt(0));
+      }
+    } finally {
+      _delivering = false;
+    }
+  }
+
+  void _deliverNow(T event) {
     final key = keyOf(event);
     final targets = _listeners
         .where((l) => l.key == null || l.key == key)

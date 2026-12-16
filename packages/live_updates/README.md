@@ -110,8 +110,8 @@ app with its route), and push-to-start needs iOS 17.2.
 | [Remote updates](#remote-updates) | APNs or FCM (push-to-start iOS 17.2+), no app code | data message → `handleRemotePayload` (FCM: `live_updates_fcm`) | data message → `handleRemotePayload` (FCM: `live_updates_fcm`) | |
 | One push to many devices | broadcast channels (iOS 18+) | FCM topics | FCM topics | |
 
-Taps (`onTap`) and lifecycle events (`states`, `onStarted`) work wherever
-live updates do.
+Taps (`onTap`, `launchTap`) and lifecycle events (`states`, `onStarted`,
+`watchActive`) work wherever live updates do.
 
 ## Getting started
 
@@ -358,10 +358,17 @@ try {
 ### Taps and running updates
 
 ```dart
-// Taps on a live update deliver its route. Only routes that one of the
-// app's live updates carries are delivered, but treat them like any deep
-// link: validate before acting on them.
-LiveUpdates.onTap.listen((route) => router.go(route));
+// The tap that launched the app, if any (the same tap on every call).
+final launch = await LiveUpdates.launchTap();
+if (launch?.route case final route?) router.go(route);
+
+// Taps while the app runs. A tap carries the update's id and key, and the
+// route of the content it showed. Only taps on the app's own live updates
+// are delivered, but treat routes like any deep link: validate before
+// acting on them.
+LiveUpdates.onTap.listen((tap) {
+  if (tap.route case final route?) router.go(route);
+});
 
 // Live updates still running, e.g. after an app restart. With
 // includeEnded: true, also ended ones that are still shown.
@@ -370,12 +377,27 @@ final running = await LiveUpdates.active();
 // The current state, to set up your UI after a restart (null when gone):
 // active, stale (past endAt), ended (still shown after end) or dismissed.
 final state = await LiveUpdates.stateOf('order-1234'); // or update.state()
+// update.states gives the current state first, then each change.
 
-// Live updates that appear while the app runs, including remote starts.
+// Live updates that appear while the app runs, including remote and
+// scheduled starts. Starts made before anything listens reach the first
+// listener.
 LiveUpdates.onStarted.listen((update) => track(update));
+
+// Or the running live updates, now and whenever one starts or ends, for a
+// screen that lists them.
+LiveUpdates.watchActive().listen(
+  (updates) => debugPrint('${updates.length} running'),
+);
 
 await LiveUpdates.endAll();
 ```
+
+Taps and starts that came before anything listened go to the first
+listener of `onTap` or `onStarted` only. Listen to each in one place and
+pass the events on in your app if several parts need them (a router and
+analytics, for example). `launchTap()`, `active()` and `watchActive()` give
+the same answer wherever they are called.
 
 ### When the app is closed
 
@@ -738,7 +760,7 @@ const LiveUpdateContent(
 );
 
 LiveUpdates.onAction.listen((event) {
-  // event.updateId, event.actionId
+  // event.actionId, event.updateId, event.key; event.id identifies the press
 });
 ```
 
@@ -747,14 +769,22 @@ Where a press is delivered:
 | Button | App in the foreground | App in the background or not running |
 | --- | --- | --- |
 | Without `opensApp` | `onAction`; the [background handler](#handling-presses-while-the-app-is-not-running) if no listener takes it | the background handler; without one, queued until the app listens in the foreground |
-| `opensApp: true` | `onAction`; the background handler if no listener takes it within 5 seconds | opens the app, then `onAction`; the background handler if no listener takes it within 5 seconds |
+| `opensApp: true` | `onAction` | opens the app, then `onAction` once the app listens |
 
 - Buttons without `opensApp` run without opening the app: on iOS through
   `LiveUpdatesActionIntent` (a `LiveActivityIntent` that `create ios`
   compiles into both the app and the widget), on Android through a broadcast
   receiver. Use `opensApp: true` when the press must open the app.
+- Presses of `opensApp` buttons never go to the background handler: they
+  wait until the app listens to `onAction` (or `LiveUpdate.actions`). Only
+  the latest 5 presses of an update wait; they are dropped when the update
+  is no longer shown and by `endAll`. In debug builds a warning is logged
+  when one waits for 10 seconds, and `diagnose()` reports waiting presses.
 - `LiveUpdate.actions` receives only that update's presses; presses of other
   updates go to `onAction` or the background handler.
+- A press is delivered at least once: in rare cases, such as when the app
+  is stopped while handling it, the same press comes again. Use `event.id`
+  to recognize it, for example as an idempotency key for your server.
 - Presses work on the Lock Screen without unlocking the device. Set
   `requiresUnlock: true` on buttons with consequences, such as cancelling an
   order: iOS asks for Face ID or the passcode first, and Android 12+ asks the
@@ -778,7 +808,8 @@ import 'package:live_updates/live_updates.dart';
 @pragma('vm:entry-point')
 Future<void> onBackgroundAction(LiveUpdateActionEvent event) async {
   if (event.actionId == 'cancel') {
-    await api.cancelOrder(event.updateId);
+    // The key of the update, such as your order id (null without a key).
+    await api.cancelOrder(event.key, idempotencyKey: event.id);
     final updates = await LiveUpdates.active();
     await updates
         .where((u) => u.id == event.updateId)
@@ -1825,8 +1856,8 @@ void main() {
     );
     expect(fake.byKey('order-1')?.content.title, 'Preparing');
 
-    fake.simulateTap('/orders/1');
-    expect(await LiveUpdates.onTap.first, '/orders/1');
+    fake.simulateTap(fake.byKey('order-1')!.id);
+    expect((await LiveUpdates.onTap.first).route, '/orders/1');
   });
 }
 ```
@@ -2045,7 +2076,17 @@ final update = await LiveUpdates.start(
   pushUpdates: true,
 );
 update.pushTokens.listen((token) => api.registerActivity(update.id, token.hex));
+
+// Or every token in one stream, from the app's start: the push-to-start
+// token and the token of each update, also of updates started by a push or
+// a schedule, with the update's key.
+LiveUpdates.tokens.listen(
+  (token) => api.registerToken(token.type.name, token.key, token.value),
+);
 ```
+
+A token is not repeated while it stays the same, so your server can keep
+the latest one per device, key and type.
 
 Send pushes with `apns-push-type: liveactivity` and topic
 `<bundle id>.push-type.liveactivity`. `content-state` uses the keys of
@@ -2177,27 +2218,42 @@ apply them again:
 
 ### Upgrading the layout file
 
-> **Upgrade note (0.5.7):** apps keep working without changes. To use
-> `IosLiveUpdateOptions.expandedLeading`, update the layout file once, as
-> below. Until then the expanded leading side keeps showing the icon, and
-> [`LiveUpdates.diagnose()`](#diagnose-the-setup) warns about it.
+> **Upgrade note (0.8.0):** apps keep working without changes. Update the
+> layout file once, as below, so that taps on live updates without a
+> `route` reach `LiveUpdates.onTap`. Until then such taps are not reported,
+> and [`LiveUpdates.diagnose()`](#diagnose-the-setup) warns about it.
+>
+> **Upgrade note (0.5.7):** to use `IosLiveUpdateOptions.expandedLeading`,
+> the layout file needs version 2. Until then the expanded leading side
+> keeps showing the icon.
 
 The layout file (`ios/LiveUpdatesWidget/LiveUpdatesWidgetLiveActivity.swift`)
 has a layout version: which building blocks it uses. `create ios` works it
 out on every run and records it in the widget's `Info.plist`
 (`LiveUpdatesLayoutVersion`), and `diagnose()` compares it with the version
-the plugin needs. A file that calls `LiveUpdatesExpandedLeading` is version
-2; one that does not (generated before 0.5.7) is version 1. Files generated
+the plugin needs. A file that passes the activity id to the tap URL is
+version 3 (0.8.0); one that calls `LiveUpdatesExpandedLeading` but does not
+is version 2 (0.5.7); one that does neither is version 1. Files generated
 from 0.5.7 on also state their version in a
 `// live_updates layout version:` comment, for later versions.
 
-To move to layout version 2:
+To move to the current layout version (3), make the changes your file
+lacks, then run `dart run live_updates:create ios` again and rebuild the
+app:
 
-1. In the layout file, replace the content of
-   `DynamicIslandExpandedRegion(.leading)` (the
-   `LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)` line
-   in a generated file) with `LiveUpdatesExpandedLeading(state: state)`.
-2. Run `dart run live_updates:create ios` again and rebuild the app.
+1. Version 2: replace the content of `DynamicIslandExpandedRegion(.leading)`
+   (the `LiveUpdatesIslandIcon(state: state).frame(width: 36, height: 36)`
+   line in a generated file) with `LiveUpdatesExpandedLeading(state: state)`.
+2. Version 3: replace both `.widgetURL(state.liveUpdatesTapURL)` lines (one
+   for the Lock Screen, one for the Dynamic Island) with
+   `.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))`.
+   With the older line, a tap on an update without a `route` does not reach
+   `LiveUpdates.onTap`; taps on updates with a `route` still do, with the
+   id and key of the update that shows that route. When several updates
+   show the same route, the tap may name another of them than the one
+   tapped.
+3. Update the `// live_updates layout version:` comment, if your file has
+   one, to `3`.
 
 If you have not edited the layout file, `create ios --force` writes the
 current one instead (it also replaces the widget bundle and `Info.plist`).

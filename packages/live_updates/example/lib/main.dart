@@ -24,6 +24,13 @@ Future<void> onBackgroundAction(LiveUpdateActionEvent event) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The launch tap can be read as early as main: it waits until the launch
+  // is decided. The page reads it again and gets the same tap.
+  unawaited(
+    LiveUpdates.launchTap().then(
+      (t) => debugPrint('[live_updates] launch tap in main: ${t?.updateId}'),
+    ),
+  );
   await LiveUpdates.setBackgroundActionHandler(onBackgroundAction);
   runApp(const MaterialApp(home: ExamplePage()));
 }
@@ -57,20 +64,26 @@ class _ExamplePageState extends State<ExamplePage> {
   @override
   void initState() {
     super.initState();
+    // The tap that launched the app, if any; later taps come from onTap.
+    LiveUpdates.launchTap().then((t) {
+      if (t != null) _add('launch tap: ${_describeTap(t)}');
+    });
     _subs
-      ..add(LiveUpdates.onTap.listen((r) => _add('tap: $r')))
+      ..add(LiveUpdates.onTap.listen((t) => _add('tap: ${_describeTap(t)}')))
       ..add(
         LiveUpdates.onAction.listen((e) {
-          _add('action: ${e.actionId} on ${e.updateId}');
+          _add('action: ${e.actionId} on ${e.key ?? e.updateId}');
           if (e.actionId == 'cancel') _endById(e.updateId);
         }),
       )
+      // Every iOS push token (push-to-start and per update), from the
+      // app's start: the ones to register with your server.
       ..add(
-        LiveUpdates.pushToStartTokens.listen(
-          (t) => _add('push-to-start: ${t.hex}'),
+        LiveUpdates.tokens.listen(
+          (t) => _add('${t.type.name} token ${t.key ?? ''}: ${t.value}'),
         ),
       )
-      // Also reports scheduled updates when their time comes.
+      // Also reports scheduled and remote starts.
       ..add(LiveUpdates.onStarted.listen((u) => _add('started: ${u.id}')));
     LiveUpdates.isSupported().then((s) => _add('supported: $s'));
     LiveUpdates.canSchedule().then((s) => _add('can schedule: $s'));
@@ -81,6 +94,9 @@ class _ExamplePageState extends State<ExamplePage> {
     // Why live updates may not appear: one line per check.
     LiveUpdates.diagnose().then((d) => _add('$d'));
   }
+
+  String _describeTap(LiveUpdateTap t) =>
+      '${t.key ?? t.updateId} ${t.route ?? '(no route)'}';
 
   @override
   void dispose() {
@@ -253,7 +269,6 @@ class _ExamplePageState extends State<ExamplePage> {
       pushUpdates: _push,
     );
     _current = u;
-    _subs.add(u.pushTokens.listen((t) => _add('push token: ${t.hex}')));
     _add('started ${u.id}');
   });
 

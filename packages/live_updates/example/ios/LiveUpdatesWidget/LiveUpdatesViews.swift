@@ -1089,7 +1089,16 @@ struct LiveUpdatesIconImage {
 // The other helpers (liveUpdatesLayout, liveUpdatesPublicState,
 // liveUpdatesShown(isStale:), ...) are in LiveUpdatesAttributes.swift.
 extension LiveUpdatesAttributes.ContentState {
-  /// Delivered to `LiveUpdates.onTap` in Dart.
+  /// The URL of a tap on the activity `activityID`, which reaches Dart as
+  /// `LiveUpdates.onTap` or `LiveUpdates.launchTap()` with the live update's
+  /// id, key and route (layout version 3).
+  func liveUpdatesTapURL(activityID: String) -> URL? {
+    liveUpdatesAppURL(host: "tap", [URLQueryItem(name: "activity", value: activityID)])
+  }
+
+  /// The URL of a tap for layout files before version 3: only for content
+  /// with a route, which the plugin uses to find the live update. Use
+  /// `liveUpdatesTapURL(activityID:)`.
   var liveUpdatesTapURL: URL? {
     guard let route else { return nil }
     return liveUpdatesAppURL(host: "tap", [URLQueryItem(name: "route", value: route)])

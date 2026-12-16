@@ -1,3 +1,67 @@
+## Unreleased
+
+- **Breaking:** `LiveUpdates.onTap` is a `Stream<LiveUpdateTap>` instead
+  of a stream of routes. A `LiveUpdateTap` has the update's `updateId`,
+  its `key` and the `route` of the content it showed, and taps on updates
+  without a route are reported too (on iOS with layout version 3, see
+  below). For the old stream of routes:
+  `LiveUpdates.onTap.where((t) => t.route != null).map((t) => t.route!)`.
+- **Breaking:** the tap that launched the app comes from
+  `LiveUpdates.launchTap()` (the same tap on every call, so a router and
+  analytics can both read it), no longer from `onTap`, which reports taps
+  made while the app runs. Taps made before anything listens still reach
+  the first listener. `launchTap()` can be called as early as `main`: on
+  iOS it waits until the app becomes active (at most 5 seconds after the
+  launch), so a launch tap that arrives after Dart started is not missed.
+- **Breaking:** `LiveUpdate.actions` is a `Stream<LiveUpdateActionEvent>`,
+  as `LiveUpdates.onAction` (before, a stream of action ids):
+  `update.actions.map((e) => e.actionId)` gives the old values.
+- **Breaking:** `LiveUpdateActionEvent` has the update's `key`, an `id`
+  unique per press and `pressedAt`; `id` and `pressedAt` are required by
+  its constructor. A press is delivered at least once: use `id` to
+  recognize one that comes again, for example as an idempotency key.
+- **Behavior change:** presses of buttons that open the app
+  (`LiveUpdateAction.opensApp`) never go to the background action handler.
+  They wait until the app listens to `onAction` (or `LiveUpdate.actions`),
+  however long the app takes to start. Before, they went to the handler
+  when no listener took them within 5 seconds. Only the latest 5 presses of
+  an update wait; they are dropped when the update is no longer shown and
+  by `endAll`. In debug builds a warning is logged when one waits for 10
+  seconds, and `diagnose()` reports waiting presses (new check
+  `LiveUpdateDiagnosticCheck.openAppPresses`).
+- **Behavior change:** `LiveUpdate.states` first gives the current state,
+  then each change, and does not repeat a state. It no longer misses a
+  change made between `start` (or `state()`) and the listen.
+- **Behavior change:** `LiveUpdates.onStarted` no longer misses starts made
+  before it is listened to, such as a scheduled or remote start while the
+  app starts up: they reach the first listener. Updates already running
+  when the app started are still not reported.
+- New `LiveUpdates.watchActive()`: the running live updates, first the
+  current list and then the list again whenever one starts or ends,
+  without missing a change made while it reads.
+- New `LiveUpdates.tokens`: every iOS push token in one stream (the
+  push-to-start token and the token of each update, with its id and key),
+  watched from the app's start, so tokens of updates started by a push or a
+  schedule are not missed. A new listener first receives the current
+  tokens, and a token is not repeated while it stays the same.
+  `LiveUpdates.pushToStartTokens` and `LiveUpdate.pushTokens` remain; the
+  types `LiveUpdateToken` and `LiveUpdateTokenType` are now part of this
+  package (`live_updates_fcm` uses them).
+- **Upgrade note (iOS):** layout version 3. Taps on updates without a
+  `route` reach `onTap` once the layout file passes the activity id to the
+  tap URL (one line; see "Upgrading the layout file" in the README). Until
+  then such taps are not reported, and `diagnose()` warns about it; taps on
+  updates with a route keep working, with the id and key of the update that
+  shows that route (when several show the same route, possibly another of
+  them than the one tapped). Run `dart run live_updates:create ios` again
+  after updating (the generated widget files changed).
+- `LiveUpdatesPlatform` (for implementers of the platform interface):
+  `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
+  a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are
+  replaced by `tokens`, and there are new `startedIds` and `launchTap`
+  members (with defaults). `FakeLiveUpdates.simulateTap` takes the id of a
+  shown update, and `simulateLaunchTap` sets the launch tap.
+
 ## 0.7.6
 
 - `LiveUpdates.remove(key)` removes the live updates with a key at once,

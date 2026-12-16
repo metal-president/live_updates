@@ -6,7 +6,7 @@ import 'package:live_updates/src/platform/live_updates_platform.dart';
 class QueuePlatform extends NoopLiveUpdatesPlatform {
   QueuePlatform(this.batches, {this.handle = 1});
 
-  final List<List<(String, String)>> batches;
+  final List<List<LiveUpdateActionEvent>> batches;
   final int? handle;
   var takes = 0;
   var done = 0;
@@ -15,7 +15,7 @@ class QueuePlatform extends NoopLiveUpdatesPlatform {
   Future<int?> backgroundActionHandler() async => handle;
 
   @override
-  Future<List<(String, String)>> takeQueuedActions() async {
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
     takes++;
     return batches.isEmpty ? [] : batches.removeAt(0);
   }
@@ -23,6 +23,14 @@ class QueuePlatform extends NoopLiveUpdatesPlatform {
   @override
   Future<void> backgroundActionsDone() async => done++;
 }
+
+LiveUpdateActionEvent _press(String updateId, String actionId) =>
+    LiveUpdateActionEvent(
+      id: '$updateId-$actionId',
+      updateId: updateId,
+      actionId: actionId,
+      pressedAt: DateTime(2026),
+    );
 
 final _handled = <String>[];
 
@@ -36,8 +44,8 @@ void main() {
 
   test('drains until the queue is empty, then reports done', () async {
     final p = QueuePlatform([
-      [('a', 'x')],
-      [('b', 'y'), ('c', 'z')], // arrived while the first ran
+      [_press('a', 'x')],
+      [_press('b', 'y'), _press('c', 'z')], // arrived while the first ran
     ]);
     await runBackgroundActions(p, (_) => _handler);
     expect(_handled, ['a:x', 'b:y', 'c:z']);
@@ -47,7 +55,7 @@ void main() {
 
   test('a failing press does not stop the others', () async {
     final p = QueuePlatform([
-      [('a', 'boom'), ('b', 'y')],
+      [_press('a', 'boom'), _press('b', 'y')],
     ]);
     await runBackgroundActions(p, (_) => _handler);
     expect(_handled, ['b:y']);
@@ -56,7 +64,7 @@ void main() {
 
   test('without a handler the presses are dropped, so no rerun', () async {
     final p = QueuePlatform([
-      [('a', 'x')],
+      [_press('a', 'x')],
     ]);
     await runBackgroundActions(p, (_) => null);
     expect(p.batches, isEmpty); // taken out of the native queue
@@ -65,7 +73,7 @@ void main() {
 
   test('a handle of something else is not called', () async {
     final p = QueuePlatform([
-      [('a', 'x')],
+      [_press('a', 'x')],
     ]);
     await runBackgroundActions(
       p,

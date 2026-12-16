@@ -12,6 +12,7 @@ import 'buffered_broadcast.dart';
 import 'observed_broadcast.dart';
 import 'wire.dart';
 import 'content_encoder.dart';
+import 'lifecycle_events.dart';
 import 'live_updates_platform.dart';
 
 /// Android backend: JNIgen bindings to the Java `LiveUpdatesBridge`.
@@ -24,26 +25,33 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   @override
   String get missingImageDirectoryHint => 'live_updates is not attached yet.';
 
-  late final _taps = BufferedBroadcast<String>(
+  late final _taps = BufferedBroadcast<LiveUpdateTap>(
     (add) => LiveUpdatesBridge.observeTaps(
       LiveUpdatesBridge$RouteListener.implement(
         $LiveUpdatesBridge$RouteListener(
-          onRoute: (r) => add(r.toDartString(releaseOriginal: true)),
+          onRoute: (t) {
+            if (parseTap(t.toDartString(releaseOriginal: true))
+                case final tap?) {
+              add(tap);
+            }
+          },
           onRoute$async: true,
         ),
       ),
       _engineId,
     ),
   );
-  late final _actions = ObservedBroadcast<(String, String)>(
-    keyOf: (e) => e.$1,
+  // Each press travels with its JSON, which goes back to the bridge as it
+  // came when a press is handed back.
+  late final _actions = ObservedBroadcast<(LiveUpdateActionEvent, String)>(
+    keyOf: (e) => e.$1.updateId,
     attach: (add, keys) => LiveUpdatesBridge.observeActions(
       LiveUpdatesBridge$ActionListener.implement(
         $LiveUpdatesBridge$ActionListener(
-          onAction: (updateId, actionId) => add((
-            updateId.toDartString(releaseOriginal: true),
-            actionId.toDartString(releaseOriginal: true),
-          )),
+          onAction: (p) {
+            final json = p.toDartString(releaseOriginal: true);
+            if (parsePress(json) case final press?) add((press, json));
+          },
           onAction$async: true,
         ),
       ),
@@ -54,9 +62,25 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
         LiveUpdatesBridge.setActionFilter(_engineId, _jList(keys)),
     detach: () => LiveUpdatesBridge.unobserveActions(_engineId),
     requeue: (events) => LiveUpdatesBridge.requeueActions(
-      JArray.of(JString.type, [
-        for (final (u, a) in events) _j(encodePress(u, a)),
-      ]),
+      JArray.of(JString.type, [for (final (_, json) in events) _j(json)]),
+    ),
+  );
+  late final _lifecycle = LifecycleEvents(
+    (add) => LiveUpdatesBridge.observeEvents(
+      LiveUpdatesBridge$EventListener.implement(
+        $LiveUpdatesBridge$EventListener(
+          onEvent: (e) {
+            if (parseEvent(e.toDartString(releaseOriginal: true)) case (
+              final id,
+              final event,
+            )) {
+              add(id, event);
+            }
+          },
+          onEvent$async: true,
+        ),
+      ),
+      _engineId,
     ),
   );
 
@@ -67,8 +91,6 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   /// Identifies this isolate's engine, so the plugin drops its listeners
   /// when the engine goes away.
   static int get _engineId => PlatformDispatcher.instance.engineId ?? 0;
-  final _events = StreamController<(String, String)>.broadcast();
-  bool _eventsObserved = false;
 
   static JString _j(String s) => s.toJString();
 
@@ -177,8 +199,8 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   Future<String?> stateForKey(String key) => stateForId(key);
 
   @override
-  Stream<(String, String)> actions({String? updateId}) =>
-      _actions.stream(updateId);
+  Stream<LiveUpdateActionEvent> actions({String? updateId}) =>
+      _actions.stream(updateId).map((e) => e.$1);
 
   @override
   Future<void> setBackgroundActionHandler(int dispatcher, int handler) async =>
@@ -193,7 +215,10 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   }
 
   @override
-  Future<List<(String, String)>> takeQueuedActions() async {
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
+    // Only the background engine takes presses: it gets no starts or taps
+    // kept for the app's engine.
+    LiveUpdatesBridge.markBackgroundEngine(_engineId);
     final queued = LiveUpdatesBridge.takeQueuedActions();
     return [
       for (var i = 0; i < queued.length; i++)
@@ -255,33 +280,22 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   Future<void> endAll() async => _call(LiveUpdatesBridge.endAll);
 
   @override
-  Stream<(String, String)> get events {
-    if (!_eventsObserved) {
-      _eventsObserved = true;
-      LiveUpdatesBridge.observeEvents(
-        LiveUpdatesBridge$EventListener.implement(
-          $LiveUpdatesBridge$EventListener(
-            onEvent: (e) {
-              final event = parseEvent(e.toDartString(releaseOriginal: true));
-              if (event != null) _events.add(event);
-            },
-            onEvent$async: true,
-          ),
-        ),
-        _engineId,
-      );
-    }
-    return _events.stream;
-  }
+  Stream<(String, String)> get events => _lifecycle.events;
 
   @override
-  Stream<LiveUpdatePushToken> pushTokens(String id) => const Stream.empty();
+  Stream<String> get startedIds => _lifecycle.startedIds;
 
   @override
-  Stream<LiveUpdatePushToken> get pushToStartTokens => const Stream.empty();
+  Stream<LiveUpdateTap> get taps => _taps.stream;
 
   @override
-  Stream<String> get taps => _taps.stream;
+  Future<LiveUpdateTap?> launchTap() async =>
+      switch (LiveUpdatesBridge.launchTap()?.toDartString(
+        releaseOriginal: true,
+      )) {
+        final json? => parseTap(json),
+        null => null,
+      };
 
   @override
   Future<bool> handleRemotePayload(Map<String, Object?> data) async =>

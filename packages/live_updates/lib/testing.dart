@@ -10,9 +10,10 @@
 ///
 ///   await trackOrder('order-1'); // your code, which calls LiveUpdates
 ///
-///   expect(fake.byKey('order-1')?.content.title, 'Preparing');
-///   fake.simulateTap('/orders/1');
-///   expect(await LiveUpdates.onTap.first, '/orders/1');
+///   final update = fake.byKey('order-1')!;
+///   expect(update.content.title, 'Preparing');
+///   fake.simulateTap(update.id);
+///   expect((await LiveUpdates.onTap.first).key, 'order-1');
 /// });
 /// ```
 library;

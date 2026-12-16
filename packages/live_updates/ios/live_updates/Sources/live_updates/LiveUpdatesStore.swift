@@ -62,9 +62,10 @@ extension LiveUpdatesBridge {
     return storeFolder?.appendingPathComponent(name + ".json")
   }
 
-  /// Presses waiting for a Dart listener or the background handler, as
-  /// `"<activity id>\n<action id>"`, oldest first. The bridge reads and
-  /// changes them on the main thread.
+  /// Presses waiting for a Dart listener or the background handler, as JSON
+  /// (`{"id","update","action","key","at","openApp"}`; versions before 0.8.0
+  /// stored `"<activity id>\n<action id>"`), oldest first. The bridge reads
+  /// and changes them on the main thread.
   static var pendingActions: [String] {
     get { storedValue(pendingActionsName) as? [String] ?? [] }
     // Presses left in an outdated queue would run again: drop it instead.

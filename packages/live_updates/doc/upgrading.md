@@ -8,6 +8,78 @@ file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
 
+## From 0.7.x to 0.8.0
+
+- **Taps:** `LiveUpdates.onTap` gives a `LiveUpdateTap` instead of the
+  route. Read `tap.route` (now nullable: taps on updates without a route
+  are reported too); `tap.key` and `tap.updateId` tell which update was
+  tapped. To keep the old stream:
+
+  ```dart
+  LiveUpdates.onTap
+      .where((t) => t.route != null)
+      .map((t) => t.route!)
+      .listen(router.go);
+  ```
+
+- **The tap that launched the app** no longer comes from `onTap`. Read it
+  once the app is ready to navigate, for example after your router is set
+  up:
+
+  ```dart
+  final launch = await LiveUpdates.launchTap();
+  if (launch?.route case final route?) router.go(route);
+  ```
+
+  It returns the same tap on every call, so several parts of the app can
+  read it.
+- **Button presses:** `LiveUpdate.actions` gives `LiveUpdateActionEvent`s
+  instead of action ids (`event.actionId`). Tests that build a
+  `LiveUpdateActionEvent` pass `id` and `pressedAt` as well.
+- **Buttons that open the app:** apps that handled `opensApp` presses only
+  in the background action handler must now listen to
+  `LiveUpdates.onAction` (or `LiveUpdate.actions`): these presses wait for
+  the app and never reach the handler. `diagnose()` reports presses that
+  are waiting.
+- **`LiveUpdate.states`** first gives the current state. If your listener
+  treats every event as a change (for example, ending something on
+  `LiveUpdateState.ended`), it also runs for the state the update already
+  has when you listen.
+- **`LiveUpdates.onStarted`** also reports updates that started before you
+  listened (since the app started). If you call `LiveUpdates.active()` and
+  then listen to `onStarted`, an update can come from both: skip ids you
+  already have, or use `LiveUpdates.watchActive()`, which gives the whole
+  list each time.
+- **Push tokens:** `LiveUpdates.tokens` has every iOS token in one stream,
+  with the update's key, from the app's start. Apps that listened to
+  `onStarted` to subscribe to each `LiveUpdate.pushTokens` can use it
+  instead (both keep working).
+- **live_updates_fcm:** rename `LiveUpdatesToken` to `LiveUpdateToken` and
+  `LiveUpdatesTokenType` to `LiveUpdateTokenType` (import
+  `package:live_updates/live_updates.dart`).
+- **iOS, layout file (optional):** to report taps on updates without a
+  `route`, replace both `.widgetURL(state.liveUpdatesTapURL)` lines in
+  `ios/LiveUpdatesWidget/LiveUpdatesWidgetLiveActivity.swift` with
+  `.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))`,
+  then run `dart run live_updates:create ios` again (see
+  [Upgrading the layout file](../README.md#upgrading-the-layout-file)).
+  Without it, taps on updates with a route still reach `onTap`, with the
+  id and key of the update that shows that route, and `diagnose()` warns
+  about the layout file. When several updates show the same route (such
+  as `/orders`), the tap may name another of them than the one tapped.
+- **Android, notifications shown before the update:** their taps still
+  reach `onTap`, with the update's id and key, while the update is shown.
+  A tap on one that had already ended is not reported, because such a
+  notification closes when tapped and the plugin can no longer tell which
+  update it was.
+- **Custom platform implementations** (`LiveUpdatesPlatform`): `actions`
+  and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is a
+  `Stream<LiveUpdateTap>`, and `tokens` replaces `pushTokens(id)` and
+  `pushToStartTokens`. `startedIds` and `launchTap` have defaults.
+- **Tests with `FakeLiveUpdates`:** `simulateTap` takes the id of a shown
+  update (`fake.byKey('order-1')!.id`) instead of a route; use
+  `simulateLaunchTap` for the tap that launched the app.
+
 ## From 0.7.4 to 0.7.5
 
 - **iOS, apps with CocoaPods:** running `dart run live_updates:create ios`

@@ -1,15 +1,73 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/src/platform/wire.dart';
 
 void main() {
-  test('presses round-trip and malformed ones are dropped', () {
-    expect(parsePress(encodePress('order-1', 'cancel')), ('order-1', 'cancel'));
-    expect(parsePress('id\naction\nwith newline'), (
-      'id',
-      'action\nwith newline',
+  test('presses are read from JSON and malformed ones are dropped', () {
+    expect(
+      parsePress(
+        '{"id":"p1","update":"order-1","action":"cancel","key":"o1",'
+        '"at":1700000000000,"openApp":true}',
+      ),
+      LiveUpdateActionEvent(
+        id: 'p1',
+        updateId: 'order-1',
+        actionId: 'cancel',
+        key: 'o1',
+        pressedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+      ),
+    );
+    // Without a key: an update started without one.
+    expect(
+      parsePress('{"id":"p1","update":"u","action":"a","at":1}')?.key,
+      isNull,
+    );
+    expect(parsePress('not json'), isNull);
+    expect(parsePress('[]'), isNull);
+    expect(parsePress('{"update":"u","action":"a","at":1}'), isNull);
+    expect(parsePress('{"id":"p","update":"","action":"a","at":1}'), isNull);
+    expect(parsePress('{"id":"p","update":"u","action":"a"}'), isNull);
+  });
+
+  test('taps are read from JSON', () {
+    expect(
+      parseTap('{"update":"u1","key":"order-1","route":"/orders/1"}'),
+      const LiveUpdateTap(updateId: 'u1', key: 'order-1', route: '/orders/1'),
+    );
+    expect(parseTap('{"update":"u1"}'), const LiveUpdateTap(updateId: 'u1'));
+    expect(parseTap('{"route":"/x"}'), isNull);
+    expect(parseTap('{"update":""}'), isNull);
+    expect(parseTap('nope'), isNull);
+  });
+
+  test('tokens are read from JSON; no value means the token is gone', () {
+    expect(parseToken('{"type":"pushToStart","value":"ab"}'), (
+      LiveUpdateTokenType.pushToStart,
+      null,
+      const LiveUpdateToken(type: LiveUpdateTokenType.pushToStart, value: 'ab'),
     ));
-    expect(parsePress('no separator'), isNull);
-    expect(parsePress('\naction'), isNull);
+    expect(
+      parseToken('{"type":"activity","value":"cd","update":"u","key":"k"}'),
+      (
+        LiveUpdateTokenType.activity,
+        'u',
+        const LiveUpdateToken(
+          type: LiveUpdateTokenType.activity,
+          value: 'cd',
+          updateId: 'u',
+          key: 'k',
+        ),
+      ),
+    );
+    expect(parseToken('{"type":"activity","update":"u"}'), (
+      LiveUpdateTokenType.activity,
+      'u',
+      null,
+    ));
+    // An update's token needs the update.
+    expect(parseToken('{"type":"activity","value":"cd"}'), isNull);
+    expect(parseToken('{"type":"other","value":"cd"}'), isNull);
+    expect(parseToken('{"type":"pushToStart","value":7}'), isNull);
   });
 
   test('events keep ids that contain a colon', () {

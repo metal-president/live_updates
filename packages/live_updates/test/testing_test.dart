@@ -13,6 +13,8 @@ const _buttons = LiveUpdateContent(
   ],
 );
 
+const _routed = LiveUpdateContent(title: 'Order', route: '/orders/1');
+
 void main() {
   late FakeLiveUpdates fake;
   setUp(() {
@@ -81,7 +83,7 @@ void main() {
 
   test('a dismissed key stays hidden until the app ends it', () async {
     final a = await LiveUpdates.startOrUpdate('order-1', _content);
-    final states = a.states.first;
+    final states = a.states.firstWhere((s) => s == LiveUpdateState.dismissed);
     fake.simulateState(a.id, LiveUpdateState.dismissed);
     expect(await states, LiveUpdateState.dismissed);
     expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.dismissed);
@@ -151,7 +153,7 @@ void main() {
     final u = await LiveUpdates.start(_content);
     fake.simulateState(u.id, LiveUpdateState.stale);
     expect(await u.state(), LiveUpdateState.stale);
-    final states = u.states.first;
+    final states = u.states.firstWhere((s) => s == LiveUpdateState.active);
     await u.update(_next);
     expect(await states, LiveUpdateState.active);
   });
@@ -167,8 +169,23 @@ void main() {
   });
 
   test('a tap before anyone listens reaches the first listener', () async {
-    fake.simulateTap('/orders/1');
-    expect(await LiveUpdates.onTap.first, '/orders/1');
+    final u = await LiveUpdates.startOrUpdate('order-1', _routed);
+    final tap = fake.simulateTap(u.id);
+    expect(
+      tap,
+      LiveUpdateTap(updateId: u.id, key: 'order-1', route: '/orders/1'),
+    );
+    expect(await LiveUpdates.onTap.first, tap);
+  });
+
+  test('the launch tap is the same for every reader', () async {
+    expect(await LiveUpdates.launchTap(), isNull);
+    final u = await LiveUpdates.start(_routed);
+    final tap = fake.simulateLaunchTap(u.id);
+    expect(await LiveUpdates.launchTap(), tap);
+    expect(await LiveUpdates.launchTap(), tap);
+    expect(tap.route, '/orders/1');
+    expect(() => fake.simulateTap('nope'), throwsStateError);
   });
 
   test('button presses go to listeners, else to the queue', () async {
@@ -176,15 +193,15 @@ void main() {
     final v = await LiveUpdates.start(_buttons);
     expect(fake.simulateAction(u.id, 'cancel'), isFalse);
     expect(fake.simulateAction(v.id, 'pause'), isFalse);
-    expect(fake.queuedActions, [
-      LiveUpdateActionEvent(updateId: u.id, actionId: 'cancel'),
-      LiveUpdateActionEvent(updateId: v.id, actionId: 'pause'),
+    expect(fake.queuedActions.map((e) => (e.updateId, e.actionId)), [
+      (u.id, 'cancel'),
+      (v.id, 'pause'),
     ]);
 
     // A queued press reaches the listener that takes it first, in order.
     final own = u.actions.take(2).toList();
     expect(fake.simulateAction(u.id, 'pause'), isTrue);
-    expect(await own, ['cancel', 'pause']);
+    expect((await own).map((e) => e.actionId), ['cancel', 'pause']);
     expect(fake.queuedActions.single.updateId, v.id);
 
     final global = LiveUpdates.onAction.take(2).toList();
@@ -197,8 +214,8 @@ void main() {
     await LiveUpdates.setBackgroundActionHandler(_onAction);
     final u = await LiveUpdates.start(_buttons);
     expect(fake.simulateAction(u.id, 'pause'), isFalse);
-    expect(fake.backgroundActions, [
-      LiveUpdateActionEvent(updateId: u.id, actionId: 'pause'),
+    expect(fake.backgroundActions.map((e) => (e.updateId, e.actionId)), [
+      (u.id, 'pause'),
     ]);
     expect(fake.queuedActions, isEmpty);
   });
@@ -252,7 +269,7 @@ void main() {
       LiveUpdateContent(title: 'Parking', endAt: past),
     );
     expect(await u.state(), LiveUpdateState.stale);
-    final states = u.states.first;
+    final states = u.states.firstWhere((s) => s == LiveUpdateState.active);
     await u.update(
       LiveUpdateContent(
         title: 'Parking',
@@ -273,7 +290,11 @@ void main() {
     await u.end();
     fake.simulateState(u.id, LiveUpdateState.ended);
     await pumpEventQueue();
-    expect(states, [LiveUpdateState.stale, LiveUpdateState.ended]);
+    expect(states, [
+      LiveUpdateState.active, // The state when it was listened to.
+      LiveUpdateState.stale,
+      LiveUpdateState.ended,
+    ]);
   });
 
   test('endAll forgets a dismissed key', () async {
@@ -303,7 +324,7 @@ void main() {
   test('startOrUpdate makes a stale update active again', () async {
     final u = await LiveUpdates.startOrUpdate('k', _content);
     fake.simulateState(u.id, LiveUpdateState.stale);
-    final states = u.states.first;
+    final states = u.states.firstWhere((s) => s == LiveUpdateState.active);
     await LiveUpdates.startOrUpdate('k', _next);
     expect(await states, LiveUpdateState.active);
     expect(await LiveUpdates.stateOf('k'), LiveUpdateState.active);
@@ -323,10 +344,11 @@ void main() {
   test('a remote start shows a key the user dismissed', () async {
     final u = await LiveUpdates.startOrUpdate('k', _content);
     fake.simulateState(u.id, LiveUpdateState.dismissed);
-    final started = LiveUpdates.onStarted.first;
+    // The first start was kept for the first listener.
+    final started = LiveUpdates.onStarted.take(2).toList();
     final remote = fake.simulateRemoteStart(_next, key: 'k');
     expect(remote.id, isNot(u.id));
-    expect((await started).id, remote.id);
+    expect((await started).map((u) => u.id), [u.id, remote.id]);
     expect(await LiveUpdates.stateOf('k'), LiveUpdateState.active);
   });
 
@@ -407,7 +429,7 @@ void main() {
   test('endAll ends everything and cancels schedules', () async {
     final u = await LiveUpdates.start(_content);
     await LiveUpdates.schedule('k', _content, at: DateTime(2026, 12, 2));
-    final states = u.states.first;
+    final states = u.states.firstWhere((s) => s == LiveUpdateState.ended);
     await LiveUpdates.endAll();
     expect(await states, LiveUpdateState.ended);
     expect(await u.state(), isNull);

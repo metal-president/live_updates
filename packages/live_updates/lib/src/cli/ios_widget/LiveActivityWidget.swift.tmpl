@@ -43,7 +43,7 @@ struct {{name}}LiveActivity: Widget {
         }
       }
       .padding()
-      .widgetURL(state.liveUpdatesTapURL)
+      .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
     } dynamicIsland: { context in
       let state = context.state.liveUpdatesShown(isStale: context.isStale)
       return DynamicIsland {
@@ -71,7 +71,7 @@ struct {{name}}LiveActivity: Widget {
         LiveUpdatesMinimal(state: state)
       }
       .keylineTint(state.liveUpdatesKeylineTint)
-      .widgetURL(state.liveUpdatesTapURL)
+      .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
     }
   }
 }

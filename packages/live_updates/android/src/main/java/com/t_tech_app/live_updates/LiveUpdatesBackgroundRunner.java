@@ -23,6 +23,9 @@ final class LiveUpdatesBackgroundRunner {
   private static final long TIMEOUT_MS = 9_000;
 
   @Nullable private static FlutterEngine engine;
+
+  /** True while plugins attach to the headless engine (its constructor attaches them). */
+  static boolean registeringPlugins;
   /** Receivers waiting for a run, with the take count that covers each press. */
   private static final RunWaiters<BroadcastReceiver.PendingResult> pending =
       new RunWaiters<>(BroadcastReceiver.PendingResult::finish);
@@ -70,7 +73,12 @@ final class LiveUpdatesBackgroundRunner {
         stop(false);
         return;
       }
-      engine = new FlutterEngine(app);
+      registeringPlugins = true;
+      try {
+        engine = new FlutterEngine(app);
+      } finally {
+        registeringPlugins = false;
+      }
       engine
           .getDartExecutor()
           .executeDartCallback(

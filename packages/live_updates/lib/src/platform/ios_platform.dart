@@ -12,8 +12,9 @@ import 'buffered_broadcast.dart';
 import 'observed_broadcast.dart';
 import 'wire.dart';
 import 'content_encoder.dart';
-import 'latest_value_stream.dart';
+import 'lifecycle_events.dart';
 import 'live_updates_platform.dart';
+import 'token_store.dart';
 
 /// iOS backend: FFIgen bindings to the Swift `LiveUpdatesBridge`.
 class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
@@ -33,24 +34,36 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   @override
   Future<void> preloadIcons(List<String> assets) => storeIconAssets(assets);
 
-  late final _taps = BufferedBroadcast<String>(
+  late final _taps = BufferedBroadcast<LiveUpdateTap>(
     (add) => LiveUpdatesBridge.observeTaps(
-      ObjCBlock_ffiVoid_NSString.listener((r) => add(r.toDartString())),
+      ObjCBlock_ffiVoid_NSString.listener((t) {
+        if (parseTap(t.toDartString()) case final tap?) add(tap);
+      }),
       engineId: _engineId,
     ),
   );
-  late final _pushToStart = LatestValueStream<LiveUpdatePushToken>(
-    (add) => LiveUpdatesBridge.observePushToStartTokens(
-      ObjCBlock_ffiVoid_NSString.listener(
-        (t) => add(LiveUpdatePushToken(t.toDartString())),
-      ),
+  late final _tokens = TokenStore(
+    (report) => LiveUpdatesBridge.observeTokens(
+      ObjCBlock_ffiVoid_NSString.listener((t) {
+        if (parseToken(t.toDartString()) case (
+          final type,
+          final update,
+          final token,
+        )) {
+          report(type, update, token);
+        }
+      }),
+      engineId: _engineId,
     ),
   );
-  late final _actions = ObservedBroadcast<(String, String)>(
-    keyOf: (e) => e.$1,
+  // Each press travels with its JSON, which goes back to the bridge as it
+  // came when a press is handed back.
+  late final _actions = ObservedBroadcast<(LiveUpdateActionEvent, String)>(
+    keyOf: (e) => e.$1.updateId,
     attach: (add, keys) => LiveUpdatesBridge.observeActions(
       ObjCBlock_ffiVoid_NSString.listener((e) {
-        if (parsePress(e.toDartString()) case final press?) add(press);
+        final json = e.toDartString();
+        if (parsePress(json) case final press?) add((press, json));
       }),
       activityIds: _nsList(keys),
       engineId: _engineId,
@@ -59,9 +72,17 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
         LiveUpdatesBridge.setActionFilter(_nsList(keys), engineId: _engineId),
     detach: () => LiveUpdatesBridge.unobserveActions(_engineId),
     requeue: (events) => LiveUpdatesBridge.requeueActions(
-      objc.NSArray.of([
-        for (final (u, a) in events) encodePress(u, a).toNSString(),
-      ]),
+      objc.NSArray.of([for (final (_, json) in events) json.toNSString()]),
+    ),
+  );
+  late final _lifecycle = LifecycleEvents(
+    (add) => LiveUpdatesBridge.observeActivities(
+      ObjCBlock_ffiVoid_NSString.listener((e) {
+        if (parseEvent(e.toDartString()) case (final id, final event)) {
+          add(id, event);
+        }
+      }),
+      engineId: _engineId,
     ),
   );
 
@@ -72,9 +93,6 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   static objc.NSArray? _nsList(Set<String>? values) => values == null
       ? null
       : objc.NSArray.of([for (final v in values) v.toNSString()]);
-  final _pushTokens = <String, LatestValueStream<LiveUpdatePushToken>>{};
-  final _events = StreamController<(String, String)>.broadcast();
-  bool _eventsObserved = false;
 
   static objc.NSString _ns(String s) => s.toNSString();
 
@@ -173,8 +191,8 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
       LiveUpdatesBridge.stateForKey(_ns(key))?.toDartString();
 
   @override
-  Stream<(String, String)> actions({String? updateId}) =>
-      _actions.stream(updateId);
+  Stream<LiveUpdateActionEvent> actions({String? updateId}) =>
+      _actions.stream(updateId).map((e) => e.$1);
 
   @override
   Future<void> setBackgroundActionHandler(int dispatcher, int handler) async =>
@@ -190,10 +208,15 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   }
 
   @override
-  Future<List<(String, String)>> takeQueuedActions() async => [
-    for (final o in LiveUpdatesBridge.takeQueuedActions().asDart())
-      ?parsePress(objc.NSString.as(o).toDartString()),
-  ];
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
+    // Only the background engine takes presses: it gets no starts or taps
+    // kept for the app's engine.
+    LiveUpdatesBridge.markBackgroundEngine(_engineId);
+    return [
+      for (final o in LiveUpdatesBridge.takeQueuedActions().asDart())
+        ?parsePress(objc.NSString.as(o).toDartString()),
+    ];
+  }
 
   @override
   Future<void> backgroundActionsDone() async =>
@@ -225,7 +248,6 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
         completion: cb,
       ),
     );
-    unawaited(_pushTokens.remove(id)?.close());
   }
 
   @override
@@ -245,55 +267,35 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
     final done = Completer<void>();
     LiveUpdatesBridge.endAll(ObjCBlock_ffiVoid.listener(done.complete));
     await done.future;
-    _closePushTokens(_pushTokens.keys.toList());
-  }
-
-  void _closePushTokens(Iterable<String> ids) {
-    for (final id in ids) {
-      unawaited(_pushTokens.remove(id)?.close());
-    }
   }
 
   @override
-  Stream<(String, String)> get events {
-    if (!_eventsObserved) {
-      _eventsObserved = true;
-      LiveUpdatesBridge.observeActivities(
-        ObjCBlock_ffiVoid_NSString.listener((e) {
-          final event = parseEvent(e.toDartString());
-          if (event == null) return;
-          // Ended remotely or by the system: its token stream is done too.
-          if (event.$2 == 'ended' || event.$2 == 'dismissed') {
-            _closePushTokens([event.$1]);
-          }
-          _events.add(event);
-        }),
-        engineId: _engineId,
-      );
-    }
-    return _events.stream;
-  }
+  Stream<(String, String)> get events => _lifecycle.events;
 
   @override
-  Stream<LiveUpdatePushToken> pushTokens(String id) => _pushTokens
-      .putIfAbsent(
-        id,
-        () => LatestValueStream(
-          (add) => LiveUpdatesBridge.observePushTokens(
-            _ns(id),
-            handler: ObjCBlock_ffiVoid_NSString.listener(
-              (t) => add(LiveUpdatePushToken(t.toDartString())),
-            ),
-          ),
-        ),
-      )
-      .stream;
+  Stream<String> get startedIds => _lifecycle.startedIds;
 
   @override
-  Stream<LiveUpdatePushToken> get pushToStartTokens => _pushToStart.stream;
+  Stream<LiveUpdateToken> get tokens => _tokens.stream;
 
   @override
-  Stream<String> get taps => _taps.stream;
+  Stream<LiveUpdateTap> get taps => _taps.stream;
+
+  // The native answer waits until the launch is decided, and never changes
+  // afterwards.
+  Future<LiveUpdateTap?>? _launchTap;
+
+  @override
+  Future<LiveUpdateTap?> launchTap() => _launchTap ??= () {
+    final answer = Completer<String>();
+    LiveUpdatesBridge.launchTap(
+      ObjCBlock_ffiVoid_NSString.listener(
+        (t) => answer.complete(t.toDartString()),
+      ),
+      engineId: _engineId,
+    );
+    return answer.future.then((json) => json.isEmpty ? null : parseTap(json));
+  }();
 
   @override
   Future<bool> handleRemotePayload(Map<String, Object?> data) async => false;

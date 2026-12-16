@@ -54,11 +54,18 @@ void main() {
 
   testWidgets('onStarted, states and endAll', (tester) async {
     if (!await LiveUpdates.isSupported()) return;
-    final started = LiveUpdates.onStarted.first.timeout(
-      const Duration(seconds: 5),
+    // The first listener also gets the starts made before anything
+    // listened (by the tests above), ahead of this one.
+    final startedIds = <String>[];
+    final subscription = LiveUpdates.onStarted.listen(
+      (u) => startedIds.add(u.id),
     );
     final a = await LiveUpdates.start(const LiveUpdateContent(title: 'A'));
-    expect((await started).id, a.id);
+    for (var i = 0; !startedIds.contains(a.id) && i < 50; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await subscription.cancel();
+    expect(startedIds, contains(a.id));
     await LiveUpdates.start(const LiveUpdateContent(title: 'B'));
     await LiveUpdates.endAll();
     await Future<void>.delayed(const Duration(milliseconds: 500));

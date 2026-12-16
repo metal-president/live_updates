@@ -81,6 +81,11 @@ enum LiveUpdateDiagnosticCheck {
 
   /// Android: the `com.t_tech_app.live_updates.default_icon` meta-data.
   defaultIcon,
+
+  /// Presses of buttons that open the app ([LiveUpdateAction.opensApp])
+  /// that wait for [LiveUpdates.onAction] or [LiveUpdate.actions]: they
+  /// never go to the background action handler.
+  openAppPresses,
 }
 
 /// One check of [LiveUpdates.diagnose].
@@ -239,6 +244,42 @@ List<int> _version(String version) {
 bool _atLeast(List<int> v, int major, [int minor = 0]) =>
     v[0] > major || (v[0] == major && v[1] >= minor);
 
+/// The [LiveUpdateDiagnosticCheck.openAppPresses] item from
+/// `waitingOpenAppPresses`: presses of buttons that open the app that have
+/// waited longer than a few seconds for a Dart listener.
+void _openAppPresses(
+  Map<String, Object?> facts,
+  void Function(
+    LiveUpdateDiagnosticCheck check,
+    LiveUpdateDiagnosticStatus status,
+    String message, [
+    String? hint,
+  ])
+  add,
+) {
+  const check = LiveUpdateDiagnosticCheck.openAppPresses;
+  switch (facts['waitingOpenAppPresses']) {
+    case final num n when n > 0:
+      add(
+        check,
+        _warning,
+        '${n.toInt()} press(es) of buttons that open the app wait for a '
+            'listener. They reach only LiveUpdates.onAction or '
+            'LiveUpdate.actions, never the background action handler.',
+        'Listen to LiveUpdates.onAction (or LiveUpdate.actions) when the app '
+            'starts.',
+      );
+    case num():
+      add(
+        check,
+        _ok,
+        'No press of a button that opens the app waits for a listener.',
+      );
+    default:
+      add(check, _na, 'Could not be read on this device.');
+  }
+}
+
 /// Diagnostics from the facts the iOS bridge reports
 /// (`LiveUpdatesBridge.diagnosticsJson`).
 LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
@@ -313,12 +354,27 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
     );
     // The layout file is yours, so create ios keeps it and records its
     // layout version.
-    final oldLayout = marked.any(
-      (w) => switch (w['layoutVersion']) {
-        final int v => v < iosWidgetLayoutVersion,
-        _ => true,
-      },
-    );
+    final layoutVersions = [
+      for (final w in marked)
+        switch (w['layoutVersion']) {
+          final int v => v,
+          _ => 1,
+        },
+    ];
+    final oldLayout = layoutVersions.any((v) => v < iosWidgetLayoutVersion);
+    final layoutVersion = layoutVersions.isEmpty
+        ? iosWidgetLayoutVersion
+        : layoutVersions.reduce((a, b) => a < b ? a : b);
+    final misses = [
+      if (layoutVersion < 2)
+        'IosLiveUpdateOptions.expandedLeading has no effect',
+      'taps on live updates without a route are not reported',
+      'a tap on one of several live updates that show the same route may be '
+          'reported with the id and key of another',
+    ];
+    final layoutMisses =
+        '${misses.sublist(0, misses.length - 1).join(', ')} and '
+        '${misses.last}';
     old.isEmpty
         ? outdated
               ? add(
@@ -336,17 +392,16 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                   LiveUpdateDiagnosticCheck.widgetExtension,
                   _warning,
                   'The widget\'s layout file (<name>LiveActivity.swift) is '
-                      'older than layout version $iosWidgetLayoutVersion '
-                      '(LiveUpdatesLayoutVersion in its Info.plist), so '
-                      'IosLiveUpdateOptions.expandedLeading has no effect '
+                      'layout version $layoutVersion, older than '
+                      '$iosWidgetLayoutVersion (LiveUpdatesLayoutVersion in '
+                      'its Info.plist), so '
+                      '$layoutMisses '
                       '(nothing else changes; ignore this if the app does not '
-                      'use it).',
-                  'To use it, replace the content of '
-                      'DynamicIslandExpandedRegion(.leading) in the layout '
-                      'file with `LiveUpdatesExpandedLeading(state: state)`, '
-                      'then run `dart run live_updates:create ios` again and '
-                      'rebuild. Or pass --force to write the file again, '
-                      'which drops your edits.',
+                      'need it).',
+                  'Make the changes in "Upgrading the layout file" in the '
+                      'README, then run `dart run live_updates:create ios` '
+                      'again and rebuild. Or pass --force to write the file '
+                      'again, which drops your edits.',
                 )
               : add(
                   LiveUpdateDiagnosticCheck.widgetExtension,
@@ -482,12 +537,14 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
       });
     }
   }
+  _openAppPresses(facts, add);
   if (!live) {
     // Nothing runs below 16.2: the setup rows are no verdict there.
     const setup = {
       LiveUpdateDiagnosticCheck.supportsLiveActivities,
       LiveUpdateDiagnosticCheck.appGroup,
       LiveUpdateDiagnosticCheck.tapUrlScheme,
+      LiveUpdateDiagnosticCheck.openAppPresses,
     };
     for (var i = 0; i < items.length; i++) {
       if (setup.contains(items[i].check)) {
@@ -750,6 +807,7 @@ LiveUpdateDiagnostics androidDiagnostics(
         'icon, of which Android draws only the shape.',
       );
   }
+  _openAppPresses(facts, add);
   return LiveUpdateDiagnostics(
     platform: TargetPlatform.android,
     osVersion: release,

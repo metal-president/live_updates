@@ -40,7 +40,8 @@ const _$jniVersionCheck = jni$_.JniVersionCheck(1, 2);
 
 /// from: `com.t_tech_app.live_updates.LiveUpdatesBridge$ActionListener`
 ///
-/// Receives button presses as JSON.
+/// Receives button presses as JSON: {@code {"id","update","action","key","at","openApp"}}
+/// ({@code at}: epoch ms).
 extension type LiveUpdatesBridge$ActionListener._(jni$_.JObject _$this)
     implements jni$_.JObject {
   static final _class = jni$_.JClass.forName(
@@ -512,7 +513,7 @@ final class $LiveUpdatesBridge$ResultListener$Type$
 
 /// from: `com.t_tech_app.live_updates.LiveUpdatesBridge$RouteListener`
 ///
-/// Receives taps as JSON.
+/// Receives taps as JSON: {@code {"update","key","route"}}.
 extension type LiveUpdatesBridge$RouteListener._(jni$_.JObject _$this)
     implements jni$_.JObject {
   static final _class = jni$_.JClass.forName(
@@ -619,40 +620,40 @@ extension LiveUpdatesBridge$RouteListener$$Methods
             )
           >();
 
-  /// from: `public abstract void onRoute(java.lang.String route)`
-  void onRoute(jni$_.JString route) {
+  /// from: `public abstract void onRoute(java.lang.String tap)`
+  void onRoute(jni$_.JString tap) {
     final _$$selfRef = reference;
-    final _$route = route.reference;
+    final _$tap = tap.reference;
     _onRoute(
       _$$selfRef.nonNullPointer,
       _id_onRoute.pointer,
-      _$route.pointer,
+      _$tap.pointer,
     ).check();
   }
 }
 
 abstract base mixin class $LiveUpdatesBridge$RouteListener {
   factory $LiveUpdatesBridge$RouteListener({
-    required void Function(jni$_.JString route) onRoute,
+    required void Function(jni$_.JString tap) onRoute,
     core$_.bool onRoute$async,
   }) = _$LiveUpdatesBridge$RouteListener;
 
-  void onRoute(jni$_.JString route);
+  void onRoute(jni$_.JString tap);
   core$_.bool get onRoute$async => false;
 }
 
 final class _$LiveUpdatesBridge$RouteListener
     with $LiveUpdatesBridge$RouteListener {
   _$LiveUpdatesBridge$RouteListener({
-    required void Function(jni$_.JString route) onRoute,
+    required void Function(jni$_.JString tap) onRoute,
     this.onRoute$async = false,
   }) : _onRoute = onRoute;
 
-  final void Function(jni$_.JString route) _onRoute;
+  final void Function(jni$_.JString tap) _onRoute;
   final core$_.bool onRoute$async;
 
-  void onRoute(jni$_.JString route) {
-    return _onRoute(route);
+  void onRoute(jni$_.JString tap) {
+    return _onRoute(tap);
   }
 }
 
@@ -1154,9 +1155,9 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public void observeActions(com.t_tech_app.live_updates.LiveUpdatesBridge$ActionListener listener, long engineId, java.lang.String[] updateIds)`
   ///
-  /// Calls {@code listener} with presses of {@code updateIds} ({@code null}:
-  /// all) while the app is in the foreground, starting with queued ones in
-  /// order. Other presses stay queued for the background handler.
+  /// Calls {@code listener} with presses of {@code updateIds} ({@code null}: all) while the app is
+  /// in the foreground, starting with queued ones in order. Other presses stay queued for the
+  /// background handler, except presses of buttons that open the app, which wait for a listener.
   static void observeActions(
     LiveUpdatesBridge$ActionListener listener,
     core$_.int engineId,
@@ -1278,49 +1279,14 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public void unobserveActions(long engineId)`
   ///
-  /// Stops delivering presses to Dart (nothing listens any more): queued and
-  /// later presses are run by the background handler.
+  /// Stops delivering presses to Dart (nothing listens any more): queued and later presses are run
+  /// by the background handler, except presses of buttons that open the app, which wait for the
+  /// next listener.
   static void unobserveActions(core$_.int engineId) {
     final _$$classRef = _class.reference;
     _unobserveActions(
       _$$classRef.pointer,
       _id_unobserveActions.pointer,
-      engineId,
-    ).check();
-  }
-
-  static final _id_markBackgroundEngine = _class.staticMethodId(
-    r'markBackgroundEngine',
-    r'(J)V',
-  );
-
-  static final _markBackgroundEngine =
-      jni$_.ProtectedJniExtensions.lookup<
-            jni$_.NativeFunction<
-              jni$_.JThrowablePtr Function(
-                jni$_.Pointer<jni$_.Void>,
-                jni$_.JMethodIDPtr,
-                jni$_.VarArgs<(jni$_.Int64,)>,
-              )
-            >
-          >('globalEnv_CallStaticVoidMethod')
-          .asFunction<
-            jni$_.JThrowablePtr Function(
-              jni$_.Pointer<jni$_.Void>,
-              jni$_.JMethodIDPtr,
-              core$_.int,
-            )
-          >();
-
-  /// from: `static public void markBackgroundEngine(long engineId)`
-  ///
-  /// Called by the Dart background action handler before it takes presses: its engine gets no
-  /// starts or taps kept for the app (also when the plugin did not see it start).
-  static void markBackgroundEngine(core$_.int engineId) {
-    final _$$classRef = _class.reference;
-    _markBackgroundEngine(
-      _$$classRef.pointer,
-      _id_markBackgroundEngine.pointer,
       engineId,
     ).check();
   }
@@ -1421,7 +1387,8 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// from: `static public java.lang.String[] takeQueuedActions()`
   /// The returned object must be released after use, by calling the [release] method.
   ///
-  /// Removes and returns queued presses as {@code "<update id>\n<action id>"}.
+  /// Removes and returns the queued presses for the background handler, as JSON (as ActionListener gets them). Presses a Dart listener of the app takes, and presses of buttons
+  /// that open the app, stay queued.
   static jni$_.JArray<jni$_.JString?> takeQueuedActions() {
     final _$$classRef = _class.reference;
     return _takeQueuedActions(
@@ -1459,6 +1426,42 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     _backgroundActionsDone(
       _$$classRef.pointer,
       _id_backgroundActionsDone.pointer,
+    ).check();
+  }
+
+  static final _id_markBackgroundEngine = _class.staticMethodId(
+    r'markBackgroundEngine',
+    r'(J)V',
+  );
+
+  static final _markBackgroundEngine =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Int64,)>,
+              )
+            >
+          >('globalEnv_CallStaticVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              core$_.int,
+            )
+          >();
+
+  /// from: `static public void markBackgroundEngine(long engineId)`
+  ///
+  /// Called by the Dart background action handler before it takes presses: its engine gets no
+  /// starts or taps kept for the app (also when the plugin did not see it start).
+  static void markBackgroundEngine(core$_.int engineId) {
+    final _$$classRef = _class.reference;
+    _markBackgroundEngine(
+      _$$classRef.pointer,
+      _id_markBackgroundEngine.pointer,
+      engineId,
     ).check();
   }
 
@@ -1587,39 +1590,6 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     return _imageDirectory(
       _$$classRef.pointer,
       _id_imageDirectory.pointer,
-    ).object<jni$_.JString?>();
-  }
-
-  static final _id_launchTap = _class.staticMethodId(
-    r'launchTap',
-    r'()Ljava/lang/String;',
-  );
-
-  static final _launchTap =
-      jni$_.ProtectedJniExtensions.lookup<
-            jni$_.NativeFunction<
-              jni$_.JniResult Function(
-                jni$_.Pointer<jni$_.Void>,
-                jni$_.JMethodIDPtr,
-              )
-            >
-          >('globalEnv_CallStaticObjectMethod')
-          .asFunction<
-            jni$_.JniResult Function(
-              jni$_.Pointer<jni$_.Void>,
-              jni$_.JMethodIDPtr,
-            )
-          >();
-
-  /// from: `static public java.lang.String launchTap()`
-  /// The returned object must be released after use, by calling the [release] method.
-  ///
-  /// The tap that launched the app, as JSON.
-  static jni$_.JString? launchTap() {
-    final _$$classRef = _class.reference;
-    return _launchTap(
-      _$$classRef.pointer,
-      _id_launchTap.pointer,
     ).object<jni$_.JString?>();
   }
 
@@ -1754,10 +1724,10 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public void observeEvents(com.t_tech_app.live_updates.LiveUpdatesBridge$EventListener listener, long engineId)`
   ///
-  /// Calls {@code listener} with lifecycle events: {@code started} (new live
-  /// update, local or remote), {@code ended} (ended by the app, a payload or a
-  /// timeout)
-  /// and {@code dismissed} (swiped away by the user).
+  /// Calls {@code listener} with lifecycle events: {@code started} (new live update, local or
+  /// remote), {@code ended} (ended by the app, a payload or a timeout) and {@code dismissed}
+  /// (swiped away by the user). Starts in this process that no app engine has taken are given to
+  /// the first app engine that observes.
   static void observeEvents(
     LiveUpdatesBridge$EventListener listener,
     core$_.int engineId,
@@ -1801,8 +1771,8 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// Facts about the setup for {@code LiveUpdates.diagnose()}, as JSON: whether the plugin is
   /// attached, the SDK level, whether notifications are enabled (and the permission granted on
   /// Android 13+), the state of the notification channel {@code channelId} (Android 8.0+), whether
-  /// {@code POST_PROMOTED_NOTIFICATIONS} is declared and usable, exact alarms and the default icon
-  /// meta-data.
+  /// {@code POST_PROMOTED_NOTIFICATIONS} is declared and usable, exact alarms, the default icon
+  /// meta-data and how many presses of buttons that open the app wait for a listener.
   static jni$_.JString diagnosticsJson(jni$_.JString channelId) {
     final _$$classRef = _class.reference;
     final _$channelId = channelId.reference;
@@ -2202,7 +2172,9 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public void observeTaps(com.t_tech_app.live_updates.LiveUpdatesBridge$RouteListener listener, long engineId)`
   ///
-  /// Calls {@code listener} with every tap route, including one that launched the app.
+  /// Calls {@code listener} with every tap as JSON ({@code {"update","key","route"}}), except the
+  /// tap that started the app's activity (see \#launchTap). Taps that came before an app
+  /// engine observes are given to the first one. Each engine has its own listener.
   static void observeTaps(
     LiveUpdatesBridge$RouteListener listener,
     core$_.int engineId,
@@ -2215,6 +2187,40 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
       _$listener.pointer,
       engineId,
     ).check();
+  }
+
+  static final _id_launchTap = _class.staticMethodId(
+    r'launchTap',
+    r'()Ljava/lang/String;',
+  );
+
+  static final _launchTap =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+              )
+            >
+          >('globalEnv_CallStaticObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+            )
+          >();
+
+  /// from: `static public java.lang.String launchTap()`
+  /// The returned object must be released after use, by calling the [release] method.
+  ///
+  /// The tap that started the app's activity, as JSON (as \#observeTaps gives taps), or
+  /// {@code null}. The same value until another app engine attaches.
+  static jni$_.JString? launchTap() {
+    final _$$classRef = _class.reference;
+    return _launchTap(
+      _$$classRef.pointer,
+      _id_launchTap.pointer,
+    ).object<jni$_.JString?>();
   }
 }
 

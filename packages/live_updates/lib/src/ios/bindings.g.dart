@@ -254,8 +254,9 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
 
   /// Facts about the setup for <code>LiveUpdates.diagnose()</code>, as JSON: the iOS
   /// version, the widget extensions, <code>NSSupportsLiveActivities</code>, whether
-  /// Live Activities are enabled for the app (iOS 16.2+), the App Group and
-  /// the tap URL scheme. Works on every iOS version the plugin builds for.
+  /// Live Activities are enabled for the app (iOS 16.2+), the App Group, the
+  /// tap URL scheme and how many presses of buttons that open the app wait
+  /// for a listener. Works on every iOS version the plugin builds for.
   static objc.NSString diagnosticsJson() {
     final $ret = _objc_msgSend_151sglz(
       _class_LiveUpdatesBridge,
@@ -296,17 +297,6 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     );
   }
 
-  /// Called by the Dart background action handler before it takes presses:
-  /// its engine gets no starts or taps kept for the app (also when the app
-  /// registers no plugins for that engine, so the plugin never saw it).
-  static void markBackgroundEngine(int engineId) {
-    _objc_msgSend_17gvxvj(
-      _class_LiveUpdatesBridge,
-      _sel_markBackgroundEngine_,
-      engineId,
-    );
-  }
-
   /// Called when an engine goes away: its isolate’s handlers are dead, so
   /// presses are queued again and taps wait for the next listener.
   static void engineDetached(int engineId) {
@@ -319,7 +309,7 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
 
   /// Queues a button press and delivers it if Dart listens. Called on the
   /// main thread by <code>LiveUpdatesActionIntent</code> (looked up by name, so the
-  /// widget extension does not link the plugin) and for open-app URLs.
+  /// widget extension does not link the plugin).
   /// Returns a positive number when the background action handler runs the
   /// press: the caller should then wait for a <code>LiveUpdatesBackgroundDone</code>
   /// whose <code>takes</code> is at least that number (or that has none). 0 otherwise.
@@ -369,17 +359,6 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// Directory for images shared with the widget, or <code>nil</code> when the
   /// <code>LiveUpdatesAppGroup</code> Info.plist key is missing or the App Group is not
   /// enabled for this app.
-  /// The tap that launched the app, as JSON. See the Swift source.
-  static objc.NSString? launchTap() {
-    final $ret = _objc_msgSend_151sglz(
-      _class_LiveUpdatesBridge,
-      _sel_launchTap,
-    );
-    return $ret.address == 0
-        ? null
-        : objc.NSString.fromPointer($ret, retain: true, release: true);
-  }
-
   static objc.NSString? imageDirectory() {
     final $ret = _objc_msgSend_151sglz(
       _class_LiveUpdatesBridge,
@@ -415,16 +394,39 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
         : objc.NSString.fromPointer($ret, retain: true, release: true);
   }
 
+  /// The tap that launched the app as JSON, as <code>observeTaps</code> gives taps, or
+  /// <code>nil</code>. Always the same value.
+  static objc.NSString? launchTap() {
+    final $ret = _objc_msgSend_151sglz(
+      _class_LiveUpdatesBridge,
+      _sel_launchTap,
+    );
+    return $ret.address == 0
+        ? null
+        : objc.NSString.fromPointer($ret, retain: true, release: true);
+  }
+
+  /// Called by the Dart background action handler before it takes presses:
+  /// its engine gets no starts or taps kept for the app (also when the app
+  /// registers no plugins for that engine, so the plugin never saw it).
+  static void markBackgroundEngine(int engineId) {
+    _objc_msgSend_17gvxvj(
+      _class_LiveUpdatesBridge,
+      _sel_markBackgroundEngine_,
+      engineId,
+    );
+  }
+
   /// new
   static LiveUpdatesBridge new$() {
     final $ret = _objc_msgSend_151sglz(_class_LiveUpdatesBridge, _sel_new);
     return LiveUpdatesBridge.fromPointer($ret, retain: false, release: true);
   }
 
-  /// Calls <code>handler</code> with <code>"<activity id>\n<action id>"</code> for presses of
-  /// <code>activityIds</code> (<code>nil</code>: all), including
-  /// presses queued while Dart was not listening; other presses stay queued
-  /// for the background handler.
+  /// Calls <code>handler</code> with every press of <code>activityIds</code> (<code>nil</code>: all) as JSON:
+  /// <code>{"id","update","action","key","at","openApp"}</code>, including presses
+  /// queued while Dart was not listening; other presses stay queued for the
+  /// background handler.
   static void observeActions(
     objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
     objc.NSArray? activityIds,
@@ -445,8 +447,10 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// <code>started</code> (including activities started by push-to-start, and
   /// scheduled activities when they start), then <code>active</code>, <code>stale</code>, <code>ended</code>
   /// or <code>dismissed</code>. Scheduled activities report nothing before they start.
-  /// Each engine (<code>engineId</code>) has its own handler, so a background engine
-  /// does not take the events of the app’s engine.
+  /// Starts since the plugin registered that no app engine has taken are
+  /// given to the first app engine that observes. Each engine (<code>engineId</code>)
+  /// has its own handler, so a background engine does not take the events
+  /// of the app’s engine.
   static void observeActivities(
     objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
     required int engineId,
@@ -460,22 +464,9 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     );
   }
 
-  /// Calls <code>handler</code> with every push token as JSON. See the Swift source.
-  static void observeTokens(
-    objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
-    required int engineId,
-  }) {
-    final _$$ref = handler.ref;
-    _objc_msgSend_145rqre(
-      _class_LiveUpdatesBridge,
-      _sel_observeTokens_engineId_,
-      _$$ref.pointer,
-      engineId,
-    );
-  }
-
-  /// Calls <code>handler</code> with the route of every tap, including a tap that
-  /// launched the app before Dart subscribed. Each engine has its own.
+  /// Calls <code>handler</code> with every tap after the launch as JSON:
+  /// <code>{"update","key","route"}</code>. Taps that came before an app engine
+  /// observes are given to the first one. Each engine has its own handler.
   static void observeTaps(
     objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
     required int engineId,
@@ -484,6 +475,23 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     _objc_msgSend_145rqre(
       _class_LiveUpdatesBridge,
       _sel_observeTaps_engineId_,
+      _$$ref.pointer,
+      engineId,
+    );
+  }
+
+  /// Calls <code>handler</code> with every push token as JSON: <code>{"type":"pushToStart", "value"}</code> or <code>{"type":"activity","value","update","key"}</code>, and
+  /// <code>{"type":"activity","update"}</code> when an activity’s token is gone. The
+  /// current tokens come first. A token equal to the current one of its
+  /// kind is not repeated.
+  static void observeTokens(
+    objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
+    required int engineId,
+  }) {
+    final _$$ref = handler.ref;
+    _objc_msgSend_145rqre(
+      _class_LiveUpdatesBridge,
+      _sel_observeTokens_engineId_,
       _$$ref.pointer,
       engineId,
     );
@@ -669,7 +677,7 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
         : objc.NSString.fromPointer($ret, retain: true, release: true);
   }
 
-  /// Removes and returns queued presses as <code>"<activity id>\n<action id>"</code>.
+  /// Removes and returns the queued presses for the background handler.
   static objc.NSArray takeQueuedActions() {
     final $ret = _objc_msgSend_151sglz(
       _class_LiveUpdatesBridge,
@@ -679,7 +687,8 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   }
 
   /// Stops delivering presses to Dart (nothing listens any more): queued and
-  /// later presses are run by the background handler.
+  /// later presses are run by the background handler, except presses of
+  /// buttons that open the app, which wait for the next listener.
   static void unobserveActions(int engineId) {
     _objc_msgSend_17gvxvj(
       _class_LiveUpdatesBridge,
@@ -2177,11 +2186,11 @@ late final _sel_observeActions_activityIds_engineId_ = objc.registerName(
 late final _sel_observeActivities_engineId_ = objc.registerName(
   "observeActivities:engineId:",
 );
-late final _sel_observeTokens_engineId_ = objc.registerName(
-  "observeTokens:engineId:",
-);
 late final _sel_observeTaps_engineId_ = objc.registerName(
   "observeTaps:engineId:",
+);
+late final _sel_observeTokens_engineId_ = objc.registerName(
+  "observeTokens:engineId:",
 );
 late final _sel_openSettings_ = objc.registerName("openSettings:");
 late final _sel_requeueActions_ = objc.registerName("requeueActions:");

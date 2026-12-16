@@ -448,57 +448,108 @@ struct KeptEventTests {
     #expect(ours(background) == ["started:\(next)"])
   }
 
-  @Test func aTapBeforeTheAppRanIsTheLaunchTap() {
+  /// Runs `body` with no tap handlers or pending taps, during the launch
+  /// window, and restores the state afterwards.
+  private func withFreshLaunch(_ body: () -> Void) {
     let saved = (
-      LiveUpdatesBridge.tapHandlers, LiveUpdatesBridge.hasBeenActive,
-      LiveUpdatesBridge.launchTapJson, LiveUpdatesBridge.launchTapRead
+      LiveUpdatesBridge.tapHandlers, LiveUpdatesBridge.pendingTaps,
+      LiveUpdatesBridge.launchTapJson, LiveUpdatesBridge.launchDecided,
+      LiveUpdatesBridge.launchWindowEnd, LiveUpdatesBridge.launchTapWaiters
     )
     LiveUpdatesBridge.tapHandlers = [:]
-    LiveUpdatesBridge.hasBeenActive = false
+    LiveUpdatesBridge.pendingTaps = []
     LiveUpdatesBridge.launchTapJson = nil
-    LiveUpdatesBridge.launchTapRead = false
+    LiveUpdatesBridge.launchDecided = false
+    LiveUpdatesBridge.launchWindowEnd = .distantFuture
+    LiveUpdatesBridge.launchTapWaiters = []
     defer {
       LiveUpdatesBridge.engineDetached(1001)
       LiveUpdatesBridge.tapHandlers.merge(saved.0) { new, _ in new }
-      LiveUpdatesBridge.hasBeenActive = saved.1
+      LiveUpdatesBridge.pendingTaps = saved.1
       LiveUpdatesBridge.launchTapJson = saved.2
-      LiveUpdatesBridge.launchTapRead = saved.3
+      LiveUpdatesBridge.launchDecided = saved.3
+      LiveUpdatesBridge.launchWindowEnd = saved.4
+      LiveUpdatesBridge.launchTapWaiters = saved.5
     }
-    LiveUpdatesBridge.deliverTap("launch")
-    LiveUpdatesBridge.deliverTap("second")
-    // The same launch tap on every read; later taps wait for a listener.
-    #expect(LiveUpdatesBridge.launchTap() == "launch")
-    #expect(LiveUpdatesBridge.launchTap() == "launch")
-    var taps: [String] = []
-    LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
-    #expect(taps == ["second"])
-    LiveUpdatesBridge.deliverTap("third")
-    #expect(taps == ["second", "third"])
+    body()
   }
 
-  @Test func aTapAfterTheLaunchTapWasReadGoesToListeners() {
-    let saved = (
-      LiveUpdatesBridge.tapHandlers, LiveUpdatesBridge.hasBeenActive,
-      LiveUpdatesBridge.launchTapJson, LiveUpdatesBridge.launchTapRead
-    )
-    LiveUpdatesBridge.tapHandlers = [:]
-    LiveUpdatesBridge.hasBeenActive = false
-    LiveUpdatesBridge.launchTapJson = nil
-    LiveUpdatesBridge.launchTapRead = false
-    defer {
-      LiveUpdatesBridge.engineDetached(1001)
-      LiveUpdatesBridge.tapHandlers.merge(saved.0) { new, _ in new }
-      LiveUpdatesBridge.hasBeenActive = saved.1
-      LiveUpdatesBridge.launchTapJson = saved.2
-      LiveUpdatesBridge.launchTapRead = saved.3
+  /// What a `launchTap` call answers at once (`nil`: it waits).
+  private func readLaunchTap() -> String? {
+    var answer: String?
+    LiveUpdatesBridge.launchTap({ answer = $0 }, engineId: 1001)
+    return answer
+  }
+
+  @Test func aTapBeforeTheAppWasActiveIsTheLaunchTap() {
+    withFreshLaunch {
+      LiveUpdatesBridge.deliverTap("launch")
+      LiveUpdatesBridge.deliverTap("second")
+      // The same launch tap on every read; later taps wait for a listener.
+      #expect(readLaunchTap() == "launch")
+      #expect(readLaunchTap() == "launch")
+      var taps: [String] = []
+      LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+      #expect(taps == ["second"])
+      LiveUpdatesBridge.deliverTap("third")
+      #expect(taps == ["second", "third"])
     }
-    // Dart read the launch tap before the tap came: it must not be lost.
-    #expect(LiveUpdatesBridge.launchTap() == nil)
-    LiveUpdatesBridge.deliverTap("late")
-    #expect(LiveUpdatesBridge.launchTap() == nil)
-    var taps: [String] = []
-    LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
-    #expect(taps == ["late"])
+  }
+
+  @Test func launchTapWaitsForTheLaunchURL() {
+    withFreshLaunch {
+      // Dart may run before the scene hands over the launch URL, and may
+      // already listen to taps.
+      var answer: String?
+      LiveUpdatesBridge.launchTap({ answer = $0 }, engineId: 1001)
+      var taps: [String] = []
+      LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+      #expect(answer == nil)
+      LiveUpdatesBridge.deliverTap("launch")
+      #expect(answer == "launch")
+      #expect(taps.isEmpty)
+      #expect(readLaunchTap() == "launch")
+    }
+  }
+
+  @Test func launchTapIsNoneOnceTheAppIsActive() {
+    withFreshLaunch {
+      var answer: String?
+      LiveUpdatesBridge.launchTap({ answer = $0 }, engineId: 1001)
+      #expect(answer == nil)
+      // What the app becoming active does.
+      LiveUpdatesBridge.decideLaunch()
+      #expect(answer == "")
+      LiveUpdatesBridge.deliverTap("later")
+      #expect(readLaunchTap() == "")
+      var taps: [String] = []
+      LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+      #expect(taps == ["later"])
+    }
+  }
+
+  @Test func launchTapForgetsTheCallsOfDetachedEngines() {
+    withFreshLaunch {
+      var answer: String?
+      LiveUpdatesBridge.launchTap({ answer = $0 }, engineId: 1002)
+      // The engine went away before the launch was decided.
+      LiveUpdatesBridge.engineDetached(1002)
+      LiveUpdatesBridge.decideLaunch()
+      #expect(answer == nil)
+    }
+  }
+
+  @Test func aTapAfterTheLaunchWindowGoesToListeners() {
+    withFreshLaunch {
+      // Launched in the background some time ago; the app listens to taps
+      // and never reads the launch tap.
+      LiveUpdatesBridge.launchWindowEnd = Date()
+      var taps: [String] = []
+      LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+      LiveUpdatesBridge.deliverTap("late")
+      #expect(taps == ["late"])
+      #expect(readLaunchTap() == "")
+    }
   }
 
   @Test func tokensAreReplayedAndNotRepeated() throws {

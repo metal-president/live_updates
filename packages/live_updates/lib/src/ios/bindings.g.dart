@@ -394,16 +394,21 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
         : objc.NSString.fromPointer($ret, retain: true, release: true);
   }
 
-  /// The tap that launched the app as JSON, as <code>observeTaps</code> gives taps, or
-  /// <code>nil</code>. Always the same value.
-  static objc.NSString? launchTap() {
-    final $ret = _objc_msgSend_151sglz(
+  /// Calls <code>handler</code> with the tap that launched the app as JSON, as
+  /// <code>observeTaps</code> gives taps, or with <code>""</code> when the app was not launched by
+  /// a tap. It waits until the launch is decided: the launch tap came, the
+  /// app became active, or the launch window passed. Always the same value.
+  static void launchTap(
+    objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
+    required int engineId,
+  }) {
+    final _$$ref = handler.ref;
+    _objc_msgSend_145rqre(
       _class_LiveUpdatesBridge,
-      _sel_launchTap,
+      _sel_launchTap_engineId_,
+      _$$ref.pointer,
+      engineId,
     );
-    return $ret.address == 0
-        ? null
-        : objc.NSString.fromPointer($ret, retain: true, release: true);
   }
 
   /// Called by the Dart background action handler before it takes presses:
@@ -2175,7 +2180,7 @@ late final _sel_isAvailable = objc.registerName("isAvailable");
 late final _sel_isKindOfClass_ = objc.registerName("isKindOfClass:");
 late final _sel_isSupported = objc.registerName("isSupported");
 late final _sel_keyForId_ = objc.registerName("keyForId:");
-late final _sel_launchTap = objc.registerName("launchTap");
+late final _sel_launchTap_engineId_ = objc.registerName("launchTap:engineId:");
 late final _sel_markBackgroundEngine_ = objc.registerName(
   "markBackgroundEngine:",
 );

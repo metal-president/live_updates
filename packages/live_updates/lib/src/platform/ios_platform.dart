@@ -281,12 +281,21 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   @override
   Stream<LiveUpdateTap> get taps => _taps.stream;
 
+  // The native answer waits until the launch is decided, and never changes
+  // afterwards.
+  Future<LiveUpdateTap?>? _launchTap;
+
   @override
-  Future<LiveUpdateTap?> launchTap() async =>
-      switch (LiveUpdatesBridge.launchTap()?.toDartString()) {
-        final json? => parseTap(json),
-        null => null,
-      };
+  Future<LiveUpdateTap?> launchTap() => _launchTap ??= () {
+    final answer = Completer<String>();
+    LiveUpdatesBridge.launchTap(
+      ObjCBlock_ffiVoid_NSString.listener(
+        (t) => answer.complete(t.toDartString()),
+      ),
+      engineId: _engineId,
+    );
+    return answer.future.then((json) => json.isEmpty ? null : parseTap(json));
+  }();
 
   @override
   Future<bool> handleRemotePayload(Map<String, Object?> data) async => false;

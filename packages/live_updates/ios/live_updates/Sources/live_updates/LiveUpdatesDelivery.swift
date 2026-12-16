@@ -41,6 +41,7 @@ extension LiveUpdatesBridge {
       activityHandlers.removeValue(forKey: engineId)
       tapHandlers.removeValue(forKey: engineId)
       tokenHandlers.removeValue(forKey: engineId)
+      launchTapWaiters.removeAll { $0.engineId == engineId }
       if actionEngine == engineId {
         actionHandler = nil
         actionFilter = nil
@@ -79,12 +80,21 @@ extension LiveUpdatesBridge {
     guard !watching else { return }
     watching = true
     hasBeenActive = UIApplication.shared.applicationState == .active
+    if hasBeenActive {
+      // Registered while the app runs: nothing launched it.
+      decideLaunch()
+    } else {
+      launchWindowEnd = Date().addingTimeInterval(launchWindow)
+      DispatchQueue.main.asyncAfter(deadline: .now() + launchWindow) { decideLaunch() }
+    }
     // Presses wait while the app is in the background; hand them over when
     // it comes back.
     activeObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { _ in
       hasBeenActive = true
+      // A launch URL comes before the app is active.
+      decideLaunch()
       drainActions()
     }
     // Presses stored by an older version of the plugin.
@@ -255,12 +265,24 @@ extension LiveUpdatesBridge {
 
   /// Tap handlers by engine. (Internal for tests.)
   static var tapHandlers: [Int64: (String) -> Void] = [:]
-  /// Taps that no app engine has taken yet, oldest first.
-  private static var pendingTaps: [String] = []
+  /// Taps that no app engine has taken yet, oldest first. (Internal for
+  /// tests.)
+  static var pendingTaps: [String] = []
   private static let maxPendingTaps = 16
-  /// The launch tap, and whether Dart read it. (Internal for tests.)
+  /// The launch tap. (Internal for tests.)
   static var launchTapJson: String?
-  static var launchTapRead = false
+  /// Whether the launch is decided: the launch tap, if any, came, and later
+  /// taps go to `observeTaps`. (Internal for tests.)
+  static var launchDecided = false
+  /// Until when a tap can still be the launch tap. (Internal for tests.)
+  static var launchWindowEnd = Date.distantFuture
+  /// Dart calls of `launchTap` waiting for the launch to be decided, with
+  /// their engines. (Internal for tests.)
+  static var launchTapWaiters: [(engineId: Int64, handler: (String) -> Void)] = []
+  /// How long after the plugin registered a tap can still be the launch
+  /// tap, while the app has not been active (as when the system launched
+  /// the app in the background).
+  static let launchWindow: TimeInterval = 5
 
   /// URL scheme used by the widget's `widgetURL`:
   /// `liveupdates-<app bundle id>://tap?activity=<id>` (layout files of
@@ -279,11 +301,31 @@ extension LiveUpdatesBridge {
     }
   }
 
-  /// Implements `launchTap` (on the main thread).
-  static func launchTapFromDart() -> String? {
-    guard Thread.isMainThread else { return DispatchQueue.main.sync { launchTapFromDart() } }
-    launchTapRead = true
-    return launchTapJson
+  /// Implements `launchTap` (on the main thread). Dart may run before the
+  /// scene connects and hands over the launch URL, so the answer waits until
+  /// the launch is decided.
+  static func launchTapFromDart(_ handler: @escaping (String) -> Void, engineId: Int64) {
+    onMain {
+      startWatching()
+      if launchDecided {
+        handler(launchTapJson ?? "")
+      } else {
+        launchTapWaiters.append((engineId: engineId, handler: handler))
+      }
+    }
+  }
+
+  /// Decides the launch: the launch tap no longer changes, and the waiting
+  /// `launchTap` calls get it (`""` for none). Called when the launch tap
+  /// comes, when the app becomes active, and at the end of the launch
+  /// window. (Internal for tests.)
+  static func decideLaunch() {
+    dispatchPrecondition(condition: .onQueue(.main))
+    launchDecided = true
+    let waiters = launchTapWaiters
+    launchTapWaiters.removeAll()
+    let tap = launchTapJson ?? ""
+    waiters.forEach { $0.handler(tap) }
   }
 
   /// Returns `true` if `url` is a live_updates URL (a tap or an open-app
@@ -328,15 +370,20 @@ extension LiveUpdatesBridge {
     return true
   }
 
-  /// The launch tap: the first tap before the app was active, while no app
-  /// engine observes taps and Dart has not read the launch tap. Any other
-  /// tap goes to `observeTaps`, so none is lost.
+  /// The launch tap: the first tap before the app was active, within the
+  /// launch window. Any other tap goes to `observeTaps`, so none is lost.
+  /// Neither whether the app already listens to taps nor whether it calls
+  /// `launchTap` matters, so the result does not depend on how fast the app
+  /// starts.
   static func deliverTap(_ tap: String) {
-    let appObserves = tapHandlers.keys.contains { !backgroundEngines.contains($0) }
-    if !hasBeenActive && !appObserves && !launchTapRead && launchTapJson == nil {
+    if !launchDecided && Date() < launchWindowEnd {
       launchTapJson = tap
+      decideLaunch()
       return
     }
+    // The window may have passed while the app was suspended.
+    if !launchDecided { decideLaunch() }
+    let appObserves = tapHandlers.keys.contains { !backgroundEngines.contains($0) }
     if !appObserves {
       pendingTaps.append(tap)
       if pendingTaps.count > maxPendingTaps { pendingTaps.removeFirst() }

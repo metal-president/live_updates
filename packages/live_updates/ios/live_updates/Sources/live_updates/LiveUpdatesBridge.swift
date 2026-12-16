@@ -607,9 +607,13 @@ public final class LiveUpdatesBridge: NSObject {
     observeTapsFromDart(handler, engineId: engineId)
   }
 
-  /// The tap that launched the app as JSON, as `observeTaps` gives taps, or
-  /// `nil`. Always the same value.
-  @objc public static func launchTap() -> String? { launchTapFromDart() }
+  /// Calls `handler` with the tap that launched the app as JSON, as
+  /// `observeTaps` gives taps, or with `""` when the app was not launched by
+  /// a tap. It waits until the launch is decided: the launch tap came, the
+  /// app became active, or the launch window passed. Always the same value.
+  @objc public static func launchTap(_ handler: @escaping (String) -> Void, engineId: Int64) {
+    launchTapFromDart(handler, engineId: engineId)
+  }
 
   /// Calls `handler` with every press of `activityIds` (`nil`: all) as JSON:
   /// `{"id","update","action","key","at","openApp"}`, including presses

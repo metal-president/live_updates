@@ -24,6 +24,13 @@ Future<void> onBackgroundAction(LiveUpdateActionEvent event) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The launch tap can be read as early as main: it waits until the launch
+  // is decided. The page reads it again and gets the same tap.
+  unawaited(
+    LiveUpdates.launchTap().then(
+      (t) => debugPrint('[live_updates] launch tap in main: ${t?.updateId}'),
+    ),
+  );
   await LiveUpdates.setBackgroundActionHandler(onBackgroundAction);
   runApp(const MaterialApp(home: ExamplePage()));
 }

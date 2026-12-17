@@ -482,7 +482,7 @@ public class LiveUpdatesEndTest {
     assertTrue(shadowOf(alarms).getScheduledAlarms().isEmpty());
     // endAll.
     LiveUpdatesBridge.startOrUpdate("b", withEnd);
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     assertTrue(shadowOf(alarms).getScheduledAlarms().isEmpty());
     assertEquals("{}", prefs().getString("ends", "{}"));
   }
@@ -519,7 +519,7 @@ public class LiveUpdatesEndTest {
     // the broadcast comes.
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
     LiveUpdatesBridge.forgetPostsInProcess(id);
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     LiveUpdatesBridge.startOrUpdate(id, content);
     new LiveUpdatesDismissReceiver().onReceive(app, delete);
     // The new update is left alone: running, with its endAt alarm.

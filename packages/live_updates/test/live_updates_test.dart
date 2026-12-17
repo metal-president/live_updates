@@ -14,8 +14,7 @@ class FakePlatform extends NoopLiveUpdatesPlatform {
   @override
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
     calls.add('start:${content.title}');
     return 'a1';
@@ -125,7 +124,7 @@ class EventsPlatform extends NoopLiveUpdatesPlatform {
   Stream<(String, String)> get events => controller.stream;
 
   @override
-  Future<void> endAll() async => endedAll = true;
+  Future<void> endAll({bool forgetDismissed = false}) async => endedAll = true;
 }
 
 void eventTests() {
@@ -195,11 +194,10 @@ class KeyedPlatform extends NoopLiveUpdatesPlatform {
   var counter = 0;
 
   @override
-  Future<String> startOrUpdate(
+  Future<String?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async => ids.putIfAbsent(key, () => 'id${counter++}');
 
   @override
@@ -235,8 +233,8 @@ void keyedTests() {
 
   test('startOrUpdate and find use the key', () async {
     const c = LiveUpdateContent(title: 'T');
-    final a = await LiveUpdates.startOrUpdate('k', c);
-    final b = await LiveUpdates.startOrUpdate('k', c);
+    final a = (await LiveUpdates.startOrUpdate('k', c))!;
+    final b = (await LiveUpdates.startOrUpdate('k', c))!;
     expect(b, a);
     expect(await LiveUpdates.find('k'), a);
     expect(await LiveUpdates.find('other'), isNull);
@@ -315,10 +313,10 @@ void keyedTests() {
   });
 
   test('actions are routed', () async {
-    final u = await LiveUpdates.startOrUpdate(
+    final u = (await LiveUpdates.startOrUpdate(
       'k',
       const LiveUpdateContent(title: 'T'),
-    );
+    ))!;
     final global = LiveUpdates.onAction.first;
     final own = u.actions.first;
     final other = LiveUpdateActionEvent(
@@ -348,10 +346,9 @@ class _ChannelPlatform extends NoopLiveUpdatesPlatform {
   @override
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    channel = iosChannelId;
+    channel = push.channelId;
     return 'c1';
   }
 }
@@ -363,29 +360,41 @@ void broadcastTests() {
   test('passes the broadcast channel to the platform', () async {
     await LiveUpdates.start(
       const LiveUpdateContent(title: 'Score'),
-      iosChannelId: 'Q0g=',
+      push: const LiveUpdatePush.channel('Q0g='),
     );
     expect(p.channel, 'Q0g=');
   });
 
-  test('rejects pushUpdates together with a channel', () {
-    expect(
-      () => LiveUpdates.start(
-        const LiveUpdateContent(title: 'Score'),
-        pushUpdates: true,
-        iosChannelId: 'Q0g=',
-      ),
+  test('rejects an empty channel id with a failed future', () async {
+    const score = LiveUpdateContent(title: 'Score');
+    const empty = LiveUpdatePush.channel('');
+    // Futures, not exceptions thrown by the call itself.
+    await expectLater(
+      LiveUpdates.start(score, push: empty),
       throwsArgumentError,
     );
-    expect(
-      () => LiveUpdates.startOrUpdate(
-        'k',
-        const LiveUpdateContent(title: 'Score'),
-        pushUpdates: true,
-        iosChannelId: 'Q0g=',
-      ),
+    await expectLater(
+      LiveUpdates.startOrUpdate('k', score, push: empty),
       throwsArgumentError,
     );
+    await expectLater(
+      LiveUpdates.schedule('k', score, at: DateTime(2026), push: empty),
+      throwsArgumentError,
+    );
+  });
+
+  test('push kinds compare by value and tell what they request', () {
+    expect(LiveUpdatePush.none.usesToken, isFalse);
+    expect(LiveUpdatePush.none.channelId, isNull);
+    expect(LiveUpdatePush.token.usesToken, isTrue);
+    expect(LiveUpdatePush.token.channelId, isNull);
+    const channel = LiveUpdatePush.channel('Q0g=');
+    expect(channel.usesToken, isFalse);
+    expect(channel.channelId, 'Q0g=');
+    expect(channel, const LiveUpdatePush.channel('Q0g='));
+    expect(channel, isNot(const LiveUpdatePush.channel('other')));
+    expect(channel.hashCode, const LiveUpdatePush.channel('Q0g=').hashCode);
+    expect(LiveUpdatePush.token, isNot(LiveUpdatePush.none));
   });
 }
 

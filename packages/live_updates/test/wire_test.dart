@@ -29,6 +29,16 @@ void main() {
     expect(parsePress('{"id":"p","update":"u","action":"a"}'), isNull);
   });
 
+  test('failure reasons of both platforms', () {
+    expect(failureFromCode(1), LiveUpdateFailure.disabled);
+    expect(failureFromCode(4), LiveUpdateFailure.unsupported);
+    expect(failureFromCode(5), LiveUpdateFailure.ended);
+    expect(failureFromCode(99), LiveUpdateFailure.other);
+    expect(failureFromName('disabled'), LiveUpdateFailure.disabled);
+    expect(failureFromName('ended'), LiveUpdateFailure.ended);
+    expect(failureFromName('new'), LiveUpdateFailure.other);
+  });
+
   test('taps are read from JSON', () {
     expect(
       parseTap('{"update":"u1","key":"order-1","route":"/orders/1"}'),

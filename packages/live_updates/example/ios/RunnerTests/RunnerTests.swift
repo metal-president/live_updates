@@ -617,10 +617,21 @@ struct ScheduleTests {
     #expect(result["enablePushUpdates"] as? Bool == true)
   }
 
+  @Test func newContentKeepsTheBroadcastChannelOfTheSchedule() throws {
+    let merged = try LiveUpdatesBridge.keepingPushSetting(
+      of: #"{"title":"Old","broadcastChannelId":"Q0g="}"#,
+      in: #"{"title":"New","broadcastChannelId":"other","enablePushUpdates":true}"#)
+    let result = try object(merged)
+    #expect(result["title"] as? String == "New")
+    #expect(result["broadcastChannelId"] as? String == "Q0g=")
+    #expect(result["enablePushUpdates"] == nil)
+  }
+
   @Test func withoutAStoredSettingNewContentHasNone() throws {
     let merged = try LiveUpdatesBridge.keepingPushSetting(
-      of: nil, in: #"{"title":"New","enablePushUpdates":true}"#)
+      of: nil, in: #"{"title":"New","enablePushUpdates":true,"broadcastChannelId":"Q0g="}"#)
     #expect(try object(merged)["enablePushUpdates"] == nil)
+    #expect(try object(merged)["broadcastChannelId"] == nil)
   }
 
   @Test func reschedulingKeepsTheImagesOfTheScheduledContent() throws {
@@ -704,6 +715,30 @@ struct FailureReasonTests {
     #expect(LiveUpdatesBridge.bridged(own) === own)
     let other = LiveUpdatesBridge.bridged(CocoaError(.fileNoSuchFile))
     #expect(other.code == LiveUpdatesBridge.Failure.other.rawValue)
+  }
+
+  /// Dart reads the codes as LiveUpdateFailure.
+  @Test func codesMatchDart() {
+    #expect(LiveUpdatesBridge.Failure.other.rawValue == 0)
+    #expect(LiveUpdatesBridge.Failure.unsupported.rawValue == 4)
+    #expect(LiveUpdatesBridge.Failure.ended.rawValue == 5)
+  }
+
+  @Test func updatingAnActivityNoLongerListedFailsWithEnded() async {
+    let error = await withCheckedContinuation { done in
+      LiveUpdatesBridge.update("no-such-activity", json: #"{"title":"A"}"#) {
+        done.resume(returning: $0)
+      }
+    }
+    if #available(iOS 16.2, *) {
+      #expect(error?.code == LiveUpdatesBridge.Failure.ended.rawValue)
+    }
+  }
+
+  @Test func endAllTakesWhetherToForgetDismissals() async {
+    await withCheckedContinuation { done in
+      LiveUpdatesBridge.endAll(false) { done.resume() }
+    }
   }
 }
 

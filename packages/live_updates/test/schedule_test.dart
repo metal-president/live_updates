@@ -24,11 +24,11 @@ class SchedulePlatform extends NoopLiveUpdatesPlatform {
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {
     calls.add(
-      'schedule:$key:${content.title}:$pushUpdates:${android.exact}:'
+      'schedule:$key:${content.title}:${push.usesToken}:${android.exact}:'
       '${android.window.inMinutes}',
     );
     schedules[key] = (at, content.title);
@@ -87,7 +87,7 @@ void main() {
       'order',
       const LiveUpdateContent(title: 'Pickup'),
       at: t1,
-      pushUpdates: true,
+      push: LiveUpdatePush.token,
       android: const AndroidScheduleOptions(
         exact: false,
         window: Duration(minutes: 20),

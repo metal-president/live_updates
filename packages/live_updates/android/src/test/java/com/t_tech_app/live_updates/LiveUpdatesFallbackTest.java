@@ -54,7 +54,7 @@ public class LiveUpdatesFallbackTest {
 
   @After
   public void tearDown() throws Exception {
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(true);
     LiveUpdatesBridge.engineDetached(1);
   }
 
@@ -227,7 +227,7 @@ public class LiveUpdatesFallbackTest {
             "{\"live_updates_event\":\"start\",\"live_updates_id\":\"r1\","
                 + "\"live_updates_content\":\"{\\\"title\\\":\\\"Remote\\\"}\"}"));
     assertEquals("Remote", shown("r1").extras.getString(Notification.EXTRA_TITLE));
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     assertNull(shown(id));
     assertNull(shown("r1"));
   }

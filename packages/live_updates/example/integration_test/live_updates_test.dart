@@ -294,11 +294,11 @@ void main() {
         LiveUpdateAction(id: 'open', title: 'Open', opensApp: true),
       ],
     );
-    final a = await LiveUpdates.startOrUpdate('order-it', content);
-    final b = await LiveUpdates.startOrUpdate(
+    final a = (await LiveUpdates.startOrUpdate('order-it', content))!;
+    final b = (await LiveUpdates.startOrUpdate(
       'order-it',
       content.copyWith(progress: .5),
-    );
+    ))!;
     expect(b.id, a.id);
     expect((await LiveUpdates.find('order-it'))?.id, a.id);
     expect(
@@ -318,16 +318,16 @@ void main() {
     // end() keeps the ended update visible; startOrUpdate replaces it.
     // Twice, so an update this test ended at once does not block the key.
     for (final dismissAfter in [null, Duration.zero, null]) {
-      final a = await LiveUpdates.startOrUpdate(
+      final a = (await LiveUpdates.startOrUpdate(
         key,
         const LiveUpdateContent(title: 'Before'),
-      );
+      ))!;
       await a.end(dismissAfter: dismissAfter);
       await Future<void>.delayed(const Duration(seconds: 1));
-      final b = await LiveUpdates.startOrUpdate(
+      final b = (await LiveUpdates.startOrUpdate(
         key,
         const LiveUpdateContent(title: 'After'),
-      );
+      ))!;
       expect((await LiveUpdates.find(key))?.id, b.id);
       expect(
         (await LiveUpdates.active()).where((u) => u.key == key),
@@ -343,10 +343,10 @@ void main() {
     if (!await LiveUpdates.isSupported()) return;
     const key = 'order-state-it';
     expect(await LiveUpdates.stateOf(key), isNull);
-    final u = await LiveUpdates.startOrUpdate(
+    final u = (await LiveUpdates.startOrUpdate(
       key,
       const LiveUpdateContent(title: 'State'),
-    );
+    ))!;
     await Future<void>.delayed(const Duration(seconds: 1));
     expect(await u.state(), LiveUpdateState.active);
     expect(await LiveUpdates.stateOf(key), LiveUpdateState.active);
@@ -373,14 +373,14 @@ void main() {
     if (!await LiveUpdates.isSupported()) return;
     const running = 'order-remove-running';
     const ended = 'order-remove-ended';
-    final a = await LiveUpdates.startOrUpdate(
+    final a = (await LiveUpdates.startOrUpdate(
       running,
       const LiveUpdateContent(title: 'Running'),
-    );
-    final b = await LiveUpdates.startOrUpdate(
+    ))!;
+    final b = (await LiveUpdates.startOrUpdate(
       ended,
       const LiveUpdateContent(title: 'Ended'),
-    );
+    ))!;
     await b.end();
     final scheduled = await LiveUpdates.canSchedule();
     if (scheduled) {
@@ -428,10 +428,10 @@ void main() {
   testWidgets('keys are reported with live updates', (tester) async {
     if (!await LiveUpdates.isSupported()) return;
     final plain = await LiveUpdates.start(const LiveUpdateContent(title: 'P'));
-    final keyed = await LiveUpdates.startOrUpdate(
+    final keyed = (await LiveUpdates.startOrUpdate(
       'order-key-1',
       const LiveUpdateContent(title: 'K'),
-    );
+    ))!;
     expect(plain.key, isNull);
     expect(keyed.key, 'order-key-1');
     final byId = {for (final u in await LiveUpdates.active()) u.id: u.key};
@@ -439,5 +439,26 @@ void main() {
     expect(byId[keyed.id], 'order-key-1');
     expect((await LiveUpdates.find('order-key-1'))?.key, 'order-key-1');
     await LiveUpdates.endAll();
+  });
+
+  testWidgets('calls to one update apply in the order they are made', (
+    tester,
+  ) async {
+    if (!await LiveUpdates.isSupported()) return;
+    const key = 'order-calls-it';
+    final u = (await LiveUpdates.startOrUpdate(
+      key,
+      const LiveUpdateContent(title: 'Start'),
+    ))!;
+    // Not awaited one by one, as when a stream drives the update: none of
+    // the updates may come after the end (which would fail).
+    await Future.wait([
+      for (var i = 1; i <= 5; i++)
+        u.update(LiveUpdateContent(title: 'Step $i', progress: i / 5)),
+      u.end(finalContent: const LiveUpdateContent(title: 'Done')),
+    ]);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await u.state(), LiveUpdateState.ended);
+    await LiveUpdates.remove(key);
   });
 }

@@ -86,8 +86,8 @@ public class LiveUpdatesSettingsTest {
   @Test
   public void otherFailuresAreReportedAsOther() {
     try {
-      LiveUpdatesBridge.update("no-such-id", "{\"title\":\"A\"}");
-      fail("update must fail");
+      LiveUpdatesBridge.reschedule("no-such-key", "{\"title\":\"A\"}", 0);
+      fail("reschedule must fail");
     } catch (Exception e) {
       assertEquals("other", LiveUpdatesBridge.failureReason(e));
     }

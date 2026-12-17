@@ -468,7 +468,7 @@ public class LiveUpdatesBridgeTest {
     String a = LiveUpdatesBridge.start("{\"title\":\"A\"}");
     String b = LiveUpdatesBridge.start("{\"title\":\"B\"}");
     LiveUpdatesBridge.end(a, null, -1);
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     assertEquals(null, shown(a));
     assertEquals(null, shown(b));
   }
@@ -493,7 +493,7 @@ public class LiveUpdatesBridgeTest {
     assertEquals(null, shown(id));
     // For example when the user logs out: the dismissal is forgotten and
     // nothing more is reported for it.
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(true);
     assertEquals(null, LiveUpdatesBridge.stateOf(id));
     assertEquals(Arrays.asList("started:" + id, "dismissed:" + id), eventsOf(events, id));
     // After logging in again the key shows (and is reported) again.
@@ -513,7 +513,7 @@ public class LiveUpdatesBridgeTest {
     // reported started.
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
     LiveUpdatesBridge.forgetPostsInProcess(id);
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     new LiveUpdatesDismissReceiver().onReceive(app, delete);
     assertEquals(null, LiveUpdatesBridge.stateOf(id));
     assertEquals(Arrays.asList("started:" + id, "ended:" + id), eventsOf(events, id));
@@ -734,7 +734,8 @@ public class LiveUpdatesBridgeTest {
         "startOrUpdate", () -> LiveUpdatesBridge.startOrUpdate("locked", "{\"title\":\"A\"}"));
     calls.put("update", () -> LiveUpdatesBridge.update("locked", "{\"title\":\"A\"}"));
     calls.put("end", () -> LiveUpdatesBridge.end("locked", null, 0));
-    calls.put("endAll", LiveUpdatesBridge::endAll);
+    calls.put("remove", () -> LiveUpdatesBridge.remove("locked"));
+    calls.put("endAll", () -> LiveUpdatesBridge.endAll(false));
     calls.put("handleRemotePayload", () -> remote("end", "locked", null));
     long later = System.currentTimeMillis() + 3_600_000;
     calls.put("schedule", () -> LiveUpdatesBridge.schedule("locked", "{}", later, false, 0));
@@ -795,7 +796,7 @@ public class LiveUpdatesBridgeTest {
     remote("end", "r-gone", null);
     assertEquals(Arrays.asList("started:r-gone", "ended:r-gone"), eventsOf(events, "r-gone"));
     // Reported once: endAll does not report it again.
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     assertEquals(Arrays.asList("started:r-gone", "ended:r-gone"), eventsOf(events, "r-gone"));
   }
 
@@ -1702,7 +1703,7 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.unobserveActions(1);
     assertEquals(Arrays.asList(a + ":cancel"), summaries(LiveUpdatesBridge.takeQueuedActions()));
     // endAll: every update's.
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null);
     assertTrue(got.isEmpty());
   }

@@ -10,6 +10,7 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+      day: thursday
     cooldown:
       default-days: 7
     groups:
@@ -22,6 +23,7 @@ updates:
     directory: /packages/live_updates/android
     schedule:
       interval: weekly
+      day: thursday
     cooldown:
       default-days: 7
     groups:
@@ -36,6 +38,7 @@ updates:
     directory: /packages/live_updates/example/android
     schedule:
       interval: weekly
+      day: thursday
     cooldown:
       default-days: 7
     groups:
@@ -51,6 +54,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: thursday
     cooldown:
       default-days: 7
     groups:

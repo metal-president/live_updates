@@ -146,8 +146,9 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
 - **Dependabot.** Packages and examples have separate Gradle entries. The
   package entry ignores the Android Gradle Plugin and the Kotlin Gradle
   plugin; the example entry ignores the Android Gradle Plugin. Every entry
-  waits 7 days after a release (`cooldown`), so that a malicious release is
-  likely to be found and removed first; security updates do not wait. The
+  runs weekly on Thursday and waits 7 days after a release (`cooldown`), so
+  that a malicious release is likely to be found and removed first;
+  security updates do not wait. The
   GitHub Actions entry also updates the actions in `.github/actions/`.
 - **GitHub Actions.** Every action is pinned to a full-length commit SHA,
   which the repository settings require. Flutter is installed by
@@ -250,7 +251,9 @@ Flutter beta. The tests of the iOS create script use the gems in
 `tool/ruby/lowest/Gemfile.lock`, which has the lowest xcodeproj that the
 script installs. CI installs them with Bundler, which checks each one against
 its checksum in the lock file, and Dependabot updates them (except that lowest
-xcodeproj).
+xcodeproj). A job fails when a gem of the lock file has no checksum; if an
+update leaves one out, run `bundle lock --add-checksums` in that directory and
+push the lock file to the update's branch.
 <!-- /repo-specific -->
 
 ## History and commits

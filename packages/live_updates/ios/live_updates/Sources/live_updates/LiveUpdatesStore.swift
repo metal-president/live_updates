@@ -1,7 +1,8 @@
 import Foundation
 
 /// What the plugin keeps between launches: queued button presses, scheduled
-/// live updates, the activities the app ended and the background handler.
+/// live updates, the activities that ended, the keys the user dismissed and
+/// the background handler.
 ///
 /// Each value is a JSON file in `Application Support/live_updates`, a folder
 /// marked `isExcludedFromBackup` (guidance to the system, not a guarantee):

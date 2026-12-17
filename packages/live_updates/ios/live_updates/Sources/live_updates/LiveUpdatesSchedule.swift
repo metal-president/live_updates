@@ -240,6 +240,8 @@ extension LiveUpdatesBridge {
         if state == .active || state == .stale {
           await scheduleStarted(activity.id, key: key)
         } else {
+          // Not shown by the app's choice: a dismissed key stays dismissed.
+          coverDismissal(of: key, id: activity.id)
           storedSchedules.removeValue(forKey: activity.id)
         }
         return
@@ -255,19 +257,30 @@ extension LiveUpdatesBridge {
   @available(iOS 26.0, *)
   @MainActor
   private static func scheduleStarted(_ id: String, key: String) async {
-    storedSchedules.removeValue(forKey: id)
+    // A dismissal whose `dismissed` state is still on its way decides first.
+    // The stored schedule stays meanwhile, so the new activity is not taken
+    // for a start that shows the key again (forgetKeysShownAgain).
+    await awaitDroppedStates(of: key)
     let others = Activity<LiveUpdatesAttributes>.activities.filter {
       $0.id != id && $0.attributes.key == key
     }
     let running = others.contains {
       $0.activityState == .active || $0.activityState == .stale
     }
-    if !running && others.contains(where: dismissedByUser) {
+    if !running && (others.contains(where: dismissedByUser) || isDismissedKey(key)) {
+      // Not a new start of the key: it stays dismissed. The stored schedule
+      // goes once it ended, so a `startOrUpdate` meanwhile leaves it alone.
+      noteListedDismissals(others)
+      coverDismissal(of: key, id: id)
       if let started = Activity<LiveUpdatesAttributes>.activities.first(where: { $0.id == id }) {
         await endNow(started)
       }
+      storedSchedules.removeValue(forKey: id)
       return
     }
+    // Shown: the key runs again.
+    storedSchedules.removeValue(forKey: id)
+    forgetDismissed(key: key)
     for activity in others
     where activity.activityState == .active || activity.activityState == .stale
       || activity.activityState == .ended

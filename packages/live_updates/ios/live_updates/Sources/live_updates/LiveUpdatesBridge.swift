@@ -267,11 +267,10 @@ public final class LiveUpdatesBridge: NSObject {
   }
 
   /// Updates the activity whose key is `key`, or requests a new one with that
-  /// key. An activity with the key that the user dismissed is not replaced
-  /// while the system still lists it, so the user does not get it back; one
-  /// that ended is replaced. `completion` receives the activity id, an
-  /// error, or neither when the user dismissed the activity with that key
-  /// (nothing is shown).
+  /// key. A key whose activity the user dismissed is not shown again, so the
+  /// user does not get it back; an activity that ended is replaced.
+  /// `completion` receives the activity id, an error, or neither when the
+  /// user dismissed the activity with that key (nothing is shown).
   ///
   /// Runs on the main actor so that concurrent calls for one key cannot both
   /// request an activity (the lookup and `request` happen without suspending).
@@ -295,19 +294,32 @@ public final class LiveUpdatesBridge: NSObject {
   @available(iOS 16.2, *)
   @MainActor
   static func startOrUpdateNow(_ key: String, payload: Payload) async throws -> String? {
+    // A dismissal whose `dismissed` state is still on its way decides first.
+    // (Waiting is the only suspension before the request below.)
+    await awaitDroppedStates(of: key)
     let withKey = Activity<LiveUpdatesAttributes>.activities.filter {
       $0.attributes.key == key && !isPending($0)
     }
-    if let activity = withKey.first(where: {
-      $0.activityState == .active || $0.activityState == .stale
-    }) {
+    let running = withKey.filter { $0.activityState == .active || $0.activityState == .stale }
+    // A schedule that just started is not a start of the key by itself until
+    // `scheduleStarted` handled it: that ends it if the key is dismissed.
+    let schedules = storedSchedules
+    let shown = running.first {
+      schedules[$0.id] == nil && !coversDismissal(of: key, id: $0.id)
+    }
+    if let activity = shown ?? (isDismissedKey(key) ? nil : running.first) {
+      // One with the key runs again (such as by a push-to-start): the key is
+      // no longer dismissed.
+      if activity.id == shown?.id { forgetDismissed(key: key) }
       await activity.update(payload.content, alertConfiguration: payload.alertConfiguration)
       return activity.id
     }
-    // One the user dismissed is not brought back while the system lists it.
-    // Dismissed also covers activities this app ended with an immediate
-    // dismissal (or whose dismissal time passed): those do not count.
-    if withKey.contains(where: dismissedByUser) {
+    // One the user dismissed is not brought back: the system drops it from
+    // its list at once, so the plugin keeps its key (isDismissedKey). One
+    // dismissed after it ended (by this app, a push or the system) does not
+    // count.
+    if withKey.contains(where: dismissedByUser) || isDismissedKey(key) {
+      noteListedDismissals(withKey)
       return nil
     }
     // One that ended (and may still be on the Lock Screen) is replaced, as on
@@ -323,26 +335,185 @@ public final class LiveUpdatesBridge: NSObject {
   /// by this app, or seen ended after a push or the system ended them. Their
   /// later `dismissed` state is not mistaken for the user's dismissal, as on
   /// Android, where removing an ended notification is not a dismissal (kept
-  /// across launches, pruned to the activities the system still lists).
+  /// across launches, oldest first). Past `maxEndedIds`, the oldest that the
+  /// system no longer lists are dropped: not all of them, as the `dismissed`
+  /// state of an activity the system just dropped may still be on its way
+  /// (see `noteDismissedState`).
   static let endedIdsName = "endedIds"
+  static let maxEndedIds = 64
   private static let endedLock = NSLock()
 
   static func noteEnded(_ id: String) {
     endedLock.lock()
     defer { endedLock.unlock() }
-    var ids = Set(storedValue(endedIdsName) as? [String] ?? [])
-    if #available(iOS 16.2, *) {
+    var ids = (storedValue(endedIdsName) as? [String] ?? []).filter { $0 != id }
+    ids.append(id)
+    if ids.count > maxEndedIds, #available(iOS 16.2, *) {
       let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
-      ids = ids.filter { listed.contains($0) }
+      var excess = ids.count - maxEndedIds
+      ids = ids.filter { old in
+        guard excess > 0, !listed.contains(old) else { return true }
+        excess -= 1
+        return false
+      }
     }
-    ids.insert(id)
-    store(endedIdsName, Array(ids))
+    store(endedIdsName, ids)
+  }
+
+  /// Moves `id` to the oldest end of the ended ids once its `dismissed`
+  /// state came: it is dropped first past `maxEndedIds`, before ids whose
+  /// `dismissed` state may still be on its way.
+  static func noteDismissalHandled(_ id: String) {
+    endedLock.lock()
+    defer { endedLock.unlock() }
+    let ids = storedValue(endedIdsName) as? [String] ?? []
+    guard ids.contains(id) else { return }
+    store(endedIdsName, [id] + ids.filter { $0 != id })
   }
 
   static func endedBeforeDismissal(_ id: String) -> Bool {
     endedLock.lock()
     defer { endedLock.unlock() }
     return (storedValue(endedIdsName) as? [String])?.contains(id) ?? false
+  }
+
+  /// Live updates the user dismissed, oldest first: `{"ids": [id]}`, or for
+  /// a key one entry with `"key"`, the ids of its dismissed activities and
+  /// `"known"`, the ids of the other activities with the key that the
+  /// dismissal covers (listed and not running when it was noted, or ended
+  /// because of it). iOS drops a dismissed activity from its list at once,
+  /// so the plugin keeps it from the `dismissed` state it receives: while
+  /// the app runs, and while it is suspended (the system wakes it for that).
+  /// A dismissal while the app was terminated is not reported. An entry
+  /// stays until the app ends one of its updates, calls
+  /// `endAll(forgetDismissed: true)`, or, for a key, another activity with
+  /// the key appears (such as by a push-to-start, see
+  /// `forgetKeysShownAgain`). Past `maxDismissed`, the oldest are dropped.
+  static let dismissedName = "dismissed"
+  static let maxDismissed = 200
+  private static let dismissedLock = NSLock()
+
+  private static var dismissed: [[String: Any]] {
+    get { storedValue(dismissedName) as? [[String: Any]] ?? [] }
+    set { store(dismissedName, newValue.isEmpty ? nil : newValue) }
+  }
+
+  /// Notes the dismissal of the activity `id` with `key`; `known` are the
+  /// other activities with the key that the dismissal covers.
+  static func noteDismissed(key: String?, id: String, known: [String] = []) {
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    var all = dismissed
+    var entry: [String: Any] = ["ids": [id]]
+    if let key, let index = all.firstIndex(where: { $0["key"] as? String == key }) {
+      // A key dismissed again: one entry covers all its dismissals, and
+      // moves to the end as the newest.
+      let earlier = all.remove(at: index)
+      let ids = (earlier["ids"] as? [String] ?? []).filter { $0 != id } + [id]
+      let covered = Set(earlier["known"] as? [String] ?? []).union(known)
+      entry = ["key": key, "ids": ids, "known": covered.filter { !ids.contains($0) }.sorted()]
+    } else if let key {
+      entry["key"] = key
+      entry["known"] = known.filter { $0 != id }
+    }
+    all.removeAll { ($0["ids"] as? [String] ?? []).contains(id) }
+    all.append(entry)
+    // Past the limit the oldest go, those without a key first (except the
+    // one just noted): they only tell `stateForId`, while a key keeps an
+    // update from showing again.
+    while all.count > maxDismissed {
+      if let index = all.dropLast().firstIndex(where: { $0["key"] == nil }) {
+        all.remove(at: index)
+      } else {
+        all.removeFirst()
+      }
+    }
+    dismissed = all
+  }
+
+  /// Adds `id` to the activities the dismissal of `key` covers, such as a
+  /// scheduled one ended because of it.
+  static func coverDismissal(of key: String, id: String) {
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    dismissed = dismissed.map {
+      guard $0["key"] as? String == key else { return $0 }
+      var entry = $0
+      entry["known"] = (entry["known"] as? [String] ?? []) + [id]
+      return entry
+    }
+  }
+
+  /// Whether the dismissal of `key` covers the activity `id`.
+  static func coversDismissal(of key: String, id: String) -> Bool {
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    return dismissed.contains {
+      $0["key"] as? String == key
+        && ((($0["ids"] as? [String]) ?? []) + (($0["known"] as? [String]) ?? [])).contains(id)
+    }
+  }
+
+  static func isDismissedKey(_ key: String) -> Bool {
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    return dismissed.contains { $0["key"] as? String == key }
+  }
+
+  static func isDismissedId(_ id: String) -> Bool {
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    return dismissed.contains { ($0["ids"] as? [String] ?? []).contains(id) }
+  }
+
+  /// Forgets the dismissal of `key`, or of the activity `id` (with its key),
+  /// or, with neither, all of them.
+  static func forgetDismissed(key: String? = nil, id: String? = nil) {
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    if key == nil && id == nil {
+      dismissed = []
+      return
+    }
+    dismissed = dismissed.filter { entry in
+      if let key, entry["key"] as? String == key { return false }
+      if let id, (entry["ids"] as? [String] ?? []).contains(id) { return false }
+      return true
+    }
+  }
+
+  /// Forgets the dismissal of each key that another activity shows again:
+  /// one of `activities` with the key that the dismissal does not cover,
+  /// such as one started by a push-to-start (also while the app did not
+  /// run). Scheduled ones decide that when they start (`scheduleStarted`).
+  @available(iOS 16.2, *)
+  static func forgetKeysShownAgain(_ activities: [Activity<LiveUpdatesAttributes>]) {
+    // A listed dismissed one does not show its key.
+    let keyed = activities.filter {
+      $0.attributes.key != nil && !isPending($0) && $0.activityState != .dismissed
+    }
+    guard !keyed.isEmpty else { return }
+    let schedules = storedSchedules
+    forgetKeysShownAgain(
+      shown: keyed.compactMap { activity in
+        guard let key = activity.attributes.key, schedules[activity.id] == nil else { return nil }
+        return (key: key, id: activity.id)
+      })
+  }
+
+  /// `forgetKeysShownAgain` for the activities `shown` (internal for tests).
+  static func forgetKeysShownAgain(shown: [(key: String, id: String)]) {
+    guard !shown.isEmpty else { return }
+    dismissedLock.lock()
+    defer { dismissedLock.unlock() }
+    let all = dismissed
+    let kept = all.filter { entry in
+      guard let key = entry["key"] as? String else { return true }
+      let covered = Set(entry["known"] as? [String] ?? [])
+        .union(entry["ids"] as? [String] ?? [])
+      return !shown.contains { $0.key == key && !covered.contains($0.id) }
+    }
+    if kept.count != all.count { dismissed = kept }
   }
 
   /// Notes the activity `id` if `state` is `ended` (seen while the app runs,
@@ -359,6 +530,44 @@ public final class LiveUpdatesBridge: NSObject {
   @available(iOS 16.2, *)
   static func dismissedByUser(_ activity: Activity<LiveUpdatesAttributes>) -> Bool {
     activity.activityState == .dismissed && !endedBeforeDismissal(activity.id)
+  }
+
+  /// Notes a `dismissed` state of `activity` that the user caused: not after
+  /// it ended (see `dismissedByUser`). An end by a push or the system that
+  /// the app was not told of cannot be told from a dismissal.
+  @available(iOS 16.2, *)
+  static func noteDismissedState(of activity: Activity<LiveUpdatesAttributes>) {
+    // The system also removes the activities when the user turns off Live
+    // Activities for the app: that is not a dismissal of these updates.
+    guard !endedBeforeDismissal(activity.id),
+      ActivityAuthorizationInfo().areActivitiesEnabled
+    else { return }
+    let key = activity.attributes.key
+    noteDismissed(key: key, id: activity.id, known: key.map(notRunning) ?? [])
+    // Another activity with the key may run already (a push-to-start, or a
+    // start after the wait in `awaitDroppedStates` ran out): it shows the
+    // key, as for a dismissal noted before it started.
+    if key != nil { forgetKeysShownAgain(Activity<LiveUpdatesAttributes>.activities) }
+  }
+
+  /// Notes the dismissals of `activities` that are listed as dismissed by the
+  /// user while their `dismissed` state has not been handled yet (it notes
+  /// them again when it comes).
+  @available(iOS 16.2, *)
+  static func noteListedDismissals(_ activities: [Activity<LiveUpdatesAttributes>]) {
+    for activity in activities where dismissedByUser(activity) {
+      noteDismissedState(of: activity)
+    }
+  }
+
+  /// Ids of the listed activities with `key` that do not run (ended, or
+  /// scheduled and not started): a dismissal noted now covers them. One that
+  /// runs shows the key, so it does not (see `forgetKeysShownAgain`).
+  @available(iOS 16.2, *)
+  static func notRunning(_ key: String) -> [String] {
+    Activity<LiveUpdatesAttributes>.activities.filter {
+      $0.attributes.key == key && $0.activityState != .active && $0.activityState != .stale
+    }.map(\.id)
   }
 
   /// Ends `activity` and removes it from the screen at once.
@@ -428,21 +637,27 @@ public final class LiveUpdatesBridge: NSObject {
   }
 
   /// State of the activity with `id` as ActivityKit reports it ("active",
-  /// "stale", "ended" or "dismissed"), or `nil` when the system no longer
-  /// lists it or it is scheduled and has not started.
+  /// "stale", "ended" or "dismissed"), "dismissed" while the plugin keeps its
+  /// dismissal, or `nil` when the system no longer lists it or it is
+  /// scheduled and has not started.
   @objc public static func stateForId(_ id: String) -> String? {
     guard #available(iOS 16.2, *) else { return nil }
+    // The system drops a dismissed activity from its list at once.
     return Activity<LiveUpdatesAttributes>.activities.first { $0.id == id }.flatMap(stateName)
+      ?? (isDismissedId(id) ? "dismissed" : nil)
   }
 
   /// State of the activity whose key is `key`: a running one first, else an
-  /// ended one, else a dismissed one; `nil` when the system lists none.
+  /// ended one, else a dismissed one (also one the plugin keeps the
+  /// dismissal of); `nil` when there is none.
   @objc public static func stateForKey(_ key: String) -> String? {
     guard #available(iOS 16.2, *) else { return nil }
     let names = Activity<LiveUpdatesAttributes>.activities
       .filter { $0.attributes.key == key }
       .compactMap(stateName)
+    // The system drops a dismissed activity from its list at once.
     return ["active", "stale", "ended", "dismissed"].first(where: names.contains)
+      ?? (isDismissedKey(key) ? "dismissed" : nil)
   }
 
   @available(iOS 16.2, *)
@@ -499,6 +714,16 @@ public final class LiveUpdatesBridge: NSObject {
     Task {
       do {
         let finalContent = try json.map { try Payload.decode($0).content }
+        // Ending an update the user dismissed lets its key show again, as on
+        // Android. Noted as ended first, and on the main actor, where the
+        // `dismissed` state is handled, so one still on its way does not keep
+        // the key again.
+        await MainActor.run {
+          // Only an id that is shown, dismissed or still watched, so ids
+          // long gone do not crowd out others (see `maxEndedIds`).
+          if find(id) != nil || isDismissedId(id) || isWatched(id) { noteEnded(id) }
+          forgetDismissed(id: id)
+        }
         guard let activity = find(id) else { return completion(nil) }
         let policy: ActivityUIDismissalPolicy =
           dismissAfter < 0
@@ -511,7 +736,6 @@ public final class LiveUpdatesBridge: NSObject {
         let running = activity.activityState == .active || activity.activityState == .stale
         let content = endedContent(
           final: finalContent, shown: running ? activity.content : nil, now: Date())
-        noteEnded(activity.id)
         await activity.end(content, dismissalPolicy: policy)
         await MainActor.run { forgetToken(of: id) }
         completion(nil)
@@ -575,7 +799,8 @@ public final class LiveUpdatesBridge: NSObject {
   /// Ends every activity of this app immediately, except scheduled ones
   /// that have not started. Ones the user dismissed are left alone, so
   /// `startOrUpdate` still does not show their keys, unless
-  /// `forgetDismissed`: ending them makes them count as ended by the app.
+  /// `forgetDismissed`: their keys are forgotten, and ending them makes them
+  /// count as ended by the app.
   @objc public static func endAll(
     _ forgetDismissed: Bool, completion: @escaping () -> Void
   ) {
@@ -584,6 +809,14 @@ public final class LiveUpdatesBridge: NSObject {
       for activity in Activity<LiveUpdatesAttributes>.activities
       where !isPending(activity) && (forgetDismissed || !dismissedByUser(activity)) {
         await endNow(activity)
+      }
+      // After the ends were noted, and on the main actor, where the
+      // `dismissed` state is handled: a dismissal still on its way, of an
+      // activity the system already dropped, counts as ended by endAll, as
+      // on Android, so it does not hide its key.
+      await MainActor.run {
+        noteDroppedWatchesEnded()
+        if forgetDismissed { self.forgetDismissed() }
       }
       // Nothing is shown any more: presses that open the app are stale.
       await MainActor.run { dropOpenAppPresses(of: nil) }

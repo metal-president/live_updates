@@ -289,7 +289,8 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// Ends every activity of this app immediately, except scheduled ones
   /// that have not started. Ones the user dismissed are left alone, so
   /// <code>startOrUpdate</code> still does not show their keys, unless
-  /// <code>forgetDismissed</code>: ending them makes them count as ended by the app.
+  /// <code>forgetDismissed</code>: their keys are forgotten, and ending them makes them
+  /// count as ended by the app.
   static void endAll(
     bool forgetDismissed, {
     required objc.ObjCBlock<ffi.Void Function()> completion,
@@ -635,11 +636,10 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   }
 
   /// Updates the activity whose key is <code>key</code>, or requests a new one with that
-  /// key. An activity with the key that the user dismissed is not replaced
-  /// while the system still lists it, so the user does not get it back; one
-  /// that ended is replaced. <code>completion</code> receives the activity id, an
-  /// error, or neither when the user dismissed the activity with that key
-  /// (nothing is shown).
+  /// key. A key whose activity the user dismissed is not shown again, so the
+  /// user does not get it back; an activity that ended is replaced.
+  /// <code>completion</code> receives the activity id, an error, or neither when the
+  /// user dismissed the activity with that key (nothing is shown).
   /// Runs on the main actor so that concurrent calls for one key cannot both
   /// request an activity (the lookup and <code>request</code> happen without suspending).
   static void startOrUpdate(
@@ -661,8 +661,9 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   }
 
   /// State of the activity with <code>id</code> as ActivityKit reports it (“active”,
-  /// “stale”, “ended” or “dismissed”), or <code>nil</code> when the system no longer
-  /// lists it or it is scheduled and has not started.
+  /// “stale”, “ended” or “dismissed”), “dismissed” while the plugin keeps its
+  /// dismissal, or <code>nil</code> when the system no longer lists it or it is
+  /// scheduled and has not started.
   static objc.NSString? stateForId(objc.NSString id) {
     final _$$ref = id.ref;
     final $ret = _objc_msgSend_1sotr3r(
@@ -676,7 +677,8 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   }
 
   /// State of the activity whose key is <code>key</code>: a running one first, else an
-  /// ended one, else a dismissed one; <code>nil</code> when the system lists none.
+  /// ended one, else a dismissed one (also one the plugin keeps the
+  /// dismissal of); <code>nil</code> when there is none.
   static objc.NSString? stateForKey(objc.NSString key) {
     final _$$ref = key.ref;
     final $ret = _objc_msgSend_1sotr3r(

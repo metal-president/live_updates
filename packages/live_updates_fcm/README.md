@@ -88,7 +88,7 @@ messages, so you can chain your own handling.
 
 Android needs only the installation ID. iOS also needs the push-to-start
 token (to start from your server) and an activity token for each live update
-started with `pushUpdates: true` (to update or end it).
+started with `push: LiveUpdatePush.token` (to update or end it).
 `LiveUpdatesFcm.tokens()` merges them into one stream:
 
 | Type | Platform | Send with |
@@ -155,6 +155,7 @@ shows complete messages for both platforms. For Android, send a data message
     "data": {
       "live_updates_event": "update",
       "live_updates_id": "order-1",
+      "live_updates_timestamp": "1893455400",
       "live_updates_content": "{\"title\":\"Order #1\",\"progress\":0.6}"
     }
   }
@@ -167,6 +168,7 @@ shows complete messages for both platforms. For Android, send a data message
 | `live_updates_id` | Your id; later messages with the same id update the same notification |
 | `live_updates_content` | JSON string with the keys of `LiveUpdateContent` (`title`, `body`, `progress`, `timerEnd`, `actions`, `publicContent`, ...) and Android options (including `androidLayout` / `androidExpandedLayout` and `extra` for [custom layouts](https://pub.dev/packages/live_updates#customizing-the-android-notification)) |
 | `live_updates_dismiss_after` | Optional, seconds to keep the final content on `end` (at most and by default 4 hours, like `dismissAfter` of `LiveUpdate.end`) |
+| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds. Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id ([details](https://pub.dev/packages/live_updates#remote-updates)) |
 
 High priority lets the message wake the device, but Firebase Cloud
 Messaging can lower the priority of an app's later messages when high

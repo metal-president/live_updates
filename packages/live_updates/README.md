@@ -57,6 +57,7 @@ Screenshots of the example app in this repository. See also the
   - [Taps and running updates](#taps-and-running-updates)
   - [When the app is closed](#when-the-app-is-closed)
   - [One live update per key](#one-live-update-per-key)
+  - [Calls in order](#calls-in-order)
   - [Layouts](#layouts)
   - [Timers](#timers)
   - [Images](#images)
@@ -255,14 +256,19 @@ Interface Guidelines for Live Activities and Android's
   `classic`) for anything that is not a Live Update; it then stays a regular
   notification.
 - Do not bring back an update the user dismissed, and use a new key for a
-  new activity. On Android, `update` fails for a dismissed update, remote
-  `update` payloads for it are ignored, and `startOrUpdate` does not show
-  the key again until you `end` it, call `endAll` or send a remote `start`
-  for it. On iOS the plugin cannot always tell a dismissal from other ends
-  (for example while the app is not running), so `startOrUpdate` can start
-  the key again once the system no longer lists the dismissed activity, and
-  also does after `endAll`. A remote `start` (or an iOS push-to-start) shows
-  it again: send one only for a new activity.
+  new activity. `update` fails for a dismissed update (with `ended`), and
+  `startOrUpdate` shows nothing for its key and returns `null`. On Android
+  this lasts until the app calls `end` on that update (a `LiveUpdate` it
+  still holds: `find` does not return a dismissed update) or
+  `endAll(forgetDismissed: true)`, or a remote `start` for the key comes;
+  remote `update` payloads for it are ignored. On iOS it lasts while the
+  system lists the dismissed activity, or until
+  `endAll(forgetDismissed: true)`. The plugin cannot always tell a
+  dismissal from other ends there: an activity that ended without the app
+  (for example by a push `end`, or while the app was not running) and is no
+  longer shown counts as dismissed too, also for `endAll()`. A remote
+  `start` (or an iOS push-to-start) shows it again: send one only for a new
+  activity.
 - Keep `shortCriticalText` under 7 characters (see
   [Platform limits](#platform-limits)).
 
@@ -344,7 +350,13 @@ system refuses. Its `reason` (a `LiveUpdateFailure`) says why:
 - `limitReached`, `notInForeground`, `unsupported` (iOS only): too many
   activities, the app is in the background, or the device or iOS version
   does not support the call ([source][ios-authorization-error]).
+- `ended`: `LiveUpdate.update` of an update that ended, that the user
+  dismissed or that the system no longer lists. Start a new one if it is
+  still needed.
 - `other`: anything else; see `message`.
+
+New reasons may be added in minor releases, so give a `switch` on the
+reason a default branch.
 
 ```dart
 try {
@@ -419,12 +431,10 @@ To make sure updates do not outlive their purpose, use what always works:
   await LiveUpdates.endAll();
   ```
 
-  `endAll` also forgets which keys the user dismissed, so after it,
-  `startOrUpdate` shows a key the user swiped away. If you start keys again
-  afterwards, check `LiveUpdates.stateOf(key)` for
-  `LiveUpdateState.dismissed` before `endAll`, keep a record of those keys
-  and skip them (see
-  [doc/upgrading.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md#from-06x-to-070)).
+  The keys the user dismissed stay dismissed, so `startOrUpdate` still
+  shows nothing for them (see [Platform guidelines](#platform-guidelines)).
+  When the user logs out or switches accounts, call
+  `endAll(forgetDismissed: true)` to forget those too.
 
 - **By time:** `endAt` with `endedContent`, a countdown (removed on Android
   when it ends), `AndroidLiveUpdateOptions.timeoutAfter` and `maxDuration`
@@ -440,12 +450,20 @@ To make sure updates do not outlive their purpose, use what always works:
 
 When your data already has an id, use it as the key. Calling
 `startOrUpdate` again updates the same live update instead of starting a
-duplicate, and `find` gets it back after an app restart:
+duplicate, and `find` gets it back after an app restart. `start` starts a
+new live update on every call, so use it only for something that has no id
+of its own:
 
 ```dart
-await LiveUpdates.startOrUpdate('order-1234', content);
+final shown = await LiveUpdates.startOrUpdate('order-1234', content);
+if (shown == null) {
+  // The user dismissed the live update with this key: nothing is shown.
+}
 final update = await LiveUpdates.find('order-1234');
 ```
+
+`startOrUpdate` returns `null` for a key the user dismissed, and shows
+nothing (see [Platform guidelines](#platform-guidelines)).
 
 `find` and `active` return running updates only. An ended update can still
 be shown: after `end` for its `dismissAfter`, and on iOS also after the
@@ -466,6 +484,31 @@ which replaces the notification, a push-to-start with the key of a running
 activity adds a second one (iOS cannot replace an activity, and does not say
 which of the two is newer). Send a push-to-start only for a key that is not
 running, and update a running one with its push token instead.
+
+### Calls in order
+
+Calls that change one live update run one after another, in the order the
+app makes them, also when it does not wait for each one (for example in a
+stream listener). The update then shows what was sent last:
+
+```dart
+final update = await LiveUpdates.start(content);
+// Not awaited, yet applied in this order: the update ends with "Delivered".
+update.update(const LiveUpdateContent(title: 'Order #1234', body: 'On the way'));
+update.end(
+  finalContent: const LiveUpdateContent(title: 'Order #1234', body: 'Delivered'),
+);
+```
+
+- One order per live update: `LiveUpdate.update` and `LiveUpdate.end` of
+  the update, and `startOrUpdate`, `remove`, `schedule`, `cancelScheduled`
+  and `ScheduledLiveUpdate.reschedule` / `cancel` with its key.
+- A failed call does not stop the next one, and one that takes longer than
+  10 seconds no longer holds the ones after it.
+- Calls to other live updates do not wait.
+- `endAll` and `cancelAllScheduled` wait for the calls made before them, and
+  calls made after them wait until they are done.
+- Reads such as `find`, `active` and `stateOf` do not wait.
 
 ### Layouts
 
@@ -977,15 +1020,17 @@ final pending = await LiveUpdates.scheduled();
 - A scheduled update is not part of `active()` or `find` until it is shown;
   then it appears on `onStarted` while the app runs. `startOrUpdate` does
   not cancel a schedule; use `cancelScheduled`, `ScheduledLiveUpdate.cancel`
-  or `cancelAllScheduled`. `endAll()` ends running updates, forgets
-  dismissed keys and cancels schedules too, such as when the user logs out
-  or switches accounts; `endAll(includeScheduled: false)` leaves schedules
-  alone.
+  or `cancelAllScheduled`. `endAll()` ends running updates and cancels
+  schedules too; `endAll(includeScheduled: false)` leaves schedules alone.
+  When the user logs out or switches accounts, call
+  `endAll(forgetDismissed: true)`, which also forgets the keys the user
+  dismissed.
 - Schedules live on the device, and only the app can cancel them. If the
   user is logged out on the server or does not open the app, a schedule
   still shows its update at its time; on iOS a push cannot cancel it either,
   because a scheduled activity gets its push token only once it starts. Call
-  `endAll()` at logout and at app start when the session is no longer valid,
+  `endAll(forgetDismissed: true)` at logout and `endAll()` at app start
+  when the session is no longer valid,
   and keep sensitive details out of scheduled content (or give it a
   `publicContent`, see [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)).
 - **iOS 26 and later:** the system starts the Live Activity at that time
@@ -1002,11 +1047,15 @@ final pending = await LiveUpdates.scheduled();
   time in the future replaces a pending schedule with the same key, the
   plugin cancels the old schedule and retries; if the retry fails, it throws
   and restores the old schedule if the limit allows (check with
-  `findScheduled`). With `pushUpdates`, the activity's push token is issued
-  only once it starts. If an update with the key is running at that time,
-  the system shows both until the app runs; the plugin then ends the older
-  one. In tests the activity started 3 to 4 seconds after the requested
-  time. Turning off Live Activities for the app in Settings blocks new
+  `findScheduled`). `push` works as for `start`: with
+  `LiveUpdatePush.token` the activity's push token is issued only once it
+  starts, and with `LiveUpdatePush.channel` it receives the channel's
+  broadcasts from its start. If an update with the key is running at that
+  time, the system shows both until the app runs; the plugin then ends the
+  older one. If none is running and the user dismissed one with the key,
+  the plugin ends the new one instead once the app runs, as
+  `startOrUpdate` shows nothing then. In tests the activity started 3 to 4
+  seconds after the requested time. Turning off Live Activities for the app in Settings blocks new
   requests but does not cancel a schedule made before: in tests (iOS 27.2)
   it still started at its time, with its alert and sound. Call
   `cancelAllScheduled()` when the user opts out in your app.
@@ -1075,8 +1124,9 @@ await LiveUpdates.startOrUpdate(
   regular notification (title, body, icon, image, color and tap route; no
   progress, timer or buttons) that is no longer ongoing or promoted, so the
   user can swipe it away (reported as `dismissed`; as with any dismissal,
-  `startOrUpdate` then does not show the key again until you `end` it, call
-  `endAll` or send a remote `start` for it). As with scheduling, the switch
+  `startOrUpdate` then does not show the key again until the app calls
+  `end` on that update or `endAll(forgetDismissed: true)`, or a remote
+  `start` for it comes). As with scheduling, the switch
   is on time only with exact alarms (see [Platform limits](#platform-limits)),
   otherwise within 10 minutes.
   `AndroidLiveUpdateOptions(removeAtEnd: true)` removes the notification at
@@ -2073,7 +2123,7 @@ LiveUpdates.pushToStartTokens.listen((token) => api.registerPushToStart(token.he
 // Update a running activity from your server.
 final update = await LiveUpdates.start(
   const LiveUpdateContent(title: 'Order #1234'),
-  pushUpdates: true,
+  push: LiveUpdatePush.token,
 );
 update.pushTokens.listen((token) => api.registerActivity(update.id, token.hex));
 
@@ -2145,7 +2195,7 @@ tokens. One push to the channel updates every subscribed device.
 ```dart
 final update = await LiveUpdates.start(
   const LiveUpdateContent(title: 'Home 2 - 1 Away', body: '78 min'),
-  iosChannelId: channelIdFromYourServer,
+  push: LiveUpdatePush.channel(channelIdFromYourServer),
 );
 ```
 
@@ -2155,12 +2205,13 @@ final update = await LiveUpdates.start(
   `update` / `end` pushes to them;
   [`tool/send_push.dart`](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/tool/send_push.dart)
   `apns-channel` and `apns-broadcast` show both requests.
-- Broadcasts cannot start activities. Start locally with `iosChannelId`, or
-  send a push-to-start with `input-push-channel` so the started activity
-  joins the channel.
-- `iosChannelId` cannot be combined with `pushUpdates`, and throws a
-  `LiveUpdateException` before iOS 18. On Android, use FCM topic messages
-  with the payload below.
+- Broadcasts cannot start activities. Start locally (or schedule) with
+  `LiveUpdatePush.channel`, or send a push-to-start with
+  `input-push-channel` so the started activity joins the channel.
+- An activity receives either its own pushes (`LiveUpdatePush.token`) or a
+  channel's broadcasts. `LiveUpdatePush.channel` throws a
+  `LiveUpdateException` (`unsupported`) before iOS 18. On Android, use FCM
+  topic messages with the payload below.
 
 ### Android
 
@@ -2172,8 +2223,24 @@ Deliver a data message and pass it to `LiveUpdates.handleRemotePayload`:
 | `live_updates_id` | Your id for the update (used by later messages) |
 | `live_updates_content` | Content as a JSON string, same keys as above |
 | `live_updates_dismiss_after` | Optional, seconds to keep final content on `end` (at most and by default 4 hours, like `dismissAfter` of `LiveUpdate.end`) |
+| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds since 1970 (a number or its text; fractions are dropped), like `aps.timestamp` on iOS |
 
 The content can also select [custom layouts](#android-notes).
+
+Messages can arrive late, twice or out of order. With
+`live_updates_timestamp`, the plugin applies them in the order your server
+sent them:
+
+- A message sent before the one applied last for the same id is dropped.
+  Messages of the same second apply in the order they arrive.
+- After the app or the user changed the update (a `start`, `update` or `end`
+  of the app, a swipe, a timeout), a message sent in the same second as the
+  one applied last, or before it, is dropped too.
+- Only your server's times are compared, so the clock of the device does
+  not matter. Messages without a timestamp apply as they arrive.
+- A late `start` still shows the update if no message with a timestamp was
+  applied for that id before the app ended it or the user dismissed it. To
+  end an update for sure, also send an `end` from your server.
 
 With Firebase, [`live_updates_fcm`](https://pub.dev/packages/live_updates_fcm)
 does this for you.

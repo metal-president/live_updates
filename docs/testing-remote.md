@@ -107,7 +107,8 @@ Notifications). It cannot be enabled from Xcode.
    Add `--store-latest` to keep the latest message for up to 8 hours (for
    infrequent updates); the default stores nothing and allows a higher
    publishing budget.
-2. In the app, start an activity with `iosChannelId: '<channel id>'` (or send
+2. In the app, start an activity with
+   `push: LiveUpdatePush.channel('<channel id>')` (or send
    a push-to-start with `--input-push-channel <channel id>`).
 3. Update or end every subscribed activity at once:
 

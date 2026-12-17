@@ -96,10 +96,12 @@ extension LiveUpdatesBridge {
       // A launch URL comes before the app is active.
       decideLaunch()
       drainActions()
+      noteEndedActivities()
     }
     // Presses stored by an older version of the plugin.
     pendingActions = pendingActions.map(upgradedPress)
     guard #available(iOS 16.2, *) else { return }
+    noteEndedActivities()
     Activity<LiveUpdatesAttributes>.activities.forEach {
       // Running before the app started: not reported as started.
       if !isPending($0) { startedIds.insert($0.id) }
@@ -112,6 +114,16 @@ extension LiveUpdatesBridge {
           watch(activity)
         }
       }
+    }
+  }
+
+  /// Notes the activities that ended while the app did not run and are still
+  /// shown (by a push `end` or the system), so their removal later does not
+  /// count as the user's dismissal.
+  private static func noteEndedActivities() {
+    guard #available(iOS 16.2, *) else { return }
+    for activity in Activity<LiveUpdatesAttributes>.activities {
+      noteState(activity.activityState, of: activity.id)
     }
   }
 
@@ -136,6 +148,9 @@ extension LiveUpdatesBridge {
           await MainActor.run { reportStarted(id) }
         }
         await MainActor.run {
+          // Ended by a push or the system (or by the app, which noted it
+          // already): its removal later is not the user's dismissal.
+          noteState(state, of: id)
           emitLifecycle("\(name(of: state)):\(id)")
           // Ended by a push, the system or the user: its push token is of
           // no more use (end() stops watching it too).

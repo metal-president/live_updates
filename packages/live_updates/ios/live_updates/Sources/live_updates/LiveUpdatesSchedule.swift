@@ -30,6 +30,17 @@ extension LiveUpdatesBridge {
   static func scheduleFromDart(
     _ key: String, json: String, at: Double, completion: @escaping (NSError?) -> Void
   ) {
+    // Apple documents only token pushes for scheduled activities; a broadcast
+    // channel is not confirmed to work for them.
+    if let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+      object["broadcastChannelId"] != nil
+    {
+      return completion(
+        failure(
+          .unsupported,
+          "A scheduled live update cannot join a broadcast channel; start it with the channel "
+            + "when it is due instead."))
+    }
     guard #available(iOS 26.0, *) else { return completion(scheduleUnavailableError) }
     Task { @MainActor in
       do {

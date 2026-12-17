@@ -1741,8 +1741,19 @@ public final class LiveUpdatesBridge {
       Log.w(LOG_TAG, "live_updates_timestamp is not a number of seconds; it is ignored");
       return null;
     }
+    // Milliseconds taken for seconds would be far in the future and make every
+    // later payload in seconds look older.
+    if (seconds > MAX_PUSH_SECONDS) {
+      Log.w(
+          LOG_TAG,
+          "live_updates_timestamp is too large for seconds (milliseconds?); it is ignored");
+      return null;
+    }
     return (long) Math.floor(seconds);
   }
+
+  /** Larger {@code live_updates_timestamp} values (after the year 5000) are not seconds. */
+  static final double MAX_PUSH_SECONDS = 1e11;
 
   /**
    * Whether a payload for {@code id} sent at {@code seconds} came too late: it was sent before the

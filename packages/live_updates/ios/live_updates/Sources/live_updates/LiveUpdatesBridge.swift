@@ -319,13 +319,15 @@ public final class LiveUpdatesBridge: NSObject {
     return activity.id
   }
 
-  /// Stored ids of activities this app ended, so a later `dismissed` state
-  /// is not mistaken for the user's dismissal (kept across launches, pruned
-  /// to the activities the system still lists).
+  /// Stored ids of activities that ended before they were dismissed: ended
+  /// by this app, or seen ended after a push or the system ended them. Their
+  /// later `dismissed` state is not mistaken for the user's dismissal, as on
+  /// Android, where removing an ended notification is not a dismissal (kept
+  /// across launches, pruned to the activities the system still lists).
   static let endedIdsName = "endedIds"
   private static let endedLock = NSLock()
 
-  static func noteEndedByApp(_ id: String) {
+  static func noteEnded(_ id: String) {
     endedLock.lock()
     defer { endedLock.unlock() }
     var ids = Set(storedValue(endedIdsName) as? [String] ?? [])
@@ -337,23 +339,32 @@ public final class LiveUpdatesBridge: NSObject {
     store(endedIdsName, Array(ids))
   }
 
-  static func endedByApp(_ id: String) -> Bool {
+  static func endedBeforeDismissal(_ id: String) -> Bool {
     endedLock.lock()
     defer { endedLock.unlock() }
     return (storedValue(endedIdsName) as? [String])?.contains(id) ?? false
   }
 
-  /// Whether the user dismissed `activity`: dismissed, and not by this app
-  /// (an immediate end, or a dismissal time that passed).
+  /// Notes the activity `id` if `state` is `ended` (seen while the app runs,
+  /// or when it starts or comes to the foreground).
+  @available(iOS 16.2, *)
+  static func noteState(_ state: ActivityState, of id: String) {
+    if state == .ended { noteEnded(id) }
+  }
+
+  /// Whether the user dismissed `activity`: dismissed, and not after it
+  /// ended (by this app, or by a push or the system while the app saw it).
+  /// One that ended and was removed while the app did not run cannot be told
+  /// from a dismissal and counts as one.
   @available(iOS 16.2, *)
   static func dismissedByUser(_ activity: Activity<LiveUpdatesAttributes>) -> Bool {
-    activity.activityState == .dismissed && !endedByApp(activity.id)
+    activity.activityState == .dismissed && !endedBeforeDismissal(activity.id)
   }
 
   /// Ends `activity` and removes it from the screen at once.
   @available(iOS 16.2, *)
   static func endNow(_ activity: Activity<LiveUpdatesAttributes>) async {
-    noteEndedByApp(activity.id)
+    noteEnded(activity.id)
     await activity.end(nil, dismissalPolicy: .immediate)
     await MainActor.run { forgetToken(of: activity.id) }
   }
@@ -500,7 +511,7 @@ public final class LiveUpdatesBridge: NSObject {
         let running = activity.activityState == .active || activity.activityState == .stale
         let content = endedContent(
           final: finalContent, shown: running ? activity.content : nil, now: Date())
-        noteEndedByApp(activity.id)
+        noteEnded(activity.id)
         await activity.end(content, dismissalPolicy: policy)
         await MainActor.run { forgetToken(of: id) }
         completion(nil)

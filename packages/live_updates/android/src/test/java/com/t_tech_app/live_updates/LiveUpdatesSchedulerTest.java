@@ -120,6 +120,26 @@ public class LiveUpdatesSchedulerTest {
   }
 
   @Test
+  public void schedulesStoredBefore080KeepTheirAndroidAlert() throws Exception {
+    // 0.7.x stored the iOS alert as "alert" and said with androidAlert
+    // whether Android alerts.
+    org.json.JSONObject iosOnly =
+        new org.json.JSONObject()
+            .put("json", "{\"title\":\"A\",\"alert\":{\"title\":\"A\",\"body\":\"\"}}");
+    assertFalse(new org.json.JSONObject(LiveUpdatesScheduler.content(iosOnly)).has("alert"));
+    org.json.JSONObject android =
+        new org.json.JSONObject().put("json", "{\"title\":\"A\",\"androidAlert\":true}");
+    org.json.JSONObject upgraded = new org.json.JSONObject(LiveUpdatesScheduler.content(android));
+    assertNotNull(upgraded.optJSONObject("alert"));
+    assertFalse(upgraded.has("androidAlert"));
+    // Stored now: the alert object alerts on Android too.
+    LiveUpdatesBridge.schedule(
+        "alerting", "{\"title\":\"A\",\"alert\":{}}", System.currentTimeMillis() + MINUTE, true, 0);
+    fire(onlyAlarm());
+    assertEquals(0, shown("alerting").flags & Notification.FLAG_ONLY_ALERT_ONCE);
+  }
+
+  @Test
   public void whenTheTimeComesARunningUpdateWithTheKeyIsUpdated() throws Exception {
     LiveUpdatesBridge.startOrUpdate("order", "{\"title\":\"Now\"}");
     LiveUpdatesBridge.schedule(

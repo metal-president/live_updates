@@ -101,6 +101,7 @@ final class LiveUpdatesScheduler {
         new JSONObject()
             .put("at", atMillis)
             .put("json", json)
+            .put("v", CONTENT_VERSION)
             .put("exact", exact)
             .put("window", Math.max(0, windowMillis));
     synchronized (lock) {
@@ -109,6 +110,29 @@ final class LiveUpdatesScheduler {
       write(c, all);
     }
     arm(c, key, entry);
+  }
+
+  /**
+   * Version of the stored content: 2 from live_updates 0.8.0, where an {@code alert} object
+   * alerts on Android too; entries without one were stored by 0.7.x and earlier.
+   */
+  static final int CONTENT_VERSION = 2;
+
+  /** The content of a stored schedule {@code entry}, in the current version. */
+  static String content(JSONObject entry) throws JSONException {
+    String json = entry.getString("json");
+    if (entry.optInt("v", 1) >= CONTENT_VERSION) return json;
+    // Before 0.8.0, androidAlert said whether Android alerts; an alert object
+    // alone was the iOS alert.
+    JSONObject content = new JSONObject(json);
+    boolean alerts = content.optBoolean("androidAlert", false);
+    content.remove("androidAlert");
+    if (!alerts) {
+      content.remove("alert");
+    } else if (content.optJSONObject("alert") == null) {
+      content.put("alert", new JSONObject());
+    }
+    return content.toString();
   }
 
   /** Stored content of the schedule with {@code key}, or {@code null}. */
@@ -135,7 +159,7 @@ final class LiveUpdatesScheduler {
       }
       if (json != null) {
         new JSONObject(json);
-        entry.put("json", json);
+        entry.put("json", json).put("v", CONTENT_VERSION);
       } else {
         // Unchanged content: its images must now last until the new time.
         keepImages(c, new JSONObject(entry.optString("json", "{}")), atMillis);
@@ -380,7 +404,7 @@ final class LiveUpdatesScheduler {
     // context yet.
     if (LiveUpdatesBridge.context == null) LiveUpdatesBridge.context = c.getApplicationContext();
     try {
-      LiveUpdatesBridge.startOrUpdate(key, entry.getString("json"), false);
+      LiveUpdatesBridge.startOrUpdate(key, content(entry), false);
     } catch (JSONException | RuntimeException e) {
       // Only the type: messages of JSON errors can quote the content.
       Log.e(LOG_TAG, "Could not show a scheduled live update: " + e.getClass().getName());

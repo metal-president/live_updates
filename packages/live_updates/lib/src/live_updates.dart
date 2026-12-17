@@ -573,8 +573,9 @@ abstract final class LiveUpdates {
   ///
   /// Keys of live updates the user dismissed stay dismissed: [startOrUpdate]
   /// still does not show them. On iOS that includes an activity that ended
-  /// without the app (for example by a push `end`) and is no longer shown,
-  /// as the plugin cannot always tell it from a dismissal. With
+  /// without the app (for example by a push `end`) and left the screen
+  /// while the app did not run, as the plugin cannot tell it from a
+  /// dismissal. With
   /// [forgetDismissed], for example when the user logs out or switches
   /// accounts, those are forgotten too, so [startOrUpdate], and a schedule
   /// kept with `includeScheduled: false`, show them again.
@@ -618,13 +619,15 @@ abstract final class LiveUpdates {
   /// the schedule with [key] for a time in the future, the earlier schedule
   /// is cancelled and the request tried again; if that fails too, the error
   /// is thrown and the earlier schedule restored if the limit allows.
-  /// [push] works as for [start]; a token ([LiveUpdatePush.token]) is
-  /// issued only once the activity starts ([LiveUpdate.pushTokens] of the
-  /// update from [onStarted] or [find]). If a live update with [key] is
-  /// running at that time, the system shows both until the app runs; the
-  /// plugin then ends the older one. If none is running and the user
-  /// dismissed one with [key], the plugin ends the new one instead, as
-  /// [startOrUpdate] shows nothing then.
+  /// [push] works as for [start], except that [LiveUpdatePush.channel]
+  /// throws [LiveUpdateException] ([LiveUpdateFailure.unsupported]): Apple
+  /// documents only token pushes for scheduled activities. A token
+  /// ([LiveUpdatePush.token]) is issued only once the activity starts
+  /// ([LiveUpdate.pushTokens] of the update from [onStarted] or [find]). If
+  /// a live update with [key] is running at that time, the system shows
+  /// both until the app runs; the plugin then ends the older one. If none is
+  /// running and the user dismissed one with [key], the plugin ends the new
+  /// one instead, as [startOrUpdate] shows nothing then.
   ///
   /// Android: an alarm posts the notification. It is on time only with
   /// exact alarms ([canScheduleExactly], [AndroidScheduleOptions]),

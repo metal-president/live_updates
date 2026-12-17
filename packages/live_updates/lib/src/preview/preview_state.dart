@@ -14,6 +14,7 @@ final class IosPreviewState {
     this.progress,
     this.timerStart,
     this.timerEnd,
+    this.timerPaused,
     this.metrics = const [],
     this.steps,
     this.journey,
@@ -53,15 +54,12 @@ final class IosPreviewState {
       progress: _progress(content.progress),
       timerStart: content.timer?.start,
       timerEnd: content.timer?.end,
+      timerPaused: content.timer?.pausedTime,
       metrics: content.metrics,
       steps: content.steps,
       journey: content.journey,
       actions: content.actions,
-      extra: {
-        ...content.extra,
-        // ignore: deprecated_member_use_from_same_package
-        ...?ios?.extra,
-      },
+      extra: content.extra,
       icon: content.icon,
       iosIcon: ios?.icon,
       islandIcon: ios?.islandIcon,
@@ -75,7 +73,7 @@ final class IosPreviewState {
       expandedLeading: ios?.expandedLeading?.value,
       expandedTrailing: ios?.expandedTrailing?.value,
       lockScreenTrailing: ios?.lockScreenTrailing?.value,
-      tint: ios?.color,
+      tint: ios?.color ?? content.color,
       background: ios?.backgroundColor,
       foreground: ios?.foregroundColor,
       buttonBackground: ios?.buttonBackgroundColor,
@@ -102,8 +100,12 @@ final class IosPreviewState {
       title: p.title,
       body: p.body,
       progress: p.keepProgress ? full.progress : null,
-      timerStart: p.keepTimer ? full.timerStart : null,
+      // A countdown's start only fills the progress bar.
+      timerStart: p.keepTimer && (p.keepProgress || full.timerEnd == null)
+          ? full.timerStart
+          : null,
       timerEnd: p.keepTimer ? full.timerEnd : null,
+      timerPaused: p.keepTimer ? full.timerPaused : null,
       icon: full.icon,
       iosIcon: full.iosIcon,
       islandIcon: full.islandIcon,
@@ -158,6 +160,10 @@ final class IosPreviewState {
   final double? progress;
   final DateTime? timerStart;
   final DateTime? timerEnd;
+
+  /// The time of a paused timer, which wins over [timerStart] and
+  /// [timerEnd].
+  final Duration? timerPaused;
   final List<LiveUpdateMetric> metrics;
   final LiveUpdateSteps? steps;
   final LiveUpdateJourney? journey;
@@ -197,7 +203,30 @@ final class IosPreviewState {
   final bool showThumbnail;
   final int? bodyMaxLines;
 
-  bool get hasTimer => timerEnd != null || timerStart != null;
+  bool get hasTimer =>
+      timerPaused != null || timerEnd != null || timerStart != null;
+
+  /// The timer at [now] (`LiveUpdatesTimerText`).
+  String timerText(DateTime now) => switch (timerPaused) {
+    final d? => formatDuration(d.isNegative ? Duration.zero : d),
+    null => formatTimer(start: timerStart, end: timerEnd, now: now),
+  };
+
+  /// Whether there is a progress bar (`liveUpdatesHasProgress`): [progress],
+  /// or one that fills over the time of a countdown with a start.
+  bool get hasProgress => progress != null || _fillsOverTime;
+
+  bool get _fillsOverTime =>
+      timerPaused == null &&
+      timerStart != null &&
+      timerEnd != null &&
+      timerStart!.isBefore(timerEnd!);
+
+  /// The progress bar's fraction at [now]: [progress], else how far the time
+  /// of a countdown with a start is; `null` without a bar.
+  double? progressAt(DateTime now) =>
+      progress ??
+      (_fillsOverTime ? timerFraction(timerStart!, timerEnd!, now) : null);
 
   bool get _hasSteps => steps != null && steps!.labels.isNotEmpty;
 
@@ -263,7 +292,7 @@ final class IosPreviewState {
   }
 
   bool _has(String content) => switch (content) {
-    'progress' => progress != null,
+    'progress' => hasProgress,
     'timer' => hasTimer,
     'icon' => true,
     _ => text(content) != null,
@@ -310,6 +339,7 @@ final class AndroidPreviewState {
         title: e.title,
         body: e.body,
         icon: e.icon ?? content.icon,
+        color: content.color,
         image: e.image,
         imageShape: content.imageShape,
         route: content.route,
@@ -341,9 +371,16 @@ final class AndroidPreviewState {
         title: p.title,
         body: p.body,
         icon: content.icon,
+        color: content.color,
         route: content.route,
         progress: p.keepProgress ? content.progress : null,
-        timer: p.keepTimer ? content.timer : null,
+        timer: switch (content.timer) {
+          _ when !p.keepTimer => null,
+          // A countdown's start only gives its progress.
+          LiveUpdateTimer(:final end?) when !p.keepProgress =>
+            LiveUpdateTimer.countdown(end),
+          final t => t,
+        },
         android: a == null
             ? null
             : AndroidLiveUpdateOptions(
@@ -449,10 +486,16 @@ final class AndroidPreviewState {
   int get currentStep =>
       stepCount == 0 ? 0 : content.steps!.current.clamp(0, stepCount - 1);
 
-  /// The progress bar's fraction, or `null` without a bar.
-  double? get progress {
+  /// The progress bar's fraction when posted at [now]: the progress, else
+  /// how far the time of a countdown with a start is, else the steps;
+  /// `null` without a bar.
+  double? progressAt(DateTime now) {
     if (metricStyle) return null;
     if (content.progress case final p? when p.isFinite) return p.clamp(0, 1);
+    if (content.timer case LiveUpdateTimer(:final start?, :final end?)
+        when start.isBefore(end)) {
+      return timerFraction(start, end, now);
+    }
     if (stepCount >= 2) return currentStep / (stepCount - 1);
     return null;
   }
@@ -508,7 +551,8 @@ final class AndroidPreviewState {
   /// [AndroidLiveUpdateOptions.showChronometer].
   String? chronometer(DateTime now) {
     final timer = content.timer;
-    if (timer != null && !_custom) {
+    // A paused timer is text instead ([pausedTimer]).
+    if (timer != null && !timer.isPaused && !_custom) {
       final over = timer.end != null && !timer.end!.isAfter(now);
       if (!over) {
         return formatTimer(start: timer.start, end: timer.end, now: now);
@@ -533,10 +577,17 @@ final class AndroidPreviewState {
     return '${two(when.hour)}:${two(when.minute)}';
   }
 
-  /// "2/4 Preparing", "From → To" and metrics as text.
+  /// The time of a paused timer, which has no chronometer; `null` for any
+  /// other timer.
+  String? get pausedTimer => switch (content.timer?.pausedTime) {
+    final d? => formatDuration(d.isNegative ? Duration.zero : d),
+    null => null,
+  };
+
+  /// The paused timer, "2/4 Preparing", "From → To" and metrics as text.
   String? get detail {
     if (_custom) return null;
-    final parts = <String>[];
+    final parts = <String>[?pausedTimer];
     if (stepCount >= 2) {
       parts.add(
         '${currentStep + 1}/$stepCount ${_clip(content.steps!.labels[currentStep])}',
@@ -626,6 +677,13 @@ String formatDuration(Duration d) {
   String two(int v) => v.toString().padLeft(2, '0');
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${d.inMinutes}:${two(s)}';
 }
+
+/// How far [now] is from [start] to [end], from 0 to 1.
+double timerFraction(DateTime start, DateTime end, DateTime now) =>
+    (now.difference(start).inMicroseconds /
+            end.difference(start).inMicroseconds)
+        .clamp(0, 1)
+        .toDouble();
 
 double? _progress(double? p) =>
     p == null || !p.isFinite ? null : p.clamp(0, 1).toDouble();

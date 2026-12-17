@@ -355,7 +355,7 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
 
   @override
   Future<LiveUpdateDiagnostics> diagnose({
-    String androidChannelId = 'live_updates',
+    String androidChannelId = AndroidLiveUpdateOptions.defaultChannelId,
   }) async => diagnoseIos();
 
   @override

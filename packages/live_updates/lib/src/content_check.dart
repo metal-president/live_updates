@@ -204,8 +204,14 @@ List<LiveUpdateIssue> checkContent(
   final mode = android?.mode ?? AndroidLiveUpdateMode.liveUpdate;
   final custom = android?.customLayout;
   final promotable = mode == AndroidLiveUpdateMode.liveUpdate && custom == null;
-  final hasProgress = content.progress?.isFinite ?? false;
-  final extra = content.mergedExtra;
+  // A countdown with a start fills a bar over its time when there is no progress.
+  final hasProgress =
+      (content.progress?.isFinite ?? false) ||
+      switch (content.timer) {
+        LiveUpdateTimer(:final start?, :final end?) => start.isBefore(end),
+        _ => false,
+      };
+  final extra = content.extra;
 
   // Values.
   if (content.progress case final p? when !p.isFinite || p < 0 || p > 1) {
@@ -546,11 +552,6 @@ List<LiveUpdateIssue> checkContent(
     for (final MapEntry(:key, :value) in content.extraImages.entries)
       // Android stores extra pictures only for a custom layout.
       ('extraImages["$key"]', value, custom == null ? _ios : _both),
-    // ignore: deprecated_member_use_from_same_package
-    for (final MapEntry(:key, :value)
-        in content.ios?.extraImages.entries ??
-            const <MapEntry<String, LiveUpdateImage>>[])
-      ('IosLiveUpdateOptions.extraImages["$key"]', value, _ios),
     if (content.endedContent?.image case final i?)
       ('endedContent.image', i, _both),
   ];
@@ -629,7 +630,7 @@ List<LiveUpdateIssue> checkContent(
 const _contentStateKeys = {
   'title', 'body', 'progress', 'icon', 'iosIcon', 'islandIcon', 'route', //
   'image', 'actions', 'extra', 'extraImages', 'timerStart', 'timerEnd',
-  'compactTrailing', 'compactLeading', 'minimal', 'tintArgb',
+  'timerPaused', 'compactTrailing', 'compactLeading', 'minimal', 'tintArgb',
   'backgroundArgb', 'foregroundArgb', 'layout', 'metrics', 'steps',
   'journey', 'publicContent', 'endedContent', 'caption', 'secondaryRow',
   'expandedLeading', 'expandedTrailing', 'lockScreenTrailing', //
@@ -662,9 +663,7 @@ int estimatedIosPayloadBytes(LiveUpdateContent content, {String? key}) {
         }..remove('androidIcon'),
     ],
     'extra': json['extra'] ?? const <String, String>{},
-    'extraImages': {
-      for (final k in content.mergedExtraImages.keys) k: _storedName,
-    },
+    'extraImages': {for (final k in content.extraImages.keys) k: _storedName},
     'metrics': json['metrics'] ?? const <Object?>[],
     if (content.image != null) 'image': _storedName,
     if (json['endedContent'] case final Map<String, Object?> e)

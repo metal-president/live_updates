@@ -803,7 +803,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
 
   @override
   Future<LiveUpdateDiagnostics> diagnose({
-    String androidChannelId = 'live_updates',
+    String androidChannelId = AndroidLiveUpdateOptions.defaultChannelId,
   }) async {
     _record('diagnose', {'androidChannelId': androidChannelId});
     return diagnostics;

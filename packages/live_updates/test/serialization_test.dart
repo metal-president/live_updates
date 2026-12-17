@@ -17,10 +17,10 @@ void main() {
       body: 'B',
       progress: .5,
       route: '/r',
+      extra: const {'k': 'v'},
+      alert: const LiveUpdateAlert(title: 'a', body: 'b'),
       ios: IosLiveUpdateOptions(
         staleDate: DateTime.fromMillisecondsSinceEpoch(1500),
-        alert: const IosAlert(title: 'a', body: 'b'),
-        extra: const {'k': 'v'},
       ),
       android: AndroidLiveUpdateOptions(
         shortCriticalText: 'ETA',
@@ -60,16 +60,6 @@ void main() {
       ).toJson().containsKey('extra'),
       isFalse,
     );
-  });
-
-  test('the deprecated iOS extra is merged in and wins for a key', () {
-    final json = const LiveUpdateContent(
-      title: 'T',
-      extra: {'a': 'shared', 'b': 'shared'},
-      // ignore: deprecated_member_use_from_same_package
-      ios: IosLiveUpdateOptions(extra: {'b': 'ios', 'c': 'ios'}),
-    ).toJson();
-    expect(json['extra'], {'a': 'shared', 'b': 'ios', 'c': 'ios'});
   });
 
   test('a custom layout is encoded with the Android options', () {
@@ -235,14 +225,60 @@ void main() {
     ).toJson();
     expect(json['timerStart'], 1700000000.5);
     expect(json.containsKey('timerEnd'), isFalse);
+    final both = LiveUpdateContent(
+      title: 't',
+      timer: LiveUpdateTimer.countdown(
+        at.add(const Duration(hours: 1)),
+        start: at,
+      ),
+    ).toJson();
+    expect(both['timerStart'], 1700000000.5);
+    expect(both['timerEnd'], 1700003600.5);
+    expect(both.containsKey('timerPaused'), isFalse);
   });
 
-  test('android progress parts, timeout and alert', () {
+  test('a paused timer is sent as the seconds it shows', () {
+    expect(
+      const LiveUpdateContent(
+        title: 't',
+        timer: LiveUpdateTimer.paused(Duration(minutes: 1, milliseconds: 500)),
+      ).toJson(),
+      {'title': 't', 'timerPaused': 60.5},
+    );
+    // Never negative.
+    expect(
+      const LiveUpdateContent(
+        title: 't',
+        timer: LiveUpdateTimer.paused(Duration(seconds: -5)),
+      ).toJson()['timerPaused'],
+      0,
+    );
+  });
+
+  test('the shared color goes to both platforms; their own color wins', () {
+    expect(
+      const LiveUpdateContent(title: 't', color: Color(0xFF112233)).toJson(),
+      {'title': 't', 'tintArgb': 0xFF112233, 'colorArgb': 0xFF112233},
+    );
+    final own = const LiveUpdateContent(
+      title: 't',
+      color: Color(0xFF112233),
+      ios: IosLiveUpdateOptions(color: Color(0xFF445566)),
+      android: AndroidLiveUpdateOptions(color: Color(0xFF778899)),
+    ).toJson();
+    expect(own['tintArgb'], 0xFF445566);
+    expect(own['colorArgb'], 0xFF778899);
+    final iosOnly = const LiveUpdateContent(
+      title: 't',
+      ios: IosLiveUpdateOptions(color: Color(0xFF445566)),
+    ).toJson();
+    expect(iosOnly['tintArgb'], 0xFF445566);
+    expect(iosOnly.containsKey('colorArgb'), isFalse);
+  });
+
+  test('android progress parts and timeout', () {
     final json = const LiveUpdateContent(
       title: 't',
-      ios: IosLiveUpdateOptions(
-        alert: IosAlert(title: 'a', body: 'b'),
-      ),
       android: AndroidLiveUpdateOptions(
         progressSegments: [
           AndroidProgressSegment(1, color: Color(0xFFFF0000)),
@@ -254,7 +290,6 @@ void main() {
         progressPoints: [AndroidProgressPoint(.5)],
         progressTrackerIcon: LiveUpdateIcon.native('ic_car'),
         timeoutAfter: Duration(minutes: 90),
-        alert: true,
       ),
     ).toJson();
     expect(json['progressSegments'], [
@@ -266,9 +301,6 @@ void main() {
     ]);
     expect(json['progressTrackerIcon'], {'native': 'ic_car'});
     expect(json['timeoutAfterMillis'], 5400000);
-    expect(json['androidAlert'], isTrue);
-    // The iOS alert keeps its own key.
-    expect(json['alert'], {'title': 'a', 'body': 'b'});
   });
 
   test('removeAtCountdownEnd is sent only when turned off', () {
@@ -294,23 +326,19 @@ void main() {
       body: 'Here',
       alert: LiveUpdateAlert(),
     ).toJson();
+    // One key for both: Android alerts when it is there.
     expect(json['alert'], {'title': 'Order', 'body': 'Here'});
-    expect(json['androidAlert'], isTrue);
+    expect(json.containsKey('androidAlert'), isFalse);
     final custom = const LiveUpdateContent(
       title: 'Order',
       alert: LiveUpdateAlert(title: 'Arrived', body: 'At the door'),
     ).toJson();
     expect(custom['alert'], {'title': 'Arrived', 'body': 'At the door'});
-    // The iOS option wins on iOS; Android still alerts.
-    final both = const LiveUpdateContent(
+    final sound = const LiveUpdateContent(
       title: 'Order',
-      alert: LiveUpdateAlert(),
-      ios: IosLiveUpdateOptions(
-        alert: IosAlert(title: 'i', body: 'b', sound: 's.caf'),
-      ),
+      alert: LiveUpdateAlert(iosSound: 's.caf'),
     ).toJson();
-    expect(both['alert'], {'title': 'i', 'body': 'b', 'sound': 's.caf'});
-    expect(both['androidAlert'], isTrue);
+    expect(sound['alert'], {'title': 'Order', 'body': '', 'sound': 's.caf'});
     // Without its own text, the public text (it can show when locked).
     final private = const LiveUpdateContent(
       title: 'Prescription for J. Doe',
@@ -321,14 +349,13 @@ void main() {
     expect(private['alert'], {'title': 'Order ready', 'body': ''});
     final none = const LiveUpdateContent(title: 'Order').toJson();
     expect(none.containsKey('alert'), isFalse);
-    expect(none.containsKey('androidAlert'), isFalse);
   });
 
   test('dynamic island choices', () {
     final json = const LiveUpdateContent(
       title: 't',
+      extra: {'gate': 'B12'},
       ios: IosLiveUpdateOptions(
-        extra: {'gate': 'B12'},
         compactLeading: IosIslandContent.timer,
         compactTrailing: IosIslandContent.extra('gate'),
         minimal: IosIslandContent.timer,

@@ -744,6 +744,7 @@ struct Payload: Decodable {
   var extraImages: [String: String]?
   var timerStart: Double?
   var timerEnd: Double?
+  var timerPaused: Double?
   var compactTrailing: String?
   var compactLeading: String?
   var minimal: String?
@@ -785,7 +786,7 @@ struct Payload: Decodable {
         title: title, body: body, progress: progress, icon: icon, iosIcon: iosIcon,
         islandIcon: islandIcon, route: route, image: image, actions: actions ?? [], extra: extra ?? [:],
         extraImages: extraImages ?? [:],
-        timerStart: timerStart, timerEnd: timerEnd,
+        timerStart: timerStart, timerEnd: timerEnd, timerPaused: timerPaused,
         compactTrailing: compactTrailing, compactLeading: compactLeading, minimal: minimal,
         tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
         layout: layout, metrics: metrics ?? [], steps: steps, journey: journey,
@@ -825,8 +826,10 @@ struct Payload: Decodable {
 
 @available(iOS 16.1, *)
 extension LiveUpdatesAttributes.ContentState {
-  /// This content as an ended activity shows it: without buttons, the timer
-  /// and timer or stopwatch metrics, which would keep running.
+  /// This content as an ended activity shows it: without buttons, the
+  /// running timer (with the progress bar of a countdown with a start) and
+  /// timer or stopwatch metrics, which would keep running. A paused timer
+  /// stays, as paused metrics do.
   var liveUpdatesEnded: Self {
     var state = self
     state.actions = []

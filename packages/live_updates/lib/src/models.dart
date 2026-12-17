@@ -19,6 +19,7 @@ final class LiveUpdateContent {
     this.caption,
     this.progress,
     this.icon,
+    this.color,
     this.route,
     this.image,
     this.imageShape = LiveUpdateImageShape.standard,
@@ -83,6 +84,17 @@ final class LiveUpdateContent {
   /// take precedence on their platform. Without any icon, or when the icon
   /// cannot be found, the platform default is used (see [LiveUpdateIcon]).
   final LiveUpdateIcon? icon;
+
+  /// Accent color on both platforms: on iOS the progress bars, buttons, the
+  /// timer and the Dynamic Island keyline of the generated widget, on
+  /// Android the accent color of the notification. `null` keeps the system
+  /// colors.
+  ///
+  /// [IosLiveUpdateOptions.color] and [AndroidLiveUpdateOptions.color] take
+  /// precedence on their platform, as for [icon]. See
+  /// [IosLiveUpdateOptions.color] for how the iOS Lock Screen and the
+  /// Always-On display show it.
+  final Color? color;
 
   /// Route delivered to [LiveUpdates.onTap] when the user taps the update.
   final String? route;
@@ -192,7 +204,7 @@ final class LiveUpdateContent {
   /// (see [LiveUpdatePublicContent]); the library never hides it on its own.
   ///
   /// [copyWith] keeps it when given `null`, as for the other fields: to
-  /// remove it, create a new [LiveUpdateContent] without it.
+  /// remove it, use [copyWithout].
   final LiveUpdatePublicContent? publicContent;
 
   /// When the activity this content describes is over, such as the
@@ -227,16 +239,14 @@ final class LiveUpdateContent {
   /// Use it for changes the user must notice, such as "Your order is here",
   /// not for every update.
   ///
-  /// iOS shows it with an update (and with a scheduled start), as
-  /// [IosLiveUpdateOptions.alert] does, which takes precedence; starting a
+  /// iOS shows it with an update (and with a scheduled start); starting a
   /// Live Activity from the app is always silent. Android plays the sound
-  /// and vibration of the notification channel, as
-  /// [AndroidLiveUpdateOptions.alert] does; the first post of an update
-  /// alerts anyway. Android allows one alert per update every 10 seconds.
+  /// and vibration of the notification channel; the first post of an
+  /// update alerts anyway. Android allows one alert per update every 10
+  /// seconds.
   ///
   /// [LiveUpdate.end] never alerts, also with this set on its final
-  /// content: [LiveUpdate.update] with the alert first. With this set,
-  /// Android alerts whatever [AndroidLiveUpdateOptions.alert] says.
+  /// content: [LiveUpdate.update] with the alert first.
   final LiveUpdateAlert? alert;
 
   /// iOS-only options.
@@ -280,16 +290,16 @@ final class LiveUpdateContent {
   }) => checkContent(this, remote: remote, startedAt: startedAt, key: key);
 
   /// Returns a copy with the given fields replaced. A `null` argument keeps
-  /// the current value, so a field such as [publicContent] cannot be removed
-  /// with it: create a new [LiveUpdateContent] instead. [alert] is the
-  /// exception: it belongs to one post, so the copy has it only when given
-  /// (the alerts in [ios] and [android] are kept with those options).
+  /// the current value: to remove a value, such as the [timer] once a
+  /// delivery has arrived, use [copyWithout]. [alert] is the exception: it
+  /// belongs to one post, so the copy has it only when given.
   LiveUpdateContent copyWith({
     String? title,
     String? body,
     String? caption,
     double? progress,
     LiveUpdateIcon? icon,
+    Color? color,
     String? route,
     LiveUpdateImage? image,
     LiveUpdateImageShape? imageShape,
@@ -313,6 +323,7 @@ final class LiveUpdateContent {
     caption: caption ?? this.caption,
     progress: progress ?? this.progress,
     icon: icon ?? this.icon,
+    color: color ?? this.color,
     route: route ?? this.route,
     image: image ?? this.image,
     imageShape: imageShape ?? this.imageShape,
@@ -333,6 +344,63 @@ final class LiveUpdateContent {
     android: android ?? this.android,
   );
 
+  /// Returns a copy without the fields given as `true`, such as the timer
+  /// and the progress once a delivery has arrived:
+  ///
+  /// ```dart
+  /// final arrived = content
+  ///     .copyWithout(timer: true, progress: true)
+  ///     .copyWith(body: 'At your door');
+  /// ```
+  ///
+  /// A removed list or map, such as [actions], becomes empty. As with
+  /// [copyWith], the copy has no [alert].
+  LiveUpdateContent copyWithout({
+    bool body = false,
+    bool caption = false,
+    bool progress = false,
+    bool icon = false,
+    bool color = false,
+    bool route = false,
+    bool image = false,
+    bool actions = false,
+    bool timer = false,
+    bool metrics = false,
+    bool criticalMetric = false,
+    bool steps = false,
+    bool journey = false,
+    bool extra = false,
+    bool extraImages = false,
+    bool publicContent = false,
+    bool endAt = false,
+    bool endedContent = false,
+    bool ios = false,
+    bool android = false,
+  }) => LiveUpdateContent(
+    title: title,
+    body: body ? null : this.body,
+    caption: caption ? null : this.caption,
+    progress: progress ? null : this.progress,
+    icon: icon ? null : this.icon,
+    color: color ? null : this.color,
+    route: route ? null : this.route,
+    image: image ? null : this.image,
+    imageShape: imageShape,
+    actions: actions ? const [] : this.actions,
+    timer: timer ? null : this.timer,
+    metrics: metrics ? const [] : this.metrics,
+    criticalMetric: criticalMetric ? null : this.criticalMetric,
+    steps: steps ? null : this.steps,
+    journey: journey ? null : this.journey,
+    extra: extra ? const {} : this.extra,
+    extraImages: extraImages ? const {} : this.extraImages,
+    publicContent: publicContent ? null : this.publicContent,
+    endAt: endAt ? null : this.endAt,
+    endedContent: endedContent ? null : this.endedContent,
+    ios: ios ? null : this.ios,
+    android: android ? null : this.android,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is LiveUpdateContent &&
@@ -341,6 +409,7 @@ final class LiveUpdateContent {
       other.caption == caption &&
       other.progress == progress &&
       other.icon == icon &&
+      other.color == color &&
       other.route == route &&
       other.image == image &&
       other.imageShape == imageShape &&
@@ -362,7 +431,17 @@ final class LiveUpdateContent {
   @override
   int get hashCode => Object.hash(
     // Nested: Object.hash takes at most 20 values.
-    Object.hash(title, body, caption, progress, icon, route, image, imageShape),
+    Object.hash(
+      title,
+      body,
+      caption,
+      progress,
+      icon,
+      color,
+      route,
+      image,
+      imageShape,
+    ),
     Object.hashAll(actions),
     timer,
     Object.hashAll(metrics),
@@ -475,7 +554,9 @@ final class LiveUpdatePublicContent {
   final bool keepProgress;
 
   /// Whether [LiveUpdateContent.timer] (and on Android
-  /// [AndroidLiveUpdateOptions.when]) is still shown.
+  /// [AndroidLiveUpdateOptions.when]) is still shown. The progress bar of a
+  /// [LiveUpdateTimer.countdown] with a start needs both [keepProgress] and
+  /// [keepTimer].
   final bool keepTimer;
 
   @override
@@ -499,26 +580,64 @@ final class LiveUpdateTimer {
   /// Counts down to [end]. iOS stops at zero; Android cannot stop a
   /// notification's countdown, so it removes the notification at [end] (see
   /// [AndroidLiveUpdateOptions.removeAtCountdownEnd]).
-  const LiveUpdateTimer.countdown(DateTime this.end) : start = null;
+  ///
+  /// With [start], the content without a [LiveUpdateContent.progress] also
+  /// shows a progress bar for the time from [start] to [end], such as a
+  /// parking session. iOS fills it as time passes, also while the app is not
+  /// running. Android cannot fill a bar by itself: it shows how far the time
+  /// was when the content was posted, so update the content to move it. A
+  /// [start] that is not before [end] shows no bar. While a locked device
+  /// hides sensitive content, the bar needs both
+  /// [LiveUpdatePublicContent.keepProgress] and
+  /// [LiveUpdatePublicContent.keepTimer]. The bar goes with the timer when
+  /// the update ends; to keep one, give the final content a
+  /// [LiveUpdateContent.progress].
+  const LiveUpdateTimer.countdown(DateTime this.end, {this.start})
+    : pausedTime = null;
 
   /// Counts up from [start].
-  const LiveUpdateTimer.stopwatch(DateTime this.start) : end = null;
+  const LiveUpdateTimer.stopwatch(DateTime this.start)
+    : end = null,
+      pausedTime = null;
 
-  /// Start of a stopwatch, `null` for a countdown.
+  /// A paused countdown or stopwatch that shows [pausedTime], such as the
+  /// time left of a paused workout. To resume, post a new
+  /// [LiveUpdateTimer.countdown] that ends [pausedTime] from now, or a
+  /// [LiveUpdateTimer.stopwatch] that started [pausedTime] ago.
+  ///
+  /// Android shows the time as text: in the status bar chip of a promoted
+  /// Live Update (unless [AndroidLiveUpdateOptions.shortCriticalText] is
+  /// set) and in the notification text. Unlike a running timer, it stays
+  /// when the update ends.
+  const LiveUpdateTimer.paused(Duration this.pausedTime)
+    : start = null,
+      end = null;
+
+  /// Start of a stopwatch, or of a countdown that shows a progress bar;
+  /// otherwise `null`.
   final DateTime? start;
 
-  /// End of a countdown, `null` for a stopwatch.
+  /// End of a countdown, otherwise `null`.
   final DateTime? end;
 
-  /// Whether this is a countdown.
+  /// The time a paused timer shows, `null` while it runs.
+  final Duration? pausedTime;
+
+  /// Whether this is a running countdown.
   bool get countsDown => end != null;
+
+  /// Whether this is a paused timer.
+  bool get isPaused => pausedTime != null;
 
   @override
   bool operator ==(Object other) =>
-      other is LiveUpdateTimer && other.start == start && other.end == end;
+      other is LiveUpdateTimer &&
+      other.start == start &&
+      other.end == end &&
+      other.pausedTime == pausedTime;
 
   @override
-  int get hashCode => Object.hash(start, end);
+  int get hashCode => Object.hash(start, end, pausedTime);
 }
 
 /// Stages of a process ([LiveUpdateContent.steps]).
@@ -902,11 +1021,6 @@ final class IosLiveUpdateOptions {
   const IosLiveUpdateOptions({
     this.staleDate,
     this.relevanceScore,
-    this.alert,
-    @Deprecated('Use LiveUpdateContent.extra, which Android reads too.')
-    this.extra = const {},
-    @Deprecated('Use LiveUpdateContent.extraImages, which Android reads too.')
-    this.extraImages = const {},
     this.compactLeading,
     this.compactTrailing,
     this.minimal,
@@ -934,25 +1048,6 @@ final class IosLiveUpdateOptions {
   /// Ordering hint when several activities are active.
   final double? relevanceScore;
 
-  /// Alert to show with an update.
-  final IosAlert? alert;
-
-  /// Additional values available to a customized widget as
-  /// `context.state.extra`.
-  ///
-  /// Still honored on iOS: merged with [LiveUpdateContent.extra], whose
-  /// values these replace for the same key.
-  @Deprecated('Use LiveUpdateContent.extra, which Android reads too.')
-  final Map<String, String> extra;
-
-  /// Additional pictures for a customized widget, as
-  /// [LiveUpdateContent.extraImages].
-  ///
-  /// Still honored on iOS: merged with [LiveUpdateContent.extraImages],
-  /// whose pictures these replace for the same key.
-  @Deprecated('Use LiveUpdateContent.extraImages, which Android reads too.')
-  final Map<String, LiveUpdateImage> extraImages;
-
   /// What the generated widget shows on the leading side of the compact
   /// Dynamic Island. `null` (or content that is missing) shows
   /// [IosIslandContent.icon].
@@ -973,9 +1068,9 @@ final class IosLiveUpdateOptions {
   /// [IosLiveUpdateLayout]. `null` is [IosLiveUpdateLayout.standard].
   final IosLiveUpdateLayout? layout;
 
-  /// Accent color of the generated widget: progress bars, buttons, the timer
-  /// and the Dynamic Island keyline. `null` keeps the system colors. The
-  /// Android counterpart is [AndroidLiveUpdateOptions.color].
+  /// Accent color of the generated widget, used instead of
+  /// [LiveUpdateContent.color]: progress bars, buttons, the timer and the
+  /// Dynamic Island keyline. Without either, the system colors are used.
   ///
   /// In tests on iOS 27 the default Lock Screen card was black in Light and
   /// Dark Mode alike; Apple's guidelines describe a light background in Light
@@ -1160,11 +1255,6 @@ final class IosLiveUpdateOptions {
       other is IosLiveUpdateOptions &&
       other.staleDate == staleDate &&
       other.relevanceScore == relevanceScore &&
-      other.alert == alert &&
-      // ignore: deprecated_member_use_from_same_package
-      mapEquals(other.extra, extra) &&
-      // ignore: deprecated_member_use_from_same_package
-      mapEquals(other.extraImages, extraImages) &&
       other.compactLeading == compactLeading &&
       other.compactTrailing == compactTrailing &&
       other.minimal == minimal &&
@@ -1189,11 +1279,6 @@ final class IosLiveUpdateOptions {
   int get hashCode => Object.hash(
     staleDate,
     relevanceScore,
-    alert,
-    // ignore: deprecated_member_use_from_same_package
-    Object.hashAllUnordered(extra.entries.map((e) => (e.key, e.value))),
-    // ignore: deprecated_member_use_from_same_package
-    Object.hashAllUnordered(extraImages.entries.map((e) => (e.key, e.value))),
     compactLeading,
     compactTrailing,
     minimal,
@@ -1354,7 +1439,7 @@ final class LiveUpdateAlert {
   /// Creates an alert. Without [title] or [body], the content's title and
   /// body are used, or those of its [LiveUpdateContent.publicContent] when it
   /// has one, as the alert can show on a locked device.
-  const LiveUpdateAlert({this.title, this.body});
+  const LiveUpdateAlert({this.title, this.body, this.iosSound});
 
   /// Title of the alert on iOS, where the system shows it on devices without
   /// the Dynamic Island and on Apple Watch. Android alerts with the
@@ -1364,41 +1449,24 @@ final class LiveUpdateAlert {
   /// Body of the alert on iOS (see [title]).
   final String? body;
 
-  @override
-  bool operator ==(Object other) =>
-      other is LiveUpdateAlert && other.title == title && other.body == body;
-
-  @override
-  int get hashCode => Object.hash(title, body);
-
-  @override
-  String toString() => 'LiveUpdateAlert(title: $title, body: $body)';
-}
-
-/// An alert presented with an iOS Live Activity update.
-@immutable
-final class IosAlert {
-  /// Creates an alert.
-  const IosAlert({required this.title, required this.body, this.sound});
-
-  /// Alert title.
-  final String title;
-
-  /// Alert body.
-  final String body;
-
-  /// Sound file name, or `null` for the default sound.
-  final String? sound;
+  /// Name of a sound file in the app bundle, such as `'arrived.caf'`, that
+  /// iOS plays instead of the default sound. Android always plays the sound
+  /// of the notification channel ([AndroidLiveUpdateOptions.channelId]).
+  final String? iosSound;
 
   @override
   bool operator ==(Object other) =>
-      other is IosAlert &&
+      other is LiveUpdateAlert &&
       other.title == title &&
       other.body == body &&
-      other.sound == sound;
+      other.iosSound == iosSound;
 
   @override
-  int get hashCode => Object.hash(title, body, sound);
+  int get hashCode => Object.hash(title, body, iosSound);
+
+  @override
+  String toString() =>
+      'LiveUpdateAlert(title: $title, body: $body, iosSound: $iosSound)';
 }
 
 /// Options that only apply to Android notifications.
@@ -1406,7 +1474,7 @@ final class IosAlert {
 final class AndroidLiveUpdateOptions {
   /// Creates Android options.
   const AndroidLiveUpdateOptions({
-    this.channelId = 'live_updates',
+    this.channelId = defaultChannelId,
     this.channelName = 'Live updates',
     this.smallIcon,
     this.shortCriticalText,
@@ -1420,13 +1488,16 @@ final class AndroidLiveUpdateOptions {
     this.progressPoints = const [],
     this.progressTrackerIcon,
     this.timeoutAfter,
-    this.alert = false,
     this.lockScreenVisibility = AndroidLockScreenVisibility.private,
     this.maxDuration = const Duration(hours: 8),
     this.removeAtEnd = false,
     this.removeAtCountdownEnd = true,
     this.customLayout,
   });
+
+  /// The channel id used when none is given: [channelId] and
+  /// `LiveUpdates.diagnose(androidChannelId:)` default to it.
+  static const defaultChannelId = 'live_updates';
 
   /// Notification channel id. The channel is created on first use.
   final String channelId;
@@ -1449,7 +1520,8 @@ final class AndroidLiveUpdateOptions {
   /// characters; longer text may be cut.
   final String? shortCriticalText;
 
-  /// Accent color.
+  /// Accent color of the notification, used instead of
+  /// [LiveUpdateContent.color].
   final Color? color;
 
   /// Time shown in the notification, or the chronometer base when
@@ -1507,11 +1579,6 @@ final class AndroidLiveUpdateOptions {
   /// Android 8+; on iOS use [IosLiveUpdateOptions.staleDate] and end the
   /// activity.
   final Duration? timeoutAfter;
-
-  /// Play the channel's sound and vibration for this post. By default only
-  /// the first post of an update alerts the user. At most one alert per
-  /// update every 10 seconds (iOS: [IosLiveUpdateOptions.alert]).
-  final bool alert;
 
   /// How much of the notification a secure lock screen shows. See
   /// [AndroidLockScreenVisibility].
@@ -1583,7 +1650,6 @@ final class AndroidLiveUpdateOptions {
       listEquals(other.progressPoints, progressPoints) &&
       other.progressTrackerIcon == progressTrackerIcon &&
       other.timeoutAfter == timeoutAfter &&
-      other.alert == alert &&
       other.lockScreenVisibility == lockScreenVisibility &&
       other.maxDuration == maxDuration &&
       other.removeAtEnd == removeAtEnd &&
@@ -1603,7 +1669,6 @@ final class AndroidLiveUpdateOptions {
     Object.hashAll(progressPoints),
     progressTrackerIcon,
     timeoutAfter,
-    alert,
     lockScreenVisibility,
     maxDuration,
     removeAtEnd,
@@ -1623,10 +1688,12 @@ final class AndroidLiveUpdateOptions {
 ///   without one.
 /// * `live_update_caption` (`TextView`): [LiveUpdateContent.caption];
 ///   hidden without one.
-/// * `live_update_progress` (`ProgressBar`): [LiveUpdateContent.progress];
-///   hidden without one.
-/// * `live_update_timer` (`Chronometer`): [LiveUpdateContent.timer];
-///   hidden without one or once a countdown is over.
+/// * `live_update_progress` (`ProgressBar`): [LiveUpdateContent.progress],
+///   else how far the time of a countdown with a start is; hidden without
+///   either.
+/// * `live_update_timer` (`Chronometer`): [LiveUpdateContent.timer]
+///   (stopped at the time of a paused timer); hidden without one or once a
+///   countdown is over.
 /// * `live_update_image` (`ImageView`): [LiveUpdateContent.image]; hidden
 ///   without one.
 /// * `live_update_extra_<key>` (`TextView`): the value of
@@ -1911,8 +1978,36 @@ final class LiveUpdateMetric {
   final LiveUpdateMetricKind kind;
 
   /// An `int`, `double`, `String`, `DateTime` or `Duration`, depending on
-  /// [kind].
+  /// [kind]. The getters below give it with its type.
   final Object value;
+
+  /// The number of [LiveUpdateMetricKind.integer], else `null`.
+  int? get intValue =>
+      kind == LiveUpdateMetricKind.integer ? value as int : null;
+
+  /// The number of [LiveUpdateMetricKind.decimal], else `null`.
+  double? get doubleValue =>
+      kind == LiveUpdateMetricKind.decimal ? value as double : null;
+
+  /// The text of [LiveUpdateMetricKind.text], else `null`.
+  String? get stringValue =>
+      kind == LiveUpdateMetricKind.text ? value as String : null;
+
+  /// The end of a [LiveUpdateMetricKind.timer] or the start of a
+  /// [LiveUpdateMetricKind.stopwatch], else `null`.
+  DateTime? get dateTimeValue => switch (kind) {
+    LiveUpdateMetricKind.timer ||
+    LiveUpdateMetricKind.stopwatch => value as DateTime,
+    _ => null,
+  };
+
+  /// The time left of a [LiveUpdateMetricKind.pausedTimer] or the time shown
+  /// by a [LiveUpdateMetricKind.pausedStopwatch], else `null`.
+  Duration? get durationValue => switch (kind) {
+    LiveUpdateMetricKind.pausedTimer ||
+    LiveUpdateMetricKind.pausedStopwatch => value as Duration,
+    _ => null,
+  };
 
   /// Unit shown with a number or text, such as "km".
   final String? unit;

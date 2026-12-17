@@ -29,10 +29,15 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     /// `LiveUpdatesImages.directory`, for custom layouts
     /// (`LiveUpdatesImages.url(state.extraImages["map"])`).
     public var extraImages: [String: String]
-    /// Timer start (stopwatch) in seconds since 1970, counted by the system.
+    /// Timer start in seconds since 1970, counted by the system: of a
+    /// stopwatch, or of a countdown whose progress bar fills over the time
+    /// from `timerStart` to `timerEnd`.
     public var timerStart: Double?
     /// Timer end (countdown) in seconds since 1970, counted by the system.
     public var timerEnd: Double?
+    /// The time a paused timer shows, in seconds (`LiveUpdateTimer.paused`).
+    /// It wins over `timerStart` and `timerEnd`.
+    public var timerPaused: Double?
     /// What the compact Dynamic Island shows on the trailing side
     /// (`IosLiveUpdateOptions.compactTrailing`), or `nil` for the default.
     public var compactTrailing: String?
@@ -104,7 +109,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       islandIcon: LiveUpdatesIcon? = nil, route: String? = nil, image: String? = nil,
       actions: [LiveUpdatesAction] = [], extra: [String: String] = [:],
       extraImages: [String: String] = [:],
-      timerStart: Double? = nil, timerEnd: Double? = nil,
+      timerStart: Double? = nil, timerEnd: Double? = nil, timerPaused: Double? = nil,
       compactTrailing: String? = nil, compactLeading: String? = nil, minimal: String? = nil,
       tintArgb: Int? = nil, backgroundArgb: Int? = nil, foregroundArgb: Int? = nil,
       layout: String? = nil, metrics: [LiveUpdatesMetric] = [], steps: LiveUpdatesSteps? = nil,
@@ -129,6 +134,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.extraImages = extraImages
       self.timerStart = timerStart
       self.timerEnd = timerEnd
+      self.timerPaused = timerPaused
       self.compactTrailing = compactTrailing
       self.compactLeading = compactLeading
       self.minimal = minimal
@@ -182,6 +188,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       extraImages = images?.compactMapValues(\.value) ?? [:]
       timerStart = Self.lenient(c, .timerStart)
       timerEnd = Self.lenient(c, .timerEnd)
+      timerPaused = Self.lenient(c, .timerPaused)
       compactTrailing = Self.lenient(c, .compactTrailing)
       compactLeading = Self.lenient(c, .compactLeading)
       minimal = Self.lenient(c, .minimal)
@@ -273,14 +280,41 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
 @available(iOS 16.1, *)
 extension LiveUpdatesAttributes.ContentState {
   // Values from a push are checked: about 3,000 years either way of 1970.
-  var liveUpdatesTimerEnd: Date? { Self.liveUpdatesDate(timerEnd) }
-  var liveUpdatesTimerStart: Date? { Self.liveUpdatesDate(timerStart) }
-  var liveUpdatesHasTimer: Bool { liveUpdatesTimerEnd != nil || liveUpdatesTimerStart != nil }
+  // A paused timer wins over the running one.
+  var liveUpdatesTimerEnd: Date? {
+    liveUpdatesTimerPaused == nil ? Self.liveUpdatesDate(timerEnd) : nil
+  }
+  var liveUpdatesTimerStart: Date? {
+    liveUpdatesTimerPaused == nil ? Self.liveUpdatesDate(timerStart) : nil
+  }
+  /// The seconds a paused timer shows (`timerPaused`, at least 0), or `nil`.
+  var liveUpdatesTimerPaused: Double? {
+    guard let timerPaused, timerPaused.isFinite, timerPaused < 1e9 else { return nil }
+    return max(0, timerPaused)
+  }
+  var liveUpdatesHasTimer: Bool {
+    liveUpdatesTimerPaused != nil || liveUpdatesTimerEnd != nil || liveUpdatesTimerStart != nil
+  }
+
+  /// The time from the start to the end of a countdown with a start
+  /// (`LiveUpdateTimer.countdown(end, start:)`) when there is no `progress`:
+  /// the progress bar fills over it as time passes. Otherwise `nil`.
+  var liveUpdatesProgressInterval: ClosedRange<Date>? {
+    guard progress == nil, let start = liveUpdatesTimerStart, let end = liveUpdatesTimerEnd,
+      start < end
+    else { return nil }
+    return start...end
+  }
+
+  /// Whether there is a progress bar: `progress`, or
+  /// `liveUpdatesProgressInterval`.
+  var liveUpdatesHasProgress: Bool { progress != nil || liveUpdatesProgressInterval != nil }
 
   /// The content to show while private data is hidden: `publicContent`'s
   /// title and body with this content's icons, colors, tap route,
   /// `showThumbnail` and `bodyMaxLines`, its progress and timer unless
-  /// `keepProgress` or `keepTimer` is false, and its choices for small areas
+  /// `keepProgress` or `keepTimer` is false (a countdown's progress bar
+  /// needs both), and its choices for small areas
   /// (Dynamic Island, `lockScreenTrailing`) except `extra` values ("title"
   /// and "body" show the public text; "caption" falls back, as there is no
   /// caption). No caption, image, buttons, layout data or secondary row.
@@ -294,10 +328,13 @@ extension LiveUpdatesAttributes.ContentState {
       guard p != nil, let choice, !choice.hasPrefix("extra:") else { return nil }
       return choice
     }
+    // A countdown's start only fills the progress bar.
+    let keepStart = keepTimer && (keepProgress || liveUpdatesTimerEnd == nil)
     return Self(
       title: p?.title ?? title, body: p?.body, progress: keepProgress ? progress : nil,
       icon: icon, iosIcon: iosIcon, islandIcon: islandIcon, route: route,
-      timerStart: keepTimer ? timerStart : nil, timerEnd: keepTimer ? timerEnd : nil,
+      timerStart: keepStart ? timerStart : nil, timerEnd: keepTimer ? timerEnd : nil,
+      timerPaused: keepTimer ? timerPaused : nil,
       compactTrailing: island(compactTrailing), compactLeading: island(compactLeading),
       minimal: island(minimal),
       tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
@@ -430,7 +467,7 @@ extension LiveUpdatesAttributes.ContentState {
 
   private func liveUpdatesHas(_ content: String) -> Bool {
     switch content {
-    case "progress": return progress != nil
+    case "progress": return liveUpdatesHasProgress
     case "timer": return liveUpdatesHasTimer
     case "icon": return true
     default: return liveUpdatesText(content) != nil

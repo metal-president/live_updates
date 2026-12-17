@@ -387,11 +387,7 @@ class _IosLockScreen extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        formatTimer(
-                          start: s.timerStart,
-                          end: s.timerEnd,
-                          now: now,
-                        ),
+                        s.timerText(now),
                         style: _ios(34, p.emphasis, FontWeight.w600),
                       ),
                     ),
@@ -412,7 +408,7 @@ class _IosLockScreen extends StatelessWidget {
         ],
         'journey' => [
           _Header(state: s, palette: p),
-          _JourneyRow(state: s, palette: p),
+          _JourneyRow(state: s, palette: p, now: now),
         ],
         _ => [
           _CustomLayoutNote(
@@ -451,7 +447,7 @@ class _IosLockScreen extends StatelessWidget {
       switch (s.secondaryRow) {
         'metrics' => _MetricsRow(state: s, palette: p, now: now, inline: true),
         'stepper' => _StepperRow(state: s, palette: p),
-        'journey' => _JourneyRow(state: s, palette: p),
+        'journey' => _JourneyRow(state: s, palette: p, now: now),
         _ => null,
       };
 }
@@ -472,7 +468,7 @@ class _StandardRow extends StatelessWidget {
     final s = state;
     final p = palette;
     final trailing = s.lockScreenTrailingShown;
-    final progress = s.progress;
+    final progress = s.progressAt(now);
     return Row(
       children: [
         if (s.showThumbnail) ...[
@@ -556,7 +552,7 @@ class _LockScreenItem extends StatelessWidget {
     'timer' => FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(
-        formatTimer(start: state.timerStart, end: state.timerEnd, now: now),
+        state.timerText(now),
         style: _ios(17, palette.emphasis, FontWeight.w600),
       ),
     ),
@@ -885,11 +881,13 @@ class _JourneyRow extends StatelessWidget {
   const _JourneyRow({
     required this.state,
     required this.palette,
+    required this.now,
     this.island = false,
   });
 
   final IosPreviewState state;
   final _Palette palette;
+  final DateTime now;
   final bool island;
 
   @override
@@ -922,7 +920,10 @@ class _JourneyRow extends StatelessWidget {
       halfCaps: true,
       children: [
         end(j.from, j.fromDetail, CrossAxisAlignment.start),
-        _LinearProgress(value: state.progress ?? 0, color: palette.accent),
+        _LinearProgress(
+          value: state.progressAt(now) ?? 0,
+          color: palette.accent,
+        ),
         end(j.to, j.toDetail, CrossAxisAlignment.end),
       ],
     );
@@ -1084,10 +1085,7 @@ class _IosExpanded extends StatelessWidget {
       );
     } else if (s.hasTimer &&
         (trailingChoice == 'timer' || leading != 'timer')) {
-      trailing = Text(
-        formatTimer(start: s.timerStart, end: s.timerEnd, now: now),
-        style: _ios(17, tint, FontWeight.w600),
-      );
+      trailing = Text(s.timerText(now), style: _ios(17, tint, FontWeight.w600));
     } else if (s.progress case final p? when leading != 'progress') {
       trailing = Text(
         '${(p * 100).round()}%',
@@ -1117,7 +1115,9 @@ class _IosExpanded extends StatelessWidget {
           _MetricsRow(state: s, palette: palette, now: now, island: true),
         ],
         'stepper' => [_StepperRow(state: s, palette: palette, island: true)],
-        'journey' => [_JourneyRow(state: s, palette: palette, island: true)],
+        'journey' => [
+          _JourneyRow(state: s, palette: palette, now: now, island: true),
+        ],
         _ when s.secondaryRow == 'metrics' => [
           _MetricsRow(state: s, palette: palette, now: now, island: true),
         ],
@@ -1125,11 +1125,11 @@ class _IosExpanded extends StatelessWidget {
           _StepperRow(state: s, palette: palette, island: true),
         ],
         _ when s.secondaryRow == 'journey' => [
-          _JourneyRow(state: s, palette: palette, island: true),
+          _JourneyRow(state: s, palette: palette, now: now, island: true),
         ],
         _ => [
           ?texts,
-          if (s.progress case final p? when !sides.contains('progress'))
+          if (s.progressAt(now) case final p? when !sides.contains('progress'))
             _LinearProgress(
               value: p,
               color: palette.accent,
@@ -1248,15 +1248,15 @@ class _IslandItem extends StatelessWidget {
     final tint = state.tint ?? _white;
     final size = large ? 17.0 : 14.0;
     return switch (content) {
-      'progress' when state.progress != null => _CircularProgress(
-        value: state.progress!,
+      'progress' when state.hasProgress => _CircularProgress(
+        value: state.progressAt(now) ?? 0,
         color: state.tint ?? _iosBlue,
         size: large ? 36 : 20,
       ),
       'timer' => ConstrainedBox(
         constraints: BoxConstraints(maxWidth: large ? 72 : 52),
         child: Text(
-          formatTimer(start: state.timerStart, end: state.timerEnd, now: now),
+          state.timerText(now),
           maxLines: 1,
           style: _ios(size, tint, FontWeight.w600),
         ),
@@ -1864,7 +1864,10 @@ class _AndroidNotification extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = state.content;
     final android = c.android;
-    final colors = _AndroidColors(dark: dark, accent: android?.color);
+    final colors = _AndroidColors(
+      dark: dark,
+      accent: android?.color ?? c.color,
+    );
     final time = state.headerTime(now);
     // Android 16 and 17 show the sub text in the header (Android 17 in the
     // title line), above the content text; a long one is cut, not the time.
@@ -1882,7 +1885,7 @@ class _AndroidNotification extends StatelessWidget {
       40,
       circle: c.imageShape == LiveUpdateImageShape.circle,
     );
-    final progress = state.progress;
+    final progress = state.progressAt(now);
     Widget content;
     if (removed || state.secret) {
       return _CustomLayoutNote(
@@ -2232,7 +2235,7 @@ class _AndroidChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = _AndroidColors(
       dark: true,
-      accent: state.content.android?.color,
+      accent: state.content.android?.color ?? state.content.color,
     );
     if (removed || !state.promotable) {
       return _CustomLayoutNote(
@@ -2250,6 +2253,7 @@ class _AndroidChip extends StatelessWidget {
         ? null
         : c.android?.shortCriticalText ??
               _criticalMetric(c) ??
+              (state.metricStyle ? null : state.pausedTimer) ??
               state.chronometer(now);
     // Bounded, so that the text can shrink in a narrow space.
     return ConstrainedBox(
@@ -2258,7 +2262,7 @@ class _AndroidChip extends StatelessWidget {
         height: 26,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: c.android?.color ?? _androidAccent,
+          color: c.android?.color ?? c.color ?? _androidAccent,
           borderRadius: BorderRadius.circular(13),
         ),
         child: Row(

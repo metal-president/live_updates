@@ -268,6 +268,43 @@ public class LiveUpdatesCustomLayoutTest {
   }
 
   @Test
+  public void aPausedTimerStopsAtItsTimeAndACountdownWithAStartFillsTheBar()
+      throws Exception {
+    Notification paused =
+        shown(LiveUpdatesBridge.start("{\"title\":\"Run\",\"timerPaused\":90," + LAYOUT + "}"));
+    View root = inflate(paused.contentView);
+    Chronometer timer = view(root, "live_update_timer");
+    assertEquals(View.VISIBLE, timer.getVisibility());
+    assertFalse(timer.isCountDown());
+    // Stopped, with its base 90 seconds back in the elapsed realtime clock.
+    long shownMs = android.os.SystemClock.elapsedRealtime() - timer.getBase();
+    assertTrue("shown " + shownMs, Math.abs(shownMs - 90_000) < 5_000);
+    String text = LiveUpdatesBridge.pausedTimerText(90_000);
+    assertEquals(text, timer.getText().toString());
+    // Drawn again later, it still shows the paused time.
+    android.os.SystemClock.sleep(5_000);
+    timer = view(inflate(paused.contentView), "live_update_timer");
+    assertEquals(text, timer.getText().toString());
+    assertEquals(View.GONE, visibility(root, "live_update_progress"));
+    long now = System.currentTimeMillis();
+    root =
+        inflate(
+            shown(
+                    LiveUpdatesBridge.start(
+                        "{\"title\":\"Parking\",\"timerStart\":"
+                            + (now / 1000.0 - 900)
+                            + ",\"timerEnd\":"
+                            + (now / 1000.0 + 2700)
+                            + ","
+                            + LAYOUT
+                            + "}"))
+                .contentView);
+    ProgressBar progress = view(root, "live_update_progress");
+    assertEquals(View.VISIBLE, progress.getVisibility());
+    assertEquals(LiveUpdatesCustomLayout.PROGRESS_MAX / 4, progress.getProgress(), 2);
+  }
+
+  @Test
   public void aCountdownThatIsOverIsHidden() throws Exception {
     double over = (System.currentTimeMillis() - 1000) / 1000.0;
     String id =
@@ -380,6 +417,24 @@ public class LiveUpdatesCustomLayoutTest {
     assertEquals("Order", text(root, "live_update_title"));
     assertEquals(View.GONE, visibility(root, "live_update_progress"));
     assertEquals(View.GONE, visibility(root, "live_update_timer"));
+  }
+
+  @Test
+  public void aPausedTimerStaysWhenEnded() throws Exception {
+    String paused = "{\"title\":\"Run\",\"timerPaused\":90," + LAYOUT + "}";
+    String text = LiveUpdatesBridge.pausedTimerText(90_000);
+    // Ended with the content posted last, after a restart (rebuilt from the
+    // shown notification) and with final content.
+    for (int i = 0; i < 3; i++) {
+      String id = LiveUpdatesBridge.start(i == 2 ? "{\"title\":\"Run\"," + LAYOUT + "}" : paused);
+      if (i == 1) LiveUpdatesBridge.forgetPostsInProcess(id);
+      LiveUpdatesBridge.end(id, i == 2 ? paused : null, -1);
+      Notification n = shown(id);
+      assertFalse((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
+      Chronometer timer = view(inflate(n.contentView), "live_update_timer");
+      assertEquals("case " + i, View.VISIBLE, timer.getVisibility());
+      assertEquals("case " + i, text, timer.getText().toString());
+    }
   }
 
   @Test

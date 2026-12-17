@@ -25,8 +25,10 @@ import org.json.JSONObject;
  *   <li>{@code live_update_title}: title
  *   <li>{@code live_update_body}: body (gone without one)
  *   <li>{@code live_update_caption}: caption (gone without one)
- *   <li>{@code live_update_progress}: progress (gone without one)
- *   <li>{@code live_update_timer}: the timer, as a chronometer (gone without one)
+ *   <li>{@code live_update_progress}: progress, else how far the time of a countdown with a
+ *       start is (gone without either)
+ *   <li>{@code live_update_timer}: the timer, as a chronometer (stopped for a paused timer; gone
+ *       without one)
  *   <li>{@code live_update_image}: image (gone without one)
  *   <li>{@code live_update_extra_<key>}: {@code extra[key]} (made visible)
  *   <li>{@code live_update_extra_image_<key>}: {@code extraImages[key]} (made visible)
@@ -87,7 +89,7 @@ final class LiveUpdatesCustomLayout {
   /**
    * The collapsed and expanded views for {@code content}, or {@code null} when it has no custom
    * layout or the layout cannot be found (then the system template is used). {@code ended}:
-   * the ended or stale look, without progress and timer.
+   * the ended or stale look, without progress and running timer (a paused timer stays).
    */
   @Nullable
   static RemoteViews[] views(Context c, JSONObject content, boolean ended, boolean remote) {
@@ -129,10 +131,14 @@ final class LiveUpdatesCustomLayout {
         .setCustomBigContentView(views[1]);
   }
 
-  /** Hides the progress and timer of custom views kept from a shown notification (ended look). */
-  static void hideRunning(Context c, @Nullable RemoteViews views) {
+  /**
+   * Hides the progress and timer of custom views kept from a shown notification (ended look),
+   * keeping the timer if {@code pausedTimer} (it shows a paused timer, which does not run).
+   */
+  static void hideRunning(Context c, @Nullable RemoteViews views, boolean pausedTimer) {
     if (views == null) return;
     for (String name : new String[] {ID_PROGRESS, ID_TIMER}) {
+      if (pausedTimer && ID_TIMER.equals(name)) continue;
       int id = id(c, name);
       if (id == 0) continue;
       if (ID_TIMER.equals(name)) views.setChronometer(id, SystemClock.elapsedRealtime(), null, false);
@@ -204,7 +210,11 @@ final class LiveUpdatesCustomLayout {
 
     int progress = id(c, ID_PROGRESS);
     if (progress != 0) {
-      double p = content.optDouble("progress", Double.NaN);
+      // Without a progress, how far the time of a countdown with a start is.
+      double p =
+          content.has("progress") && !content.isNull("progress")
+              ? content.optDouble("progress", Double.NaN)
+              : LiveUpdatesBridge.timerProgress(content, System.currentTimeMillis());
       if (ended || Double.isNaN(p) || Double.isInfinite(p)) {
         v.setViewVisibility(progress, View.GONE);
       } else {
@@ -216,8 +226,17 @@ final class LiveUpdatesCustomLayout {
 
     int timer = id(c, ID_TIMER);
     if (timer != 0) {
-      long target = ended ? 0 : timerTarget(content);
-      if (target == 0) {
+      // A paused timer does not run, so it stays when ended, as on iOS.
+      long paused = LiveUpdatesBridge.pausedTimerMillis(content);
+      long target = ended || paused >= 0 ? 0 : timerTarget(content);
+      if (paused >= 0) {
+        // A stopped chronometer. It works out its text from its base each time the
+        // notification is drawn again, so the paused time is set as its text last.
+        v.setChronometer(timer, SystemClock.elapsedRealtime() - paused, null, false);
+        v.setChronometerCountDown(timer, false);
+        v.setTextViewText(timer, LiveUpdatesBridge.pausedTimerText(paused));
+        v.setViewVisibility(timer, View.VISIBLE);
+      } else if (target == 0) {
         v.setChronometer(timer, SystemClock.elapsedRealtime(), null, false);
         v.setViewVisibility(timer, View.GONE);
       } else {

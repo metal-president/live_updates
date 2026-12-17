@@ -12,14 +12,16 @@ void main() {
     const a = LiveUpdateContent(
       title: 'T',
       progress: .2,
-      ios: IosLiveUpdateOptions(extra: {'k': 'v'}),
+      extra: {'k': 'v'},
+      ios: IosLiveUpdateOptions(relevanceScore: 1),
     );
     expect(
       a,
       const LiveUpdateContent(
         title: 'T',
         progress: .2,
-        ios: IosLiveUpdateOptions(extra: {'k': 'v'}),
+        extra: {'k': 'v'},
+        ios: IosLiveUpdateOptions(relevanceScore: 1),
       ),
     );
     final b = a.copyWith(progress: .8);
@@ -204,16 +206,162 @@ void main() {
   });
 
   test('extra images take part in equality', () {
-    const a = IosLiveUpdateOptions(
+    const a = LiveUpdateContent(
+      title: 'T',
       extraImages: {'map': LiveUpdateImage.asset('assets/map.png')},
     );
     expect(
       a,
-      const IosLiveUpdateOptions(
+      const LiveUpdateContent(
+        title: 'T',
         extraImages: {'map': LiveUpdateImage.asset('assets/map.png')},
       ),
     );
-    expect(a, isNot(const IosLiveUpdateOptions()));
+    expect(a, isNot(const LiveUpdateContent(title: 'T')));
+  });
+
+  test('the shared color takes part in equality and copyWith', () {
+    const a = LiveUpdateContent(title: 'T', color: Color(0xFF3D5AFE));
+    expect(a, const LiveUpdateContent(title: 'T', color: Color(0xFF3D5AFE)));
+    expect(
+      a.hashCode,
+      const LiveUpdateContent(title: 'T', color: Color(0xFF3D5AFE)).hashCode,
+    );
+    expect(a, isNot(const LiveUpdateContent(title: 'T')));
+    expect(a.copyWith(body: 'b').color, const Color(0xFF3D5AFE));
+    expect(
+      a.copyWith(color: const Color(0xFF000000)).color,
+      const Color(0xFF000000),
+    );
+  });
+
+  test('copyWithout removes the fields given and keeps the others', () {
+    final end = DateTime.utc(2030);
+    final content = LiveUpdateContent(
+      title: 'Order',
+      body: 'On the way',
+      caption: '#1234',
+      progress: .5,
+      icon: const LiveUpdateIcon.symbol('box'),
+      color: const Color(0xFF3D5AFE),
+      route: '/orders/1234',
+      image: const LiveUpdateImage.asset('a.png'),
+      imageShape: LiveUpdateImageShape.circle,
+      actions: const [LiveUpdateAction(id: 'a', title: 'A')],
+      timer: LiveUpdateTimer.countdown(end),
+      metrics: const [LiveUpdateMetric.integer('Stops', 2)],
+      criticalMetric: 0,
+      steps: const LiveUpdateSteps(['A', 'B'], current: 1),
+      journey: const LiveUpdateJourney(from: 'A', to: 'B'),
+      extra: const {'k': 'v'},
+      extraImages: const {'map': LiveUpdateImage.asset('m.png')},
+      publicContent: const LiveUpdatePublicContent(title: 'P'),
+      endAt: end,
+      endedContent: const LiveUpdateEndedContent(title: 'Done'),
+      alert: const LiveUpdateAlert(),
+      ios: const IosLiveUpdateOptions(relevanceScore: 1),
+      android: const AndroidLiveUpdateOptions(channelId: 'c'),
+    );
+    // Nothing removed: the same content, less the alert of one post.
+    expect(content.copyWithout(), content.copyWith());
+    expect(content.copyWithout().alert, isNull);
+    final arrived = content.copyWithout(timer: true, progress: true);
+    expect(arrived.timer, isNull);
+    expect(arrived.progress, isNull);
+    expect(arrived.body, 'On the way');
+    expect(arrived.endAt, end);
+    expect(arrived.imageShape, LiveUpdateImageShape.circle);
+    final bare = content.copyWithout(
+      body: true,
+      caption: true,
+      progress: true,
+      icon: true,
+      color: true,
+      route: true,
+      image: true,
+      actions: true,
+      timer: true,
+      metrics: true,
+      criticalMetric: true,
+      steps: true,
+      journey: true,
+      extra: true,
+      extraImages: true,
+      publicContent: true,
+      endAt: true,
+      endedContent: true,
+      ios: true,
+      android: true,
+    );
+    // Only the title and the image shape (which has no "none") are left.
+    expect(
+      bare,
+      const LiveUpdateContent(
+        title: 'Order',
+        imageShape: LiveUpdateImageShape.circle,
+      ),
+    );
+  });
+
+  test('timers: countdowns with a start and paused timers', () {
+    final start = DateTime.utc(2030);
+    final end = start.add(const Duration(hours: 1));
+    final countdown = LiveUpdateTimer.countdown(end, start: start);
+    expect(countdown.start, start);
+    expect(countdown.end, end);
+    expect(countdown.countsDown, isTrue);
+    expect(countdown.isPaused, isFalse);
+    expect(countdown, isNot(LiveUpdateTimer.countdown(end)));
+    const paused = LiveUpdateTimer.paused(Duration(minutes: 5));
+    expect(paused.pausedTime, const Duration(minutes: 5));
+    expect(paused.isPaused, isTrue);
+    expect(paused.countsDown, isFalse);
+    expect(paused.start, isNull);
+    expect(paused.end, isNull);
+    expect(paused, const LiveUpdateTimer.paused(Duration(minutes: 5)));
+    expect(
+      paused.hashCode,
+      const LiveUpdateTimer.paused(Duration(minutes: 5)).hashCode,
+    );
+    expect(paused, isNot(const LiveUpdateTimer.paused(Duration(minutes: 4))));
+    expect(LiveUpdateTimer.stopwatch(start).isPaused, isFalse);
+  });
+
+  test('metric values with their type', () {
+    final at = DateTime.utc(2030);
+    const integer = LiveUpdateMetric.integer('Steps', 1979);
+    expect(integer.intValue, 1979);
+    expect(integer.doubleValue, isNull);
+    const decimal = LiveUpdateMetric.decimal('km', 4.2);
+    expect(decimal.doubleValue, 4.2);
+    expect(decimal.intValue, isNull);
+    const text = LiveUpdateMetric.text('Gate', 'B12');
+    expect(text.stringValue, 'B12');
+    expect(text.dateTimeValue, isNull);
+    expect(LiveUpdateMetric.timer('ETA', at).dateTimeValue, at);
+    expect(LiveUpdateMetric.stopwatch('Run', at).dateTimeValue, at);
+    expect(LiveUpdateMetric.timer('ETA', at).durationValue, isNull);
+    const left = Duration(minutes: 3);
+    expect(
+      const LiveUpdateMetric.pausedTimer('Left', left).durationValue,
+      left,
+    );
+    expect(
+      const LiveUpdateMetric.pausedStopwatch('Run', left).durationValue,
+      left,
+    );
+    expect(
+      const LiveUpdateMetric.pausedStopwatch('Run', left).stringValue,
+      isNull,
+    );
+  });
+
+  test('the default channel id', () {
+    expect(AndroidLiveUpdateOptions.defaultChannelId, 'live_updates');
+    expect(
+      const AndroidLiveUpdateOptions().channelId,
+      AndroidLiveUpdateOptions.defaultChannelId,
+    );
   });
 
   test('the shared alert has value equality and is part of the content', () {
@@ -221,6 +369,14 @@ void main() {
     expect(a, const LiveUpdateAlert(title: 'Arrived'));
     expect(a.hashCode, const LiveUpdateAlert(title: 'Arrived').hashCode);
     expect(a, isNot(const LiveUpdateAlert()));
+    expect(
+      a,
+      isNot(const LiveUpdateAlert(title: 'Arrived', iosSound: 'a.caf')),
+    );
+    expect(
+      const LiveUpdateAlert(iosSound: 'a.caf'),
+      const LiveUpdateAlert(iosSound: 'a.caf'),
+    );
     const c = LiveUpdateContent(title: 'T');
     expect(c.copyWith(alert: a).alert, a);
     expect(c.copyWith(alert: a), isNot(c));

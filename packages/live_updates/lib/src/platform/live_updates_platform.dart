@@ -176,7 +176,7 @@ abstract class LiveUpdatesPlatform {
 
   /// See [LiveUpdates.diagnose].
   Future<LiveUpdateDiagnostics> diagnose({
-    String androidChannelId = 'live_updates',
+    String androidChannelId = AndroidLiveUpdateOptions.defaultChannelId,
   }) async => const LiveUpdateDiagnostics.unsupported();
 
   /// Schedules [content] to be shown with [key] at [at], replacing a

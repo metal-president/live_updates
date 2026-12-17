@@ -890,6 +890,27 @@ struct DismissalTests {
     LiveUpdatesBridge.forgetKeysShownAgain(shown: [(key: key, id: "lu-test-new")])
     #expect(!LiveUpdatesBridge.isDismissedKey(key))
   }
+
+  @Test func theActivitiesADismissalCoversAreKeptOnceUpToTheLimit() {
+    let key = "lu-test-dismissed-\(UUID().uuidString)"
+    defer { LiveUpdatesBridge.forgetDismissed(key: key) }
+    func covered() -> [String] {
+      let all = LiveUpdatesBridge.storedValue(LiveUpdatesBridge.dismissedName) as? [[String: Any]]
+      return all?.first { $0["key"] as? String == key }?["known"] as? [String] ?? []
+    }
+    LiveUpdatesBridge.noteDismissed(key: key, id: "lu-test-dismissed-one", known: ["a"])
+    // The same activity covered again is kept once, as the newest.
+    LiveUpdatesBridge.coverDismissal(of: key, id: "a")
+    LiveUpdatesBridge.coverDismissal(of: key, id: "b")
+    #expect(covered() == ["a", "b"])
+    LiveUpdatesBridge.noteDismissed(key: key, id: "lu-test-dismissed-two", known: ["c", "a"])
+    #expect(covered() == ["b", "c", "a"])
+    // Past the limit, the oldest go first.
+    let more = (0..<LiveUpdatesBridge.maxKnownIds).map { "lu-test-activity-\($0)" }
+    for id in more { LiveUpdatesBridge.coverDismissal(of: key, id: id) }
+    #expect(covered() == more)
+    #expect(LiveUpdatesBridge.isDismissedKey(key))
+  }
 }
 
 struct FailureReasonTests {

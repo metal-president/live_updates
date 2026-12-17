@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/live_updates_platform_interface.dart';
@@ -119,9 +120,16 @@ void main() {
 class EventsPlatform extends NoopLiveUpdatesPlatform {
   final controller = StreamController<(String, String)>.broadcast();
   bool endedAll = false;
+  bool failingKeys = false;
 
   @override
   Stream<(String, String)> get events => controller.stream;
+
+  @override
+  Future<String?> keyForId(String id) async {
+    if (failingKeys) throw const LiveUpdateException('key failed');
+    return null;
+  }
 
   @override
   Future<void> endAll({bool forgetDismissed = false}) async => endedAll = true;
@@ -150,6 +158,22 @@ void eventTests() {
   test('endAll', () async {
     await LiveUpdates.endAll();
     expect(p.endedAll, isTrue);
+  });
+
+  test('a start whose key cannot be read comes without one, with a '
+      'warning', () async {
+    final printed = <String?>[];
+    final original = debugPrint;
+    debugPrint = (message, {wrapWidth}) => printed.add(message);
+    addTearDown(() => debugPrint = original);
+    p.failingKeys = true;
+    final started = LiveUpdates.onStarted.first;
+    p.controller.add(('x', 'started'));
+    final u = await started;
+    expect(u.id, 'x');
+    expect(u.key, isNull);
+    expect(printed, hasLength(1));
+    expect(printed.single, startsWith('live_updates: the key of x'));
   });
 }
 

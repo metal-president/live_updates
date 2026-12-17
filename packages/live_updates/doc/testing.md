@@ -155,9 +155,11 @@ schedule does not.
 `content.actions`), not of a stale one with `endedContent` (shown without
 buttons), and returns `false` when no listener takes the press.
 As on a device, the press then goes to the background action handler when
-the app registered one (`backgroundActions`); otherwise, and always for a
-button that opens the app (`opensApp`), it is queued (`queuedActions`) and
-goes to the first listener that takes it, before later presses. Only the
+the app registered one (`backgroundActions`); otherwise, while the only
+listeners that want it are paused (such as an `await for` loop busy with
+the previous press), and always for a button that opens the app
+(`opensApp`), it is queued (`queuedActions`) and goes to the first
+listener that takes it, before later presses. Only the
 latest 5 presses of an update's buttons that open the app wait, and they
 are dropped when the update is no longer shown. The fake does not run the
 background handler: test it by calling it with a `LiveUpdateActionEvent`.
@@ -193,6 +195,27 @@ fake.failure = (call) => call.method == 'start'
     ? const LiveUpdateException('off', reason: LiveUpdateFailure.disabled)
     : null;
 ```
+
+## Stability
+
+These members of `FakeLiveUpdates`, and the classes they give, do not
+change in minor releases, nor do the `method` and `arguments` names of
+`calls` listed above:
+
+- Setup: `FakeLiveUpdates(clock:)`, `install()` and `uninstall()`.
+- Settings: `supported`, `permissionGranted`,
+  `promotedNotificationsAllowed`, `schedulingSupported`,
+  `exactAlarmsAllowed`, `canOpenSettings`, `diagnostics` and `failure`.
+- Calls: `calls`, `callsTo`, `clearCalls` and `FakeLiveUpdatesCall`.
+- State: `liveUpdates`, `byId`, `byKey`, `schedules`, `queuedActions`,
+  `backgroundActions`, `hasBackgroundActionHandler`, `FakeLiveUpdate` and
+  `FakeScheduledLiveUpdate`.
+- Events: the `simulate...` methods above.
+
+`FakeLiveUpdates` also implements the plugin's platform interface (the
+methods `LiveUpdates` calls, such as `start` or `takeQueuedAction`). Those
+are not covered: they change with that interface, also in minor releases.
+Call the package's API (`LiveUpdates`, `LiveUpdate`) in tests instead.
 
 ## Limits
 

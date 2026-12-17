@@ -41,10 +41,13 @@ abstract final class LiveUpdatesFcm {
   /// Every token your server needs, as one stream:
   ///
   /// - the Firebase Installation ID ([LiveUpdateTokenType.fcmInstallationId],
-  ///   send to it with `message.fid`) whenever FCM reports a registration:
-  ///   at startup (unless auto-init is off, possibly before you listen),
-  ///   after each `FirebaseMessaging.instance.register()` call and when the
-  ///   ID changes; call `register()` after listening,
+  ///   send to it with `message.fid`) when FCM reports a registration (at
+  ///   startup unless auto-init is off, possibly before you listen; after
+  ///   each `FirebaseMessaging.instance.register()` call; when the ID
+  ///   changes): the first report this subscription gets, then each one with
+  ///   another ID, so call `register()` after listening. To get the same ID
+  ///   again, for example after the user signs in to another account,
+  ///   listen again and call `register()`,
   /// - optionally the legacy registration token
   ///   ([LiveUpdateTokenType.fcmRegistrationToken], `message.token`) when
   ///   [includeRegistrationToken] is `true`. Firebase only issues it while
@@ -55,7 +58,9 @@ abstract final class LiveUpdatesFcm {
   ///   later (those started with `LiveUpdatePush.token`).
   ///
   /// Send each [LiveUpdateToken] to your server and keep the latest per
-  /// [LiveUpdateToken.type] (and [LiveUpdateToken.key]). Tokens let
+  /// device, [LiveUpdateToken.type] and [LiveUpdateToken.key]
+  /// ([LiveUpdateToken.updateId] for a live update started without a key),
+  /// and drop the token of a live update once it ends. Tokens let
   /// anyone holding them push to this device: send them over an
   /// authenticated connection and do not log them.
   ///

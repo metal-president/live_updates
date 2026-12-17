@@ -664,7 +664,11 @@ const LiveUpdateContent(
 ```
 
 Images are scaled to `maxDimension` pixels (default 256), stored as PNG and
-reused when identical; files unused for a day are cleaned up.
+reused when identical; files unused for a day are cleaned up. The images of
+one call have 8 seconds, downloads and scaling together (a URL used twice
+is downloaded once): a slower download fails the call, so that calls made
+after it keep their order. Download from a slow source yourself and pass
+the file or bytes.
 
 To show a picture in a circle, such as a profile photo, pass
 `imageShape: LiveUpdateImageShape.circle`. The middle of the picture fills
@@ -877,14 +881,22 @@ Where a press is delivered:
   for your server.
   - The background handler gets presses one at a time. A press whose
     handler has not returned when the run stops (its time is up, or the app
-    is stopped) comes again in the next run, at most three runs in all. A
-    handler that throws has handled its press.
+    is stopped) comes again in a later run, at most three runs in all. That
+    run starts when another press goes to the background handler, or when
+    the app starts or stops listening to presses (a listener that takes the
+    press gets it instead). Until then the press waits, possibly for hours,
+    also after its update ended: check `event.pressedAt` before acting on a
+    press that may be out of date. A handler that throws has handled its
+    press.
   - A press handed to an `onAction` or `LiveUpdate.actions` listener is
     delivered: it does not come again, also when the app is stopped right
     after.
   - While the only listeners of a press are paused, such as an `await for`
-    loop busy with the previous press, they do not take it: it goes to the
-    background handler, or waits until a listener takes it.
+    loop busy with the previous press, they do not take it: it waits until
+    one of them resumes, and goes to the background handler once none of
+    them listens any more. Presses made while the app is in the background
+    go to the background handler; the run they start also takes the presses
+    that were waiting.
 - Presses work on the Lock Screen without unlocking the device. Set
   `requiresUnlock: true` on buttons with consequences, such as cancelling an
   order: iOS asks for Face ID or the passcode first, and Android 12+ asks the
@@ -928,7 +940,7 @@ Future<void> main() async {
 - It must be a top-level or static function with
   `@pragma('vm:entry-point')`, and it has limited time (about 9 seconds on
   Android, 25 seconds on iOS). Presses it did not finish in time come again
-  in the next run.
+  in a later run (see [Buttons](#buttons)).
 - live_updates itself works in the handler. On iOS, other plugins that use
   platform channels need to be registered for the background engine:
 
@@ -2204,14 +2216,19 @@ update.pushTokens.listen((token) => api.registerActivity(update.id, token.hex));
 
 // Or every token in one stream, from the app's start: the push-to-start
 // token and the token of each update, also of updates started by a push or
-// a schedule, with the update's key.
+// a schedule, with the update's key (its id when it has none).
 LiveUpdates.tokens.listen(
-  (token) => api.registerToken(token.type.name, token.key, token.value),
+  (token) => api.registerToken(
+    token.type.name,
+    token.key ?? token.updateId,
+    token.value,
+  ),
 );
 ```
 
 A token is not repeated while it stays the same, so your server can keep
-the latest one per device, key and type.
+the latest one per device, type and key (`updateId` for an update started
+without a key), and drop the token of an update once it ends.
 
 Send pushes with `apns-push-type: liveactivity` and topic
 `<bundle id>.push-type.liveactivity`. `content-state` uses the keys of

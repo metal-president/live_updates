@@ -11,10 +11,11 @@ import 'default_platform_stub.dart'
 /// This interface serves the plugin's own implementations and tests. It is
 /// not covered by the package's stability promise: its methods and their
 /// signatures may change in minor releases. To test code that uses
-/// live_updates, use `FakeLiveUpdates` from `package:live_updates/testing.dart`,
-/// whose public members are covered. Custom implementations should extend
-/// [NoopLiveUpdatesPlatform], so methods added with a default keep them
-/// compiling.
+/// live_updates, use `FakeLiveUpdates` from `package:live_updates/testing.dart`:
+/// the members it adds are covered (listed in the package's
+/// `doc/testing.md`), the methods of this interface that it implements are
+/// not. Custom implementations should extend [NoopLiveUpdatesPlatform], so
+/// methods added with a default keep them compiling.
 // When adding a method, also implement it in FakeLiveUpdates
 // (lib/src/testing/fake_live_updates.dart), which extends this class.
 abstract class LiveUpdatesPlatform {

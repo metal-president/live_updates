@@ -263,10 +263,12 @@ Interface Guidelines for Live Activities and Android's
   `endAll(forgetDismissed: true)`, or a remote `start` for the key comes;
   remote `update` payloads for it are ignored. On iOS it lasts while the
   system lists the dismissed activity, or until
-  `endAll(forgetDismissed: true)`. The plugin cannot always tell a
-  dismissal from other ends there: an activity that ended without the app
-  (for example by a push `end`, or while the app was not running) and is no
-  longer shown counts as dismissed too, also for `endAll()`. A remote
+  `endAll(forgetDismissed: true)`. An activity that ended without the app
+  (for example by a push `end`) and then left the screen is not a
+  dismissal if the app saw it ended: while running, or when it starts or
+  comes to the foreground. One that ended and left the screen while the app
+  did not run cannot be told from a dismissal and counts as one, also for
+  `endAll()`. A remote
   `start` (or an iOS push-to-start) shows it again: send one only for a new
   activity.
 - Keep `shortCriticalText` under 7 characters (see
@@ -1083,15 +1085,17 @@ final pending = await LiveUpdates.scheduled();
   time in the future replaces a pending schedule with the same key, the
   plugin cancels the old schedule and retries; if the retry fails, it throws
   and restores the old schedule if the limit allows (check with
-  `findScheduled`). `push` works as for `start`: with
+  `findScheduled`). `push` works as for `start`, except that a schedule
+  cannot join a broadcast channel: `LiveUpdatePush.channel` throws a
+  `LiveUpdateException` (`unsupported`), as Apple documents only token
+  pushes for scheduled activities ([source][ios-request-start]). With
   `LiveUpdatePush.token` the activity's push token is issued only once it
-  starts, and with `LiveUpdatePush.channel` it receives the channel's
-  broadcasts from its start. If an update with the key is running at that
-  time, the system shows both until the app runs; the plugin then ends the
-  older one. If none is running and the user dismissed one with the key,
-  the plugin ends the new one instead once the app runs, as
-  `startOrUpdate` shows nothing then. In tests the activity started 3 to 4
-  seconds after the requested time. Turning off Live Activities for the app in Settings blocks new
+  starts. If an update with the key is running at that time, the system
+  shows both until the app runs; the plugin then ends the older one. If
+  none is running and the user dismissed one with the key, the plugin ends
+  the new one instead once the app runs, as `startOrUpdate` shows nothing
+  then. In tests the activity started 3 to 4 seconds after the requested
+  time. Turning off Live Activities for the app in Settings blocks new
   requests but does not cancel a schedule made before: in tests (iOS 27.2)
   it still started at its time, with its alert and sound. Call
   `cancelAllScheduled()` when the user opts out in your app.
@@ -2257,8 +2261,9 @@ final update = await LiveUpdates.start(
   `update` / `end` pushes to them;
   [`tool/send_push.dart`](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/tool/send_push.dart)
   `apns-channel` and `apns-broadcast` show both requests.
-- Broadcasts cannot start activities. Start locally (or schedule) with
-  `LiveUpdatePush.channel`, or send a push-to-start with
+- Broadcasts cannot start activities. Start locally with
+  `LiveUpdatePush.channel` (a schedule cannot join a channel), or send a
+  push-to-start with
   `input-push-channel` so the started activity joins the channel.
 - An activity receives either its own pushes (`LiveUpdatePush.token`) or a
   channel's broadcasts. `LiveUpdatePush.channel` throws a
@@ -2275,7 +2280,7 @@ Deliver a data message and pass it to `LiveUpdates.handleRemotePayload`:
 | `live_updates_id` | Your id for the update (used by later messages) |
 | `live_updates_content` | Content as a JSON string, same keys as above |
 | `live_updates_dismiss_after` | Optional, seconds to keep final content on `end` (at most and by default 4 hours, like `dismissAfter` of `LiveUpdate.end`) |
-| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds since 1970 (a number or its text; fractions are dropped), like `aps.timestamp` on iOS |
+| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds (not milliseconds) since 1970 (a number or its text; fractions are dropped), like `aps.timestamp` on iOS |
 
 The content can also select [custom layouts](#android-notes).
 
@@ -2289,7 +2294,9 @@ sent them:
   of the app, a swipe, a timeout), a message sent in the same second as the
   one applied last, or before it, is dropped too.
 - Only your server's times are compared, so the clock of the device does
-  not matter. Messages without a timestamp apply as they arrive.
+  not matter. Messages without a timestamp apply as they arrive, and so do
+  ones whose timestamp is not a number of seconds (a value after the year
+  5000, such as milliseconds, is ignored with a warning in the log).
 - A late `start` still shows the update if no message with a timestamp was
   applied for that id before the app ended it or the user dismissed it. To
   end an update for sure, also send an `end` from your server.

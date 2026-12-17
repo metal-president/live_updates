@@ -148,14 +148,14 @@ JSON encoded once more.
   notification as it is.
 - An `update` for an update that is not shown (ended, or dismissed by the
   user) is ignored; send `start` to show it again.
-- `live_updates_timestamp` is the current time in seconds, as `timestamp`
-  on iOS. Messages can arrive late or out of order: the plugin drops one
-  sent before the message it applied last for that id, and, once the app
-  or the user changed the update since, one sent in the same second too.
-  Without it, messages apply as they arrive. A late `start` still shows an
-  update that the app ended or the user dismissed if no message with a
-  timestamp was applied to it before, so also send an `end` from your
-  server when the update is over.
+- `live_updates_timestamp` is the current time in seconds (not
+  milliseconds), as `timestamp` on iOS. Messages can arrive late or out of
+  order: the plugin drops one sent before the message it applied last for
+  that id, and, once the app or the user changed the update since, one
+  sent in the same second too. Without it, messages apply as they arrive.
+  A late `start` still shows an update that the app ended or the user
+  dismissed if no message with a timestamp was applied to it before, so
+  also send an `end` from your server when the update is over.
 
 ## iOS envelope
 

@@ -85,12 +85,13 @@ stricter), so `LiveUpdates.active()`, `find()`,
   `LiveUpdateState.stale`; new content with a later (or no) `endAt` makes
   it active again.
 - `schedule` with a time that is not in the future shows the update now.
-  Pass `clock` (a `DateTime Function()`) to the constructor to set what
-  "now" is. The fake reads it only when content is shown or a schedule is
-  made or moved, so moving its time forward changes nothing by itself. To test what
-  happens later, call `simulateState(id, LiveUpdateState.stale)` (the
-  update reaches `endAt`) or `simulateScheduleDue(key)` (a schedule's time
-  comes).
+  With `LiveUpdatePush.channel` it throws a `LiveUpdateException`
+  (`unsupported`), as on iOS. Pass `clock` (a `DateTime Function()`) to
+  the constructor to set what "now" is. The fake reads it only when
+  content is shown or a schedule is made or moved, so moving its time
+  forward changes nothing by itself. To test what happens later, call
+  `simulateState(id, LiveUpdateState.stale)` (the update reaches `endAt`)
+  or `simulateScheduleDue(key)` (a schedule's time comes).
 
 Ids are opaque (`fake-1`, ...) and differ from keys, as on iOS (on
 Android a keyed update's id is its key), so find keyed updates by key.

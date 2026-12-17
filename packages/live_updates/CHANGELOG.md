@@ -23,16 +23,19 @@
 - **Breaking:** `start`, `startOrUpdate` and `schedule` take
   `push: LiveUpdatePush` instead of `pushUpdates` and `iosChannelId`:
   `pushUpdates: true` becomes `push: LiveUpdatePush.token`, and
-  `iosChannelId: id` becomes `push: LiveUpdatePush.channel(id)`. A schedule
-  can now join a broadcast channel too (iOS 26+).
+  `iosChannelId: id` becomes `push: LiveUpdatePush.channel(id)`. A
+  schedule cannot join a broadcast channel: `schedule` with
+  `LiveUpdatePush.channel` throws `unsupported` on iOS.
 - **Breaking:** `LiveUpdates.startOrUpdate` returns `LiveUpdate?`: `null`
   when the user dismissed the live update with that key, which is not
   shown again (before, it returned the dismissed update).
 - **Breaking:** `LiveUpdates.endAll()` keeps the keys the user dismissed,
   so `startOrUpdate` still shows nothing for them (on iOS also for an
-  activity that ended without the app and is no longer shown, which the
-  plugin cannot always tell from a dismissal). `endAll(forgetDismissed:
-  true)` forgets them too, for example at logout.
+  activity that ended without the app and left the screen while the app
+  did not run, which the plugin cannot tell from a dismissal; one the app
+  saw ended, also when it starts or comes to the foreground, does not
+  count). `endAll(forgetDismissed: true)` forgets them too, for example at
+  logout.
 - **Breaking:** `LiveUpdate.update` of an update that ended, that the user
   dismissed or that the system no longer lists throws a
   `LiveUpdateException` with the new reason `LiveUpdateFailure.ended`
@@ -53,7 +56,8 @@
   are removed; `LiveUpdateAlert(iosSound: 'name.caf')` plays a sound file
   of the app bundle on iOS. Android alerts when the content has an
   `alert`; remote payloads no longer use `androidAlert` (send `"alert": {}`
-  to alert on Android, leave it out to stay silent).
+  to alert on Android, leave it out to stay silent). Android schedules made
+  with an earlier version alert as they would have.
 - **Breaking:** the deprecated `IosLiveUpdateOptions.extra` and
   `extraImages` are removed: use `LiveUpdateContent.extra` and
   `extraImages`, which Android reads too.
@@ -141,6 +145,7 @@
   `FakeScheduledLiveUpdate.push` replace `pushUpdates` and `iosChannelId`;
   recorded calls have a `push` argument, and `endAll` records
   `forgetDismissed` (the recorded calls are listed in `doc/testing.md`).
+  `schedule` with `LiveUpdatePush.channel` throws `unsupported`, as on iOS.
 
 ## 0.7.6
 

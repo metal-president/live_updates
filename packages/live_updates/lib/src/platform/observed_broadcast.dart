@@ -4,13 +4,14 @@ import 'dart:async';
 /// someone listens.
 ///
 /// Native code keeps the queue: it hands Dart only the presses of the keys
-/// (update ids) that current listeners want, or all of them while an
-/// unfiltered listener exists. Other presses stay queued natively and the
-/// background action handler runs for them, so nothing waits in memory here.
-/// A press is taken when a listener that is not paused gets it: a paused
-/// listener (such as an `await for` loop whose body runs) counts as not
-/// listening until it resumes, so a press does not wait only in its buffer,
-/// where it would be lost if it stopped. While another listener of the press
+/// (update ids) that current listeners take, or all of them while an
+/// unfiltered listener takes presses. Presses that no listener wants stay
+/// queued natively and the background action handler runs them, so nothing
+/// waits in memory here. A press is taken when a listener that is not paused
+/// gets it. A paused listener (such as an `await for` loop whose body runs)
+/// holds its presses: they wait in the native queue, not in its buffer
+/// (where they would be lost if it stopped), and not for the background
+/// handler, until it resumes or stops. While another listener of the press
 /// is not paused, a paused one gets it in its buffer too, as with any
 /// broadcast stream.
 class ObservedBroadcast<T> {
@@ -27,11 +28,18 @@ class ObservedBroadcast<T> {
   final String Function(T event) keyOf;
 
   /// Connects the native observer, which calls `add` for every event of
-  /// `keys` (`null`: all).
-  final void Function(void Function(T event) add, Set<String>? keys) attach;
+  /// `keys` (`null`: all) and keeps the events of `held` (`null`: all)
+  /// queued, also from the background handler.
+  final void Function(
+    void Function(T event) add,
+    Set<String>? keys,
+    Set<String>? held,
+  )
+  attach;
 
-  /// Tells native code which keys Dart takes (`null`: all).
-  final void Function(Set<String>? keys) setFilter;
+  /// Tells native code which keys Dart takes (`null`: all) and which it
+  /// holds (`null`: all), keeping their events queued for it.
+  final void Function(Set<String>? keys, Set<String>? held) setFilter;
 
   /// Disconnects the native observer.
   final void Function() detach;
@@ -54,26 +62,30 @@ class ObservedBroadcast<T> {
 
   /// The keys of the listeners that take presses now (`null`: all). Paused
   /// listeners take none.
-  Set<String>? get _keys {
-    final active = _listeners.where((l) => !l.paused);
-    return active.any((l) => l.key == null)
-        ? null
-        : {for (final l in active) l.key!};
-  }
+  Set<String>? get _keys => _keysOf(_listeners.where((l) => !l.paused));
+
+  /// The keys of the paused listeners (`null`: all): their presses wait
+  /// natively until they resume or stop.
+  Set<String>? get _heldKeys => _keysOf(_listeners.where((l) => l.paused));
+
+  static Set<String>? _keysOf(Iterable<_Listener<Object?>> listeners) =>
+      listeners.any((l) => l.key == null)
+      ? null
+      : {for (final l in listeners) l.key!};
 
   void _addListener(_Listener<T> listener) {
     _listeners.add(listener);
     if (!_attached) {
       _attached = true;
-      attach(_deliver, _keys);
+      attach(_deliver, _keys, _heldKeys);
     } else {
-      setFilter(_keys);
+      setFilter(_keys, _heldKeys);
     }
   }
 
   void _setPaused(_Listener<T> listener, bool paused) {
     listener.paused = paused;
-    if (_attached) setFilter(_keys);
+    if (_attached) setFilter(_keys, _heldKeys);
   }
 
   void _removeListener(_Listener<T> listener) {
@@ -83,7 +95,7 @@ class ObservedBroadcast<T> {
       _attached = false;
       detach();
     } else {
-      setFilter(_keys);
+      setFilter(_keys, _heldKeys);
     }
   }
 
@@ -131,7 +143,8 @@ class ObservedBroadcast<T> {
         .where((l) => l.key == null || l.key == key)
         .toList();
     if (targets.every((l) => l.paused)) {
-      // Its listeners left or paused while the press was on its way.
+      // Its listeners left or paused while the press was on its way: it
+      // waits natively (held for a paused one).
       requeue([event]);
       return;
     }

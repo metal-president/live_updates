@@ -8,6 +8,29 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'models.dart';
 
+/// A time limit for preparing the images of one call (all downloads and
+/// resizing), counted from when it is created.
+class ImageDeadline {
+  /// A limit of [limit] from now.
+  ImageDeadline([this.limit = ImageStore.prepareTimeout])
+    : _watch = Stopwatch()..start();
+
+  /// The whole time allowed.
+  final Duration limit;
+  final Stopwatch _watch;
+
+  /// The downloads of this call by URL, so an image used twice in one call
+  /// (such as the same logo as the image and the ended image) is
+  /// downloaded once.
+  final _downloads = <Uri, Future<Uint8List>>{};
+
+  /// The time left (zero once it passed).
+  Duration get left {
+    final left = limit - _watch.elapsed;
+    return left.isNegative ? Duration.zero : left;
+  }
+}
+
 /// Writes [LiveUpdateImage]s as small PNG files into a directory the native
 /// side can read, and returns their file names.
 class ImageStore {
@@ -29,17 +52,29 @@ class ImageStore {
   /// Time allowed for connecting and for each read of a download.
   static const downloadTimeout = Duration(seconds: 15);
 
+  /// Time allowed for preparing the images of one call: all downloads and
+  /// resizing. Shorter than the time a call holds the calls after it (10
+  /// s), so that a slow download fails rather than lets a later call run
+  /// first.
+  static const prepareTimeout = Duration(seconds: 8);
+
   /// Stores [image] and returns the file name relative to [directory].
   ///
   /// [keepUntil] protects the file from clean-up until [maxAge] after that
   /// time, for content that is shown later (a scheduled live update).
-  Future<String> store(LiveUpdateImage image, {DateTime? keepUntil}) async {
+  /// Throws a [LiveUpdateException] when downloading or resizing the image
+  /// does not finish before [deadline].
+  Future<String> store(
+    LiveUpdateImage image, {
+    DateTime? keepUntil,
+    ImageDeadline? deadline,
+  }) async {
     if (image.maxDimension <= 0) {
       throw LiveUpdateException(
         'maxDimension must be positive, got ${image.maxDimension}',
       );
     }
-    final source = await _load(image);
+    final source = await _load(image, deadline);
     final name = '$prefix${_hash(source, image.maxDimension)}.png';
     final file = File('${directory.path}/$name');
     // The modification time is when the file may be cleaned up (plus
@@ -52,7 +87,16 @@ class ImageStore {
       }
     } else {
       directory.createSync(recursive: true);
-      final png = await _scaleToPng(source, image.maxDimension);
+      final scaling = _scaleToPng(source, image.maxDimension);
+      final Uint8List png;
+      try {
+        png = deadline == null
+            ? await scaling
+            : await scaling.timeout(deadline.left);
+      } on TimeoutException {
+        scaling.ignore();
+        throw const LiveUpdateException('Image resizing timed out');
+      }
       // Written under a temporary name and renamed, so native code never
       // reads a partly written file (two stores of one image may overlap).
       final temp = File(
@@ -66,7 +110,10 @@ class ImageStore {
     return name;
   }
 
-  static Future<Uint8List> _load(LiveUpdateImage image) async {
+  static Future<Uint8List> _load(
+    LiveUpdateImage image,
+    ImageDeadline? deadline,
+  ) async {
     if (image.bytes case final bytes?) return bytes;
     if (image.filePath case final path?) return File(path).readAsBytes();
     if (image.assetName case final name?) {
@@ -74,10 +121,34 @@ class ImageStore {
       return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     }
     final url = image.url!;
+    if (deadline == null) return _get(url, null);
+    return deadline._downloads[url] ??= _get(url, deadline);
+  }
+
+  /// Downloads [url] before [deadline].
+  static Future<Uint8List> _get(Uri url, ImageDeadline? deadline) async {
     if (url.scheme != 'https') {
-      throw LiveUpdateException('Only https image URLs are allowed: $url');
+      throw LiveUpdateException(
+        'Only https image URLs are allowed: ${_shown(url)}',
+      );
     }
     final client = HttpClient()..connectionTimeout = downloadTimeout;
+    final download = _download(client, url);
+    try {
+      return deadline == null
+          ? await download
+          : await download.timeout(deadline.left);
+    } on TimeoutException {
+      download.ignore();
+      throw LiveUpdateException('Image download timed out: ${_shown(url)}');
+    } finally {
+      // Also stops a download cut off by the deadline.
+      client.close(force: true);
+    }
+  }
+
+  /// Downloads [url] with [client], following https redirects.
+  static Future<Uint8List> _download(HttpClient client, Uri url) async {
     try {
       var target = url;
       HttpClientResponse response;
@@ -91,31 +162,41 @@ class ImageStore {
         await response.drain<void>();
         target = target.resolve(location);
         if (redirects >= 3 || target.scheme != 'https') {
-          throw LiveUpdateException('Image redirect not allowed: $target');
+          throw LiveUpdateException(
+            'Image redirect not allowed: ${_shown(target)}',
+          );
         }
       }
       if (response.statusCode != HttpStatus.ok) {
         throw LiveUpdateException(
-          'Image download failed (${response.statusCode}): $url',
+          'Image download failed (${response.statusCode}): ${_shown(url)}',
         );
       }
       if (response.contentLength > maxDownloadBytes) {
-        throw LiveUpdateException('Image is too large: $url');
+        throw LiveUpdateException('Image is too large: ${_shown(url)}');
       }
       final builder = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(downloadTimeout)) {
         builder.add(chunk);
         if (builder.length > maxDownloadBytes) {
-          throw LiveUpdateException('Image is too large: $url');
+          throw LiveUpdateException('Image is too large: ${_shown(url)}');
         }
       }
       return builder.takeBytes();
     } on TimeoutException {
-      throw LiveUpdateException('Image download timed out: $url');
-    } finally {
-      client.close(force: true);
+      throw LiveUpdateException('Image download timed out: ${_shown(url)}');
     }
   }
+
+  /// [url] for an error message: without its query, fragment and user
+  /// info, which can hold a signature or a password that apps must not
+  /// log.
+  static String _shown(Uri url) => Uri(
+    scheme: url.scheme,
+    host: url.host,
+    port: url.hasPort ? url.port : null,
+    path: url.path,
+  ).toString();
 
   static Future<Uint8List> _scaleToPng(Uint8List source, int max) async {
     final buffer = await ui.ImmutableBuffer.fromUint8List(source);

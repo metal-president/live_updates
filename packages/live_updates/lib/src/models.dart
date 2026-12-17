@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:meta/meta.dart';
 
 import 'content_check.dart';
+import 'log_id.dart';
 
 // All model classes are `final` so that new optional fields can be added in
 // minor releases without breaking code that would otherwise implement them.
@@ -825,8 +826,9 @@ final class LiveUpdateActionEvent {
   int get hashCode => Object.hash(id, updateId, actionId, key, pressedAt);
 
   @override
-  // The key may be your own id, such as an order number: keep it out of logs.
-  String toString() => 'LiveUpdateActionEvent($updateId, $actionId)';
+  // The key may be your own id, such as an order number: keep it out of logs
+  // (on Android it is the update id of an update started with a key).
+  String toString() => 'LiveUpdateActionEvent(${logId(updateId)}, $actionId)';
 }
 
 /// A tap on a live update, outside its buttons ([LiveUpdates.onTap],
@@ -857,8 +859,9 @@ final class LiveUpdateTap {
   int get hashCode => Object.hash(updateId, key, route);
 
   @override
-  // The key and route may hold your own ids: keep them out of logs.
-  String toString() => 'LiveUpdateTap($updateId)';
+  // The key and route may hold your own ids: keep them out of logs (on
+  // Android the key is the update id of an update started with a key).
+  String toString() => 'LiveUpdateTap(${logId(updateId)})';
 }
 
 /// An icon for [LiveUpdateContent.icon], [IosLiveUpdateOptions.icon],
@@ -977,7 +980,11 @@ final class LiveUpdateImage {
       url = null;
 
   /// An image downloaded over HTTPS when the update is posted (redirects
-  /// must stay on HTTPS).
+  /// must stay on HTTPS). The images of one call, downloads and resizing
+  /// together, have 8 seconds: a slower download fails the call with a
+  /// [LiveUpdateException] (an image of [LiveUpdateContent.extraImages] is
+  /// left out instead). For a slow source, download the image yourself and
+  /// pass it with [LiveUpdateImage.file] or [LiveUpdateImage.memory].
   const LiveUpdateImage.network(Uri this.url, {this.maxDimension = 256})
     : assert(maxDimension > 0, 'maxDimension must be positive'),
       assetName = null,
@@ -2225,9 +2232,13 @@ final class LiveUpdateToken {
   int get hashCode => Object.hash(type, value, updateId, key);
 
   @override
-  // Tokens are credentials for pushing to this device: keep them out of logs.
-  String toString() =>
-      'LiveUpdateToken(${type.name}${updateId == null ? '' : ', $updateId'})';
+  // Tokens are credentials for pushing to this device: keep them out of
+  // logs, and the key too (on Android it is the update id of an update
+  // started with a key).
+  String toString() {
+    final id = updateId;
+    return 'LiveUpdateToken(${type.name}${id == null ? '' : ', ${logId(id)}'})';
+  }
 }
 
 /// Why a [LiveUpdateException] was thrown, in terms shared by both

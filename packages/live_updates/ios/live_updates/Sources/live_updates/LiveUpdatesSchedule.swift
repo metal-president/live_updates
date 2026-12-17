@@ -26,7 +26,8 @@ extension LiveUpdatesBridge {
 
   /// Schedules `json` to start with `key` at `at` (epoch seconds), replacing
   /// the schedule with that key. A time that is not in the future starts or
-  /// updates it now. `completion` receives an error or `nil`.
+  /// updates it now. `completion` receives an error or `nil`. Runs after
+  /// the calls for that key made before it (`inOrder`).
   static func scheduleFromDart(
     _ key: String, json: String, at: Double, completion: @escaping (NSError?) -> Void
   ) {
@@ -42,7 +43,7 @@ extension LiveUpdatesBridge {
             + "when it is due instead."))
     }
     guard #available(iOS 26.0, *) else { return completion(scheduleUnavailableError) }
-    Task { @MainActor in
+    inOrder(orderKey(key: key)) { @MainActor in
       do {
         try await scheduleNow(key, json: json, at: Date(timeIntervalSince1970: at))
         completion(nil)
@@ -53,12 +54,13 @@ extension LiveUpdatesBridge {
   }
 
   /// Moves the schedule with `key` to `at`, with `json` as its content when
-  /// given (the push setting of the schedule is kept).
+  /// given (the push setting of the schedule is kept). Runs after the calls
+  /// for that key made before it (`inOrder`).
   static func rescheduleFromDart(
     _ key: String, json: String?, at: Double, completion: @escaping (NSError?) -> Void
   ) {
     guard #available(iOS 26.0, *) else { return completion(scheduleUnavailableError) }
-    Task { @MainActor in
+    inOrder(orderKey(key: key)) { @MainActor in
       do {
         guard let activity = pendingActivity(key) else {
           return completion(failure(.other, "No live update is scheduled with this key."))
@@ -98,19 +100,21 @@ extension LiveUpdatesBridge {
     return String(decoding: data, as: UTF8.self)
   }
 
-  /// Cancels the schedule with `key`, if any.
+  /// Cancels the schedule with `key`, if any, after the calls for that key
+  /// made before it (`inOrder`).
   static func cancelScheduledFromDart(_ key: String, completion: @escaping () -> Void) {
     guard #available(iOS 26.0, *) else { return completion() }
-    Task { @MainActor in
+    inOrder(orderKey(key: key)) { @MainActor in
       await cancelPending(key)
       completion()
     }
   }
 
-  /// Cancels every scheduled activity that has not started.
+  /// Cancels every scheduled activity that has not started, after all
+  /// calls made before it (`afterAll`).
   static func cancelAllScheduledFromDart(_ completion: @escaping () -> Void) {
     guard #available(iOS 26.0, *) else { return completion() }
-    Task { @MainActor in
+    afterAll { @MainActor _ in
       for activity in Activity<LiveUpdatesAttributes>.activities where isPending(activity) {
         await endPending(activity)
       }
@@ -249,14 +253,44 @@ extension LiveUpdatesBridge {
     }
   }
 
+  /// Handles the schedules with `key` that started and that their watchers
+  /// did not handle yet (`scheduleStarted`), so that a `startOrUpdate` right
+  /// after one started updates it, not the activity it replaces.
+  @available(iOS 26.0, *)
+  @MainActor
+  static func settleStartedSchedules(of key: String) async {
+    let schedules = storedSchedules
+    for activity in Activity<LiveUpdatesAttributes>.activities
+    where activity.attributes.key == key && schedules[activity.id] != nil
+      && (activity.activityState == .active || activity.activityState == .stale)
+    {
+      await scheduleStarted(activity.id, key: key)
+    }
+  }
+
+  /// Runs of `scheduleStarted` in progress, by activity id.
+  @MainActor private static var scheduleStarts: [String: Task<Void, Never>] = [:]
+
   /// The scheduled activity `id` started: like `startOrUpdate`, it replaces
   /// a running or ended activity with the same key, so the older ones are
   /// ended and removed. If the user dismissed one with that key and none is
   /// running, the new one is removed instead, as `startOrUpdate` would not
-  /// show it.
+  /// show it. Handled once: a call while it runs waits for it, and a call
+  /// after it (its schedule is no longer stored) does nothing.
   @available(iOS 26.0, *)
   @MainActor
   private static func scheduleStarted(_ id: String, key: String) async {
+    if let running = scheduleStarts[id] { return await running.value }
+    guard storedSchedules[id] != nil else { return }
+    let task = Task { @MainActor in await handleScheduleStart(id, key: key) }
+    scheduleStarts[id] = task
+    await task.value
+    scheduleStarts.removeValue(forKey: id)
+  }
+
+  @available(iOS 26.0, *)
+  @MainActor
+  private static func handleScheduleStart(_ id: String, key: String) async {
     // A dismissal whose `dismissed` state is still on its way decides first.
     // The stored schedule stays meanwhile, so the new activity is not taken
     // for a start that shows the key again (forgetKeysShownAgain).

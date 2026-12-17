@@ -185,18 +185,31 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     : _clock = clock ?? DateTime.now {
     _actions = ObservedBroadcast<LiveUpdateActionEvent>(
       keyOf: (e) => e.updateId,
-      attach: (add, keys) {
+      attach: (add, keys, held) {
         _deliverAction = add;
         _actionKeys = keys;
+        _heldKeys = held;
         scheduleMicrotask(_deliverQueuedActions);
       },
-      setFilter: (keys) {
+      setFilter: (keys, held) {
         _actionKeys = keys;
+        _heldKeys = held;
         scheduleMicrotask(_deliverQueuedActions);
       },
-      detach: () => _deliverAction = null,
-      // They were pressed before anything queued since.
-      requeue: (presses) => _queuedActions.insertAll(0, presses),
+      detach: () {
+        _deliverAction = null;
+        _heldKeys = const {};
+        scheduleMicrotask(_deliverQueuedActions);
+      },
+      // In the order they were pressed, as on both platforms.
+      requeue: (presses) {
+        for (final press in presses) {
+          final at = _queuedActions.indexWhere(
+            (p) => p.pressedAt.isAfter(press.pressedAt),
+          );
+          _queuedActions.insert(at < 0 ? _queuedActions.length : at, press);
+        }
+      },
     );
     // Connects the streams now, so events simulated before anything listens
     // are kept for the first listener, as on a device.
@@ -256,6 +269,8 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   late final ObservedBroadcast<LiveUpdateActionEvent> _actions;
   void Function(LiveUpdateActionEvent press)? _deliverAction;
   Set<String>? _actionKeys;
+  // Updates whose presses wait for a paused listener (null: all).
+  Set<String>? _heldKeys = const {};
   final _queuedActions = <LiveUpdateActionEvent>[];
   final _backgroundActions = <LiveUpdateActionEvent>[];
   // Presses of buttons that open the app: they never go to the background
@@ -342,9 +357,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       List.unmodifiable(_schedules.values.toList()..sort(_byTime));
 
   /// Button presses that no listener took, oldest first: presses of buttons
-  /// that open the app ([LiveUpdateAction.opensApp]), and others while no
-  /// background action handler was registered. Each goes to the first
-  /// listener that takes it.
+  /// that open the app ([LiveUpdateAction.opensApp]), presses that wait for
+  /// a paused listener (such as an `await for` loop busy with the previous
+  /// press), and others while no background action handler was registered.
+  /// Each goes to the first listener that takes it.
   List<LiveUpdateActionEvent> get queuedActions =>
       List.unmodifiable(_queuedActions);
 
@@ -391,13 +407,18 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// [LiveUpdate.actions]) took it.
   ///
   /// Otherwise, as on a device, the background action handler runs it when
-  /// one is registered (see [backgroundActions]); without one, and always
-  /// for a button that opens the app ([LiveUpdateAction.opensApp]), it is
-  /// queued (see [queuedActions]) and goes to the first listener that takes
-  /// it, before any later press. As on a device, only the latest 5 presses
+  /// one is registered (see [backgroundActions]); without one, while the
+  /// only listeners that want it are paused, and always for a button that
+  /// opens the app ([LiveUpdateAction.opensApp]), it is queued (see
+  /// [queuedActions]) and goes to the first listener that takes it, before
+  /// any later press. As on a device, only the latest 5 presses
   /// of an update's buttons that open the app wait, and they are dropped
   /// when the update is no longer shown (dismissed, removed or ended by
   /// [LiveUpdates.endAll]).
+  ///
+  /// Called by a listener while it gets an earlier press, it returns whether
+  /// a listener takes presses of [updateId] at that moment; the press comes
+  /// after the presses that were waiting.
   ///
   /// Throws a [StateError] unless the update is running and its content
   /// has a button with [actionId] ([LiveUpdateContent.actions]), and when
@@ -426,14 +447,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       key: update.key,
       pressedAt: _clock(),
     );
-    _deliverQueuedActions();
-    if (_takes(updateId)) {
-      _deliverAction!(press);
-      return true;
-    }
+    // After the presses that wait, in order.
+    _queuedActions.add(press);
     if (action.opensApp) {
       _openAppPresses.add(press.id);
-      _queuedActions.add(press);
       // Only the latest few of an update wait, as on both platforms.
       final waiting = [
         for (final p in _queuedActions)
@@ -443,12 +460,16 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
         _queuedActions.remove(waiting[i]);
         _openAppPresses.remove(waiting[i].id);
       }
-    } else {
-      (_backgroundHandler != null ? _backgroundActions : _queuedActions).add(
-        press,
-      );
     }
-    return false;
+    if (_deliveringActions) {
+      // Pressed while a listener gets an earlier press: the running
+      // delivery hands this one out after the presses before it.
+      return _takes(updateId);
+    }
+    _deliverQueuedActions();
+    final taken = _takenPresses.remove(press.id);
+    _takenPresses.clear();
+    return taken;
   }
 
   /// The system or the user changes the state of the live update [id], for
@@ -921,17 +942,43 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       _deliverAction != null &&
       (_actionKeys == null || _actionKeys!.contains(updateId));
 
-  /// Hands queued presses to the listeners that now take them, in order.
+  bool _holds(String updateId) =>
+      _deliverAction != null &&
+      (_heldKeys == null || _heldKeys!.contains(updateId));
+
+  // Presses handed to a listener while simulateAction runs (it returns
+  // whether its press was taken).
+  final _takenPresses = <String>{};
+  var _deliveringActions = false;
+
+  /// Hands queued presses to the listeners that now take them, in order,
+  /// and those that no listener wants to the background action handler.
+  /// Each leaves the queue just before it goes, so a press simulated while
+  /// a listener gets one (an awaited `first` resumes inside the delivery)
+  /// comes after the rest.
   void _deliverQueuedActions() {
-    final queued = List.of(_queuedActions);
-    _queuedActions.clear();
-    for (final press in queued) {
-      if (_takes(press.updateId)) {
-        _openAppPresses.remove(press.id);
-        _deliverAction!(press);
-      } else {
-        _queuedActions.add(press);
+    if (_deliveringActions) return; // The running loop gets to it.
+    _deliveringActions = true;
+    try {
+      var i = 0;
+      while (i < _queuedActions.length) {
+        final press = _queuedActions[i];
+        if (_takes(press.updateId)) {
+          _queuedActions.removeAt(i);
+          _openAppPresses.remove(press.id);
+          _takenPresses.add(press.id);
+          _deliverAction!(press);
+        } else if (_backgroundHandler != null &&
+            !_openAppPresses.contains(press.id) &&
+            !_holds(press.updateId)) {
+          _queuedActions.removeAt(i);
+          _backgroundActions.add(press);
+        } else {
+          i++;
+        }
       }
+    } finally {
+      _deliveringActions = false;
     }
   }
 

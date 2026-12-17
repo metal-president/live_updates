@@ -291,6 +291,10 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// <code>startOrUpdate</code> still does not show their keys, unless
   /// <code>forgetDismissed</code>: their keys are forgotten, and ending them makes them
   /// count as ended by the app.
+  /// Runs after all calls that came before it (<code>afterAll</code>): it ends what
+  /// runs when it is called and what those calls show, not what a start
+  /// that does not wait for it (<code>start</code>, a push or a schedule) shows
+  /// meanwhile, as on Android.
   static void endAll(
     bool forgetDismissed, {
     required objc.ObjCBlock<ffi.Void Function()> completion,
@@ -437,20 +441,24 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
 
   /// Calls <code>handler</code> with every press of <code>activityIds</code> (<code>nil</code>: all) as JSON:
   /// <code>{"id","update","action","key","at","openApp"}</code>, including presses
-  /// queued while Dart was not listening; other presses stay queued for the
-  /// background handler.
+  /// queued while Dart was not listening. Presses of <code>heldIds</code> (<code>nil</code>: all,
+  /// empty: none) wait, while the app is active, for a paused listener to
+  /// resume; other presses stay queued for the background handler.
   static void observeActions(
     objc.ObjCBlock<ffi.Void Function(objc.NSString)> handler, {
     objc.NSArray? activityIds,
+    objc.NSArray? heldIds,
     required int engineId,
   }) {
     final _$$ref = handler.ref;
     final _$$ref$1 = activityIds?.ref;
-    _objc_msgSend_jgfbgg(
+    final _$$ref$2 = heldIds?.ref;
+    _objc_msgSend_ak5jfi(
       _class_LiveUpdatesBridge,
-      _sel_observeActions_activityIds_engineId_,
+      _sel_observeActions_activityIds_heldIds_engineId_,
       _$$ref.pointer,
       _$$ref$1?.pointer ?? ffi.nullptr,
+      _$$ref$2?.pointer ?? ffi.nullptr,
       engineId,
     );
   }
@@ -599,16 +607,21 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     return objc.NSString.fromPointer($ret, retain: true, release: true);
   }
 
-  /// Limits the presses Dart takes to those of <code>activityIds</code> (<code>nil</code>: all).
+  /// Limits the presses Dart takes to those of <code>activityIds</code> (<code>nil</code>: all),
+  /// and those that wait for it to those of <code>heldIds</code> (<code>nil</code>: all, empty:
+  /// none).
   static void setActionFilter(
     objc.NSArray? activityIds, {
+    objc.NSArray? heldIds,
     required int engineId,
   }) {
     final _$$ref = activityIds?.ref;
-    _objc_msgSend_1m7prh1(
+    final _$$ref$1 = heldIds?.ref;
+    _objc_msgSend_3g89zf(
       _class_LiveUpdatesBridge,
-      _sel_setActionFilter_engineId_,
+      _sel_setActionFilter_heldIds_engineId_,
       _$$ref?.pointer ?? ffi.nullptr,
+      _$$ref$1?.pointer ?? ffi.nullptr,
       engineId,
     );
   }
@@ -1999,25 +2012,6 @@ final _objc_msgSend_1lhpu4m = objc.msgSendPointer
         ffi.Pointer<ffi.Pointer<objc.ObjCObjectImpl>>,
       )
     >();
-final _objc_msgSend_1m7prh1 = objc.msgSendPointer
-    .cast<
-      ffi.NativeFunction<
-        ffi.Void Function(
-          ffi.Pointer<objc.ObjCObjectImpl>,
-          ffi.Pointer<objc.ObjCSelector>,
-          ffi.Pointer<objc.ObjCObjectImpl>,
-          ffi.Int64,
-        )
-      >
-    >()
-    .asFunction<
-      void Function(
-        ffi.Pointer<objc.ObjCObjectImpl>,
-        ffi.Pointer<objc.ObjCSelector>,
-        ffi.Pointer<objc.ObjCObjectImpl>,
-        int,
-      )
-    >();
 final _objc_msgSend_1ocak7a = objc.msgSendPointer
     .cast<
       ffi.NativeFunction<
@@ -2069,6 +2063,27 @@ final _objc_msgSend_1sotr3r = objc.msgSendPointer
         ffi.Pointer<objc.ObjCObjectImpl>,
       )
     >();
+final _objc_msgSend_3g89zf = objc.msgSendPointer
+    .cast<
+      ffi.NativeFunction<
+        ffi.Void Function(
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Pointer<objc.ObjCSelector>,
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Int64,
+        )
+      >
+    >()
+    .asFunction<
+      void Function(
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        ffi.Pointer<objc.ObjCSelector>,
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        int,
+      )
+    >();
 final _objc_msgSend_3hfsut = objc.msgSendPointer
     .cast<
       ffi.NativeFunction<
@@ -2107,6 +2122,29 @@ final _objc_msgSend_91o635 = objc.msgSendPointer
         ffi.Pointer<objc.ObjCSelector>,
       )
     >();
+final _objc_msgSend_ak5jfi = objc.msgSendPointer
+    .cast<
+      ffi.NativeFunction<
+        ffi.Void Function(
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Pointer<objc.ObjCSelector>,
+          ffi.Pointer<objc.ObjCBlockImpl>,
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Int64,
+        )
+      >
+    >()
+    .asFunction<
+      void Function(
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        ffi.Pointer<objc.ObjCSelector>,
+        ffi.Pointer<objc.ObjCBlockImpl>,
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        int,
+      )
+    >();
 final _objc_msgSend_f167m6 = objc.msgSendPointer
     .cast<
       ffi.NativeFunction<
@@ -2122,27 +2160,6 @@ final _objc_msgSend_f167m6 = objc.msgSendPointer
         ffi.Pointer<objc.ObjCObjectImpl>,
         ffi.Pointer<objc.ObjCSelector>,
         ffi.Pointer<objc.ObjCBlockImpl>,
-      )
-    >();
-final _objc_msgSend_jgfbgg = objc.msgSendPointer
-    .cast<
-      ffi.NativeFunction<
-        ffi.Void Function(
-          ffi.Pointer<objc.ObjCObjectImpl>,
-          ffi.Pointer<objc.ObjCSelector>,
-          ffi.Pointer<objc.ObjCBlockImpl>,
-          ffi.Pointer<objc.ObjCObjectImpl>,
-          ffi.Int64,
-        )
-      >
-    >()
-    .asFunction<
-      void Function(
-        ffi.Pointer<objc.ObjCObjectImpl>,
-        ffi.Pointer<objc.ObjCSelector>,
-        ffi.Pointer<objc.ObjCBlockImpl>,
-        ffi.Pointer<objc.ObjCObjectImpl>,
-        int,
       )
     >();
 final _objc_msgSend_o762yo = objc.msgSendPointer
@@ -2239,9 +2256,8 @@ late final _sel_markBackgroundEngine_ = objc.registerName(
   "markBackgroundEngine:",
 );
 late final _sel_new = objc.registerName("new");
-late final _sel_observeActions_activityIds_engineId_ = objc.registerName(
-  "observeActions:activityIds:engineId:",
-);
+late final _sel_observeActions_activityIds_heldIds_engineId_ = objc
+    .registerName("observeActions:activityIds:heldIds:engineId:");
 late final _sel_observeActivities_engineId_ = objc.registerName(
   "observeActivities:engineId:",
 );
@@ -2263,8 +2279,8 @@ late final _sel_schedule_json_at_completion_ = objc.registerName(
   "schedule:json:at:completion:",
 );
 late final _sel_scheduledJson = objc.registerName("scheduledJson");
-late final _sel_setActionFilter_engineId_ = objc.registerName(
-  "setActionFilter:engineId:",
+late final _sel_setActionFilter_heldIds_engineId_ = objc.registerName(
+  "setActionFilter:heldIds:engineId:",
 );
 late final _sel_setBackgroundActionHandler_handler_ = objc.registerName(
   "setBackgroundActionHandler:handler:",

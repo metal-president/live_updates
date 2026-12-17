@@ -45,7 +45,7 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   // came when a press is handed back.
   late final _actions = ObservedBroadcast<(LiveUpdateActionEvent, String)>(
     keyOf: (e) => e.$1.updateId,
-    attach: (add, keys) => LiveUpdatesBridge.observeActions(
+    attach: (add, keys, held) => LiveUpdatesBridge.observeActions(
       LiveUpdatesBridge$ActionListener.implement(
         $LiveUpdatesBridge$ActionListener(
           onAction: (p) {
@@ -57,9 +57,13 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
       ),
       _engineId,
       _jList(keys),
+      _jList(held),
     ),
-    setFilter: (keys) =>
-        LiveUpdatesBridge.setActionFilter(_engineId, _jList(keys)),
+    setFilter: (keys, held) => LiveUpdatesBridge.setActionFilter(
+      _engineId,
+      _jList(keys),
+      _jList(held),
+    ),
     detach: () => LiveUpdatesBridge.unobserveActions(_engineId),
     requeue: (events) => LiveUpdatesBridge.requeueActions(
       JArray.of(JString.type, [for (final (_, json) in events) _j(json)]),

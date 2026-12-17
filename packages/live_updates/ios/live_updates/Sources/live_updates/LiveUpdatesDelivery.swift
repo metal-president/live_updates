@@ -45,6 +45,7 @@ extension LiveUpdatesBridge {
       if actionEngine == engineId {
         actionHandler = nil
         actionFilter = nil
+        actionHeld = []
         if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
       }
     }
@@ -501,6 +502,10 @@ extension LiveUpdatesBridge {
   /// Activities whose presses Dart takes; `nil` for all (`onAction`). Other
   /// presses stay queued for the background handler.
   private static var actionFilter: Set<String>?
+  /// Activities whose presses wait for a paused Dart listener (`nil` for
+  /// all, empty for none): while the app is active they stay queued for it,
+  /// not for the background handler.
+  private static var actionHeld: Set<String>? = []
   private static var actionEngine: Int64 = 0
   /// The most queued presses of buttons that open the app, per activity.
   private static let maxOpenAppPresses = 5
@@ -510,23 +515,28 @@ extension LiveUpdatesBridge {
 
   /// Implements `observeActions` (on the main thread).
   static func observeActionsFromDart(
-    _ handler: @escaping (String) -> Void, activityIds: [String]?, engineId: Int64
+    _ handler: @escaping (String) -> Void, activityIds: [String]?, heldIds: [String]?,
+    engineId: Int64
   ) {
     onMain {
       startWatching()
       actionHandler = handler
       actionEngine = engineId
       actionFilter = activityIds.map(Set.init)
+      actionHeld = heldIds.map(Set.init)
       drainActions()
       if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
     }
   }
 
   /// Implements `setActionFilter` (on the main thread).
-  static func setActionFilterFromDart(_ activityIds: [String]?, engineId: Int64) {
+  static func setActionFilterFromDart(
+    _ activityIds: [String]?, heldIds: [String]?, engineId: Int64
+  ) {
     onMain {
       guard actionEngine == engineId else { return }
       actionFilter = activityIds.map(Set.init)
+      actionHeld = heldIds.map(Set.init)
       drainActions()
       if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
     }
@@ -566,6 +576,7 @@ extension LiveUpdatesBridge {
       guard actionEngine == engineId else { return }
       actionHandler = nil
       actionFilter = nil
+      actionHeld = []
       if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
     }
   }
@@ -604,15 +615,41 @@ extension LiveUpdatesBridge {
     return filter.contains(info.activity)
   }
 
-  /// Whether the background handler runs `press`: Dart does not take it,
-  /// and its button does not open the app (those wait for Dart).
+  /// Whether `press` waits for a paused Dart listener of the app, which
+  /// gets it when it resumes. Only while the app is active, as for
+  /// `dartTakes`.
+  private static func dartHolds(_ press: String) -> Bool {
+    guard actionHandler != nil, UIApplication.shared.applicationState == .active,
+      let info = pressInfo(press)
+    else { return false }
+    guard let held = actionHeld else { return true }
+    return held.contains(info.activity)
+  }
+
+  /// Whether the background handler runs `press`: Dart does not take it or
+  /// hold it, and its button does not open the app (those wait for Dart).
   private static func forBackground(_ press: String) -> Bool {
-    !dartTakes(press) && !(pressInfo(press)?.openApp ?? false)
+    !dartTakes(press) && !dartHolds(press) && !(pressInfo(press)?.openApp ?? false)
+  }
+
+  /// Whether `press` is for the background handler and no run took it yet.
+  private static func untakenForBackground(_ press: String) -> Bool {
+    forBackground(press) && attempts(of: press) == 0
+  }
+
+  /// How many runs took `press` (0 for one no run took).
+  private static func attempts(of press: String) -> Int {
+    (pressFields(press)?["attempts"] as? NSNumber)?.intValue ?? 0
   }
 
   /// Whether presses wait for the background handler.
   static var hasQueuedBackgroundActions: Bool {
     pendingActions.contains(where: forBackground)
+  }
+
+  /// Whether presses that no run took wait for the background handler.
+  static var hasUntakenBackgroundActions: Bool {
+    pendingActions.contains(where: untakenForBackground)
   }
 
   /// Hands Dart the queued presses it takes; the rest stay queued.
@@ -636,8 +673,9 @@ extension LiveUpdatesBridge {
       case let state = activity.content.state,
       state.actions.contains(where: { $0.id == actionId })
     else { return 0 }
+    let id = UUID().uuidString
     var fields: [String: Any] = [
-      "id": UUID().uuidString, "update": activityId, "action": actionId,
+      "id": id, "update": activityId, "action": actionId,
       "at": Int64(Date().timeIntervalSince1970 * 1000), "openApp": openApp,
     ]
     fields["key"] = activity.attributes.key
@@ -660,9 +698,81 @@ extension LiveUpdatesBridge {
       }
       return 0
     }
-    guard hasQueuedBackgroundActions, startBackgroundHandler().boolValue else { return 0 }
-    // The intent waits until a run took this press: the next take.
-    return NSNumber(value: takeCount + 1)
+    // The intent waits until a run took this press.
+    let takes = noteWaitingIntent(id)
+    guard takes > 0, startBackgroundHandler().boolValue else {
+      waitingIntents.removeValue(forKey: id)
+      return 0
+    }
+    return NSNumber(value: takes)
+  }
+
+  /// An intent that waits for a run of the background handler to take its
+  /// press: until a `LiveUpdatesBackgroundDone` whose `takes` is at least
+  /// `takes`, and a run should end by `deadline`.
+  struct WaitingIntent {
+    let takes: Int
+    let deadline: Date
+  }
+
+  /// The intents of this process that wait for a run, by the id of their
+  /// press. (Internal for tests.)
+  static var waitingIntents: [String: WaitingIntent] = [:]
+
+  /// How long after its press a run should end for an intent that waits:
+  /// the intent stops waiting after 30 s.
+  static let intentWait: TimeInterval = 25
+
+  /// Notes that the intent of the queued press `id` waits for a run to take
+  /// it, and returns the `takes` it waits for, or 0 when the background
+  /// handler does not run the press (Dart took it, or holds it). Runs take
+  /// the presses no run took first, in the order they were queued.
+  static func noteWaitingIntent(_ id: String, now: Date = Date()) -> Int {
+    let untaken = pendingActions.filter(untakenForBackground)
+    guard let place = untaken.firstIndex(where: { pressId($0) == id }) else { return 0 }
+    let takes = takeCount + place + 1
+    waitingIntents[id] = WaitingIntent(takes: takes, deadline: now + intentWait)
+    return takes
+  }
+
+  /// The waiting intents of presses that no run took yet.
+  private static var intentsOfUntakenPresses: [WaitingIntent] {
+    let untaken = Set(pendingActions.filter(untakenForBackground).compactMap(pressId))
+    return waitingIntents.filter { untaken.contains($0.key) }.map { $0.value }
+  }
+
+  /// Whether a run that ended starts again: after the handler finished, for
+  /// presses still queued for it; after a timeout, only for presses no run
+  /// took (one the handler did not finish in time would likely time out
+  /// again at once, so it waits for a later run).
+  static func runsAgain(timedOut: Bool) -> Bool {
+    timedOut ? hasUntakenBackgroundActions : hasQueuedBackgroundActions
+  }
+
+  /// The `takes` to post as a run ends and another starts: it ends the
+  /// waits of the intents whose presses were taken (handled, or queued again
+  /// for a later run), not of those whose presses no run took yet, which
+  /// wait for the new run.
+  static func takesBeforeNextRun() -> Int {
+    let waiting = intentsOfUntakenPresses
+    let taken = Set(waitingIntents.keys).subtracting(
+      pendingActions.filter(untakenForBackground).compactMap(pressId))
+    for id in taken { waitingIntents.removeValue(forKey: id) }
+    return min(takeCount, waiting.map { $0.takes - 1 }.min() ?? Int.max)
+  }
+
+  /// Forgets the waiting intents: a `takes` of `Int.max` ended their waits.
+  static func forgetWaitingIntents() { waitingIntents = [:] }
+
+  /// How long a run may take: at most `limit`, and no longer than the
+  /// intents waiting for presses no run took have left, but at least
+  /// `minimum`. Presses it does not finish in time are queued again, for a
+  /// later run.
+  static func runTime(
+    limit: TimeInterval, minimum: TimeInterval, now: Date = Date()
+  ) -> TimeInterval {
+    let left = intentsOfUntakenPresses.map { $0.deadline.timeIntervalSince(now) }
+    return min(limit, max(minimum, left.min() ?? limit))
   }
 
   /// How many presses of buttons that open the app have waited for a Dart
@@ -709,8 +819,9 @@ extension LiveUpdatesBridge {
   static var inFlightRecovered = false
 
   /// Implements `takeQueuedAction` (on the main thread): the oldest press
-  /// for the background handler, kept in `actionsInFlight` until
-  /// `queuedActionHandled`, or `nil` when none is left.
+  /// for the background handler that no run took, else the oldest one a run
+  /// did not finish, kept in `actionsInFlight` until `queuedActionHandled`,
+  /// or `nil` when none is left.
   static func takeQueuedActionFromDart() -> String? {
     guard Thread.isMainThread else {
       return DispatchQueue.main.sync { takeQueuedActionFromDart() }
@@ -720,7 +831,9 @@ extension LiveUpdatesBridge {
     var pending = pendingActions
     let count = pending.count
     defer { if pending.count != count { pendingActions = pending } }
-    while let index = pending.firstIndex(where: forBackground) {
+    while let index = pending.firstIndex(where: untakenForBackground)
+      ?? pending.firstIndex(where: forBackground)
+    {
       let press = pending.remove(at: index)
       // A malformed press is dropped.
       guard

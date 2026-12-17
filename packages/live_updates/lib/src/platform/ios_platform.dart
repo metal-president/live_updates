@@ -60,16 +60,20 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   // came when a press is handed back.
   late final _actions = ObservedBroadcast<(LiveUpdateActionEvent, String)>(
     keyOf: (e) => e.$1.updateId,
-    attach: (add, keys) => LiveUpdatesBridge.observeActions(
+    attach: (add, keys, held) => LiveUpdatesBridge.observeActions(
       ObjCBlock_ffiVoid_NSString.listener((e) {
         final json = e.toDartString();
         if (parsePress(json) case final press?) add((press, json));
       }),
       activityIds: _nsList(keys),
+      heldIds: _nsList(held),
       engineId: _engineId,
     ),
-    setFilter: (keys) =>
-        LiveUpdatesBridge.setActionFilter(_nsList(keys), engineId: _engineId),
+    setFilter: (keys, held) => LiveUpdatesBridge.setActionFilter(
+      _nsList(keys),
+      heldIds: _nsList(held),
+      engineId: _engineId,
+    ),
     detach: () => LiveUpdatesBridge.unobserveActions(_engineId),
     requeue: (events) => LiveUpdatesBridge.requeueActions(
       objc.NSArray.of([for (final (_, json) in events) json.toNSString()]),

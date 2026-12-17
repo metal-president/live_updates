@@ -1127,7 +1127,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   static final _id_observeActions = _class.staticMethodId(
     r'observeActions',
-    r'(Lcom/t_tech_app/live_updates/LiveUpdatesBridge$ActionListener;J[Ljava/lang/String;)V',
+    r'(Lcom/t_tech_app/live_updates/LiveUpdatesBridge$ActionListener;J[Ljava/lang/String;[Ljava/lang/String;)V',
   );
 
   static final _observeActions =
@@ -1141,6 +1141,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
                     jni$_.Pointer<jni$_.Void>,
                     jni$_.Int64,
                     jni$_.Pointer<jni$_.Void>,
+                    jni$_.Pointer<jni$_.Void>,
                   )
                 >,
               )
@@ -1153,34 +1154,40 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
               jni$_.Pointer<jni$_.Void>,
               core$_.int,
               jni$_.Pointer<jni$_.Void>,
+              jni$_.Pointer<jni$_.Void>,
             )
           >();
 
-  /// from: `static public void observeActions(com.t_tech_app.live_updates.LiveUpdatesBridge$ActionListener listener, long engineId, java.lang.String[] updateIds)`
+  /// from: `static public void observeActions(com.t_tech_app.live_updates.LiveUpdatesBridge$ActionListener listener, long engineId, java.lang.String[] updateIds, java.lang.String[] heldIds)`
   ///
   /// Calls {@code listener} with presses of {@code updateIds} ({@code null}: all) while the app is
-  /// in the foreground, starting with queued ones in order. Other presses stay queued for the
-  /// background handler, except presses of buttons that open the app, which wait for a listener.
+  /// in the foreground, starting with queued ones in order. Presses of {@code heldIds} ({@code
+  /// null}: all) wait queued for it (see \#setActionFilter). Other presses stay queued for
+  /// the background handler, except presses of buttons that open the app, which wait for a
+  /// listener.
   static void observeActions(
     LiveUpdatesBridge$ActionListener listener,
     core$_.int engineId,
     jni$_.JArray<jni$_.JString?>? updateIds,
+    jni$_.JArray<jni$_.JString?>? heldIds,
   ) {
     final _$$classRef = _class.reference;
     final _$listener = listener.reference;
     final _$updateIds = updateIds?.reference ?? jni$_.jNullReference;
+    final _$heldIds = heldIds?.reference ?? jni$_.jNullReference;
     _observeActions(
       _$$classRef.pointer,
       _id_observeActions.pointer,
       _$listener.pointer,
       engineId,
       _$updateIds.pointer,
+      _$heldIds.pointer,
     ).check();
   }
 
   static final _id_setActionFilter = _class.staticMethodId(
     r'setActionFilter',
-    r'(J[Ljava/lang/String;)V',
+    r'(J[Ljava/lang/String;[Ljava/lang/String;)V',
   );
 
   static final _setActionFilter =
@@ -1189,7 +1196,13 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
               jni$_.JThrowablePtr Function(
                 jni$_.Pointer<jni$_.Void>,
                 jni$_.JMethodIDPtr,
-                jni$_.VarArgs<(jni$_.Int64, jni$_.Pointer<jni$_.Void>)>,
+                jni$_.VarArgs<
+                  (
+                    jni$_.Int64,
+                    jni$_.Pointer<jni$_.Void>,
+                    jni$_.Pointer<jni$_.Void>,
+                  )
+                >,
               )
             >
           >('globalEnv_CallStaticVoidMethod')
@@ -1199,23 +1212,29 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
               jni$_.JMethodIDPtr,
               core$_.int,
               jni$_.Pointer<jni$_.Void>,
+              jni$_.Pointer<jni$_.Void>,
             )
           >();
 
-  /// from: `static public void setActionFilter(long engineId, java.lang.String[] updateIds)`
+  /// from: `static public void setActionFilter(long engineId, java.lang.String[] updateIds, java.lang.String[] heldIds)`
   ///
-  /// Limits the presses Dart takes to those of {@code updateIds} ({@code null}: all).
+  /// Limits the presses Dart takes to those of {@code updateIds} ({@code null}: all). While the app
+  /// is in the foreground, presses of {@code heldIds} ({@code null}: all) that Dart does not take
+  /// stay queued for it, not for the background handler: their listeners are paused.
   static void setActionFilter(
     core$_.int engineId,
     jni$_.JArray<jni$_.JString?>? updateIds,
+    jni$_.JArray<jni$_.JString?>? heldIds,
   ) {
     final _$$classRef = _class.reference;
     final _$updateIds = updateIds?.reference ?? jni$_.jNullReference;
+    final _$heldIds = heldIds?.reference ?? jni$_.jNullReference;
     _setActionFilter(
       _$$classRef.pointer,
       _id_setActionFilter.pointer,
       engineId,
       _$updateIds.pointer,
+      _$heldIds.pointer,
     ).check();
   }
 
@@ -1424,8 +1443,11 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// from: `static public java.lang.String takeQueuedAction()`
   /// The returned object must be released after use, by calling the [release] method.
   ///
-  /// Takes the oldest queued press for the background handler, as JSON (as ActionListener
-  /// gets presses), or {@code null} when none is left. It is kept until \#queuedActionHandled: a press whose run stops before that is queued again (see \#requeueActionsInFlight).
+  /// Takes the oldest queued press for the background handler that it never took, else the oldest
+  /// one it took before (a press whose handler keeps running too long does not hold up the others),
+  /// as JSON (as ActionListener gets presses), or {@code null} when none is left. It is
+  /// kept until \#queuedActionHandled: a press whose run stops before that is queued again
+  /// (see \#requeueActionsInFlight).
   static jni$_.JString? takeQueuedAction() {
     final _$$classRef = _class.reference;
     return _takeQueuedAction(

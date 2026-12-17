@@ -273,12 +273,13 @@ public final class LiveUpdatesBridge: NSObject {
   /// user dismissed the activity with that key (nothing is shown).
   ///
   /// Runs on the main actor so that concurrent calls for one key cannot both
-  /// request an activity (the lookup and `request` happen without suspending).
+  /// request an activity (the lookup and `request` happen without suspending),
+  /// and after the calls for that key made before it (`inOrder`).
   @objc public static func startOrUpdate(
     _ key: String, json: String, completion: @escaping (String?, NSError?) -> Void
   ) {
     guard #available(iOS 16.2, *) else { return completion(nil, unavailableError) }
-    Task { @MainActor in
+    inOrder(orderKey(key: key)) {
       do {
         // No id: the user dismissed the activity with that key.
         completion(try await startOrUpdateNow(key, payload: try Payload.decode(json)), nil)
@@ -382,9 +383,10 @@ public final class LiveUpdatesBridge: NSObject {
   /// `"known"`, the ids of the other activities with the key that the
   /// dismissal covers (listed and not running when it was noted, or ended
   /// because of it). iOS drops a dismissed activity from its list at once,
-  /// so the plugin keeps it from the `dismissed` state it receives: while
-  /// the app runs, and while it is suspended (the system wakes it for that).
-  /// A dismissal while the app was terminated is not reported. An entry
+  /// so the plugin keeps it from the `dismissed` state it receives while the
+  /// app runs. A dismissal while the app was terminated is not reported, and
+  /// one while it was suspended may not be if it is terminated before it
+  /// runs again (not documented). An entry
   /// stays until the app ends one of its updates, calls
   /// `endAll(forgetDismissed: true)`, or, for a key, another activity with
   /// the key appears (such as by a push-to-start, see
@@ -410,11 +412,11 @@ public final class LiveUpdatesBridge: NSObject {
       // moves to the end as the newest.
       let earlier = all.remove(at: index)
       let ids = (earlier["ids"] as? [String] ?? []).filter { $0 != id } + [id]
-      let covered = Set(earlier["known"] as? [String] ?? []).union(known)
-      entry = ["key": key, "ids": ids, "known": covered.filter { !ids.contains($0) }.sorted()]
+      let covered = (earlier["known"] as? [String] ?? []) + known
+      entry = ["key": key, "ids": ids, "known": knownIds(covered.filter { !ids.contains($0) })]
     } else if let key {
       entry["key"] = key
-      entry["known"] = known.filter { $0 != id }
+      entry["known"] = knownIds(known.filter { $0 != id })
     }
     all.removeAll { ($0["ids"] as? [String] ?? []).contains(id) }
     all.append(entry)
@@ -439,8 +441,28 @@ public final class LiveUpdatesBridge: NSObject {
     dismissed = dismissed.map {
       guard $0["key"] as? String == key else { return $0 }
       var entry = $0
-      entry["known"] = (entry["known"] as? [String] ?? []) + [id]
+      entry["known"] = knownIds((entry["known"] as? [String] ?? []) + [id])
       return entry
+    }
+  }
+
+  /// The activities that a key's dismissal covers are kept up to this many,
+  /// beyond it only while the system lists them: an unlisted one cannot
+  /// show the key again.
+  static let maxKnownIds = 64
+
+  /// `ids` (oldest first) with each once, at its newest place. Past
+  /// `maxKnownIds`, the oldest that the system no longer lists go first.
+  private static func knownIds(_ ids: [String]) -> [String] {
+    var seen = Set<String>()
+    let unique = Array(ids.reversed().filter { seen.insert($0).inserted }.reversed())
+    guard unique.count > maxKnownIds, #available(iOS 16.2, *) else { return unique }
+    let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
+    var excess = unique.count - maxKnownIds
+    return unique.filter { id in
+      guard excess > 0, !listed.contains(id) else { return true }
+      excess -= 1
+      return false
     }
   }
 
@@ -687,7 +709,7 @@ public final class LiveUpdatesBridge: NSObject {
     _ id: String, json: String, completion: @escaping (NSError?) -> Void
   ) {
     guard #available(iOS 16.2, *) else { return completion(unavailableError) }
-    Task {
+    inOrder(orderKey(id: id)) {
       do {
         let payload = try Payload.decode(json)
         guard let activity = find(id) else {
@@ -711,7 +733,7 @@ public final class LiveUpdatesBridge: NSObject {
     completion: @escaping (NSError?) -> Void
   ) {
     guard #available(iOS 16.2, *) else { return completion(nil) }
-    Task {
+    inOrder(orderKey(id: id)) {
       do {
         let finalContent = try json.map { try Payload.decode($0).content }
         // Ending an update the user dismissed lets its key show again, as on
@@ -914,7 +936,17 @@ public final class LiveUpdatesBridge: NSObject {
   }
 
   /// Removes and returns the queued presses for the background handler.
+  /// Used to drop them when the handler is gone.
   @objc public static func takeQueuedActions() -> [String] { takeQueuedActionsFromDart() }
+
+  /// Takes the oldest press queued for the background handler, as JSON, or
+  /// `nil` when none is left. It is kept until `queuedActionHandled`: a
+  /// press whose run stops before that is queued again, for a few runs.
+  @objc public static func takeQueuedAction() -> String? { takeQueuedActionFromDart() }
+
+  /// Called by the background handler when it finished the press `id` from
+  /// `takeQueuedAction` (also when it threw): it does not run again.
+  @objc public static func queuedActionHandled(_ id: String) { queuedActionHandledFromDart(id) }
 
   /// Called by the Dart background action handler before it takes presses:
   /// its engine gets no starts or taps kept for the app (also when the app
@@ -965,6 +997,86 @@ public final class LiveUpdatesBridge: NSObject {
   @available(iOS 16.2, *)
   static func find(_ id: String) -> Activity<LiveUpdatesAttributes>? {
     Activity<LiveUpdatesAttributes>.activities.first { $0.id == id }
+  }
+
+  // MARK: - Call order
+
+  /// The calls that change one update, by its key (else its id), run one
+  /// after another in the order they came, also from different engines:
+  /// the Dart queues of the app's engine and of the background handler's do
+  /// not see each other.
+  private static let orderLock = NSLock()
+  private static var orderTails: [String: Task<Void, Never>] = [:]
+
+  static func orderKey(key: String) -> String { "key:" + key }
+
+  @available(iOS 16.2, *)
+  static func orderKey(id: String) -> String {
+    find(id)?.attributes.key.map(orderKey(key:)) ?? "id:" + id
+  }
+
+  /// Runs `work` after the calls with `key` that came before it; one that
+  /// takes longer than `limit` seconds no longer holds it.
+  @discardableResult
+  static func inOrder(
+    _ key: String, waitingAtMost limit: TimeInterval = 10,
+    _ work: @escaping () async -> Void
+  ) -> Task<Void, Never> {
+    orderLock.lock()
+    defer { orderLock.unlock() }
+    let previous = orderTails[key]
+    let task = Task {
+      if let previous { await waitAtMost(previous, seconds: limit) }
+      await work()
+    }
+    orderTails[key] = task
+    Task {
+      await task.value
+      forgetOrderTail(key, task)
+    }
+    return task
+  }
+
+  private static func forgetOrderTail(_ key: String, _ task: Task<Void, Never>) {
+    orderLock.lock()
+    defer { orderLock.unlock() }
+    if orderTails[key] == task { orderTails.removeValue(forKey: key) }
+  }
+
+  /// Waits until `task` finished, at most `seconds`.
+  private static func waitAtMost(_ task: Task<Void, Never>, seconds: TimeInterval) async {
+    let once = ResumeOnce()
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+      once.set(done)
+      Task {
+        await task.value
+        once.resume()
+      }
+      Task {
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+        once.resume()
+      }
+    }
+  }
+}
+
+/// Resumes a continuation once, for whichever caller comes first.
+private final class ResumeOnce: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<Void, Never>?
+
+  func set(_ continuation: CheckedContinuation<Void, Never>) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.continuation = continuation
+  }
+
+  func resume() {
+    lock.lock()
+    let continuation = self.continuation
+    self.continuation = nil
+    lock.unlock()
+    continuation?.resume()
   }
 }
 

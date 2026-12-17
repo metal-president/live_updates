@@ -522,6 +522,17 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     );
   }
 
+  /// Called by the background handler when it finished the press <code>id</code> from
+  /// <code>takeQueuedAction</code> (also when it threw): it does not run again.
+  static void queuedActionHandled(objc.NSString id) {
+    final _$$ref = id.ref;
+    _objc_msgSend_xtuoz7(
+      _class_LiveUpdatesBridge,
+      _sel_queuedActionHandled_,
+      _$$ref.pointer,
+    );
+  }
+
   /// Queues presses again that reached Dart but no listener took (it
   /// stopped listening in the meantime), for a listener that takes them or
   /// the background handler.
@@ -641,7 +652,8 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// <code>completion</code> receives the activity id, an error, or neither when the
   /// user dismissed the activity with that key (nothing is shown).
   /// Runs on the main actor so that concurrent calls for one key cannot both
-  /// request an activity (the lookup and <code>request</code> happen without suspending).
+  /// request an activity (the lookup and <code>request</code> happen without suspending),
+  /// and after the calls for that key made before it (<code>inOrder</code>).
   static void startOrUpdate(
     objc.NSString key, {
     required objc.NSString json,
@@ -691,7 +703,21 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
         : objc.NSString.fromPointer($ret, retain: true, release: true);
   }
 
+  /// Takes the oldest press queued for the background handler, as JSON, or
+  /// <code>nil</code> when none is left. It is kept until <code>queuedActionHandled</code>: a
+  /// press whose run stops before that is queued again, for a few runs.
+  static objc.NSString? takeQueuedAction() {
+    final $ret = _objc_msgSend_151sglz(
+      _class_LiveUpdatesBridge,
+      _sel_takeQueuedAction,
+    );
+    return $ret.address == 0
+        ? null
+        : objc.NSString.fromPointer($ret, retain: true, release: true);
+  }
+
   /// Removes and returns the queued presses for the background handler.
+  /// Used to drop them when the handler is gone.
   static objc.NSArray takeQueuedActions() {
     final $ret = _objc_msgSend_151sglz(
       _class_LiveUpdatesBridge,
@@ -2226,6 +2252,9 @@ late final _sel_observeTokens_engineId_ = objc.registerName(
   "observeTokens:engineId:",
 );
 late final _sel_openSettings_ = objc.registerName("openSettings:");
+late final _sel_queuedActionHandled_ = objc.registerName(
+  "queuedActionHandled:",
+);
 late final _sel_requeueActions_ = objc.registerName("requeueActions:");
 late final _sel_reschedule_json_at_completion_ = objc.registerName(
   "reschedule:json:at:completion:",
@@ -2246,6 +2275,7 @@ late final _sel_startOrUpdate_json_completion_ = objc.registerName(
 late final _sel_start_error_ = objc.registerName("start:error:");
 late final _sel_stateForId_ = objc.registerName("stateForId:");
 late final _sel_stateForKey_ = objc.registerName("stateForKey:");
+late final _sel_takeQueuedAction = objc.registerName("takeQueuedAction");
 late final _sel_takeQueuedActions = objc.registerName("takeQueuedActions");
 late final _sel_unobserveActions_ = objc.registerName("unobserveActions:");
 late final _sel_update_json_completion_ = objc.registerName(

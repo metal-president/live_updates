@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'buffered_broadcast.dart';
+
 /// Lifecycle events from a native observer, as two streams: [events] as they
-/// happen, and [startedIds], which keeps the starts that come before anything
-/// listens for the first listener.
+/// happen, and [startedIds], which keeps the starts until a listener takes
+/// them (see [BufferedBroadcast]).
 ///
 /// The native bridges keep starts from the app's launch until Dart observes
 /// them, so a live update started by a schedule or a push while the app was
@@ -11,15 +13,12 @@ class LifecycleEvents {
   /// Creates the streams. [start] connects the native observer on first use.
   LifecycleEvents(this._start);
 
-  /// The most starts kept while nothing listens to [startedIds].
+  /// The most starts kept while no listener of [startedIds] takes them.
   static const maxKeptStarts = 64;
 
   final void Function(void Function(String id, String event) add) _start;
   final _events = StreamController<(String, String)>.broadcast();
-  late final _started = StreamController<String>.broadcast(
-    onListen: _flushStarts,
-  );
-  final _keptStarts = <String>[];
+  final _starts = BufferedBroadcast<String>(null, maxKeptStarts);
   // Native observers may list a live update again (for example when the
   // observer restarts), so each start is reported once until the update
   // ends: on Android a keyed update keeps its id (the key) when it starts
@@ -37,7 +36,7 @@ class LifecycleEvents {
   /// Ids of live updates that started.
   Stream<String> get startedIds {
     _connect();
-    return _started.stream;
+    return _starts.stream;
   }
 
   void _connect() {
@@ -49,21 +48,10 @@ class LifecycleEvents {
   /// Reports an event of the live update [id].
   void add(String id, String event) {
     if (event == 'started' && _reportedStarts.add(id)) {
-      if (_started.hasListener) {
-        _started.add(id);
-      } else {
-        if (_keptStarts.length == maxKeptStarts) _keptStarts.removeAt(0);
-        _keptStarts.add(id);
-      }
+      _starts.add(id);
     } else if (event == 'ended' || event == 'dismissed') {
       _reportedStarts.remove(id);
     }
     _events.add((id, event));
-  }
-
-  void _flushStarts() {
-    final kept = List.of(_keptStarts);
-    _keptStarts.clear();
-    kept.forEach(_started.add);
   }
 }

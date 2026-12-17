@@ -215,6 +215,21 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   }
 
   @override
+  Future<LiveUpdateActionEvent?> takeQueuedAction() async {
+    LiveUpdatesBridge.markBackgroundEngine(_engineId);
+    // A malformed press is skipped; the platform drops it after a few runs.
+    while (true) {
+      final json = LiveUpdatesBridge.takeQueuedAction()?.toDartString();
+      if (json == null) return null;
+      if (parsePress(json) case final press?) return press;
+    }
+  }
+
+  @override
+  Future<void> queuedActionHandled(String id) async =>
+      LiveUpdatesBridge.queuedActionHandled(id.toNSString());
+
+  @override
   Future<void> backgroundActionsDone() async =>
       LiveUpdatesBridge.backgroundActionsDone();
 

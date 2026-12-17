@@ -105,6 +105,8 @@ extension LiveUpdatesBridge {
     }
     // Presses stored by an older version of the plugin.
     pendingActions = pendingActions.map(upgradedPress)
+    // Presses an earlier process took and did not finish.
+    recoverActionsInFlight()
     guard #available(iOS 16.2, *) else { return }
     noteEndedActivities()
     Activity<LiveUpdatesAttributes>.activities.forEach {
@@ -533,11 +535,29 @@ extension LiveUpdatesBridge {
   /// Implements `requeueActions` (on the main thread).
   static func requeueActionsFromDart(_ presses: [String]) {
     onMain {
-      // In front: they were pressed before anything queued since.
-      pendingActions = presses + pendingActions
+      var pending = pendingActions
+      for press in presses { insertByTime(press, into: &pending) }
+      pendingActions = pending
       drainActions()
       if hasQueuedBackgroundActions { _ = startBackgroundHandler() }
     }
+  }
+
+  /// Puts `press` before the first queued press made after it (in front
+  /// when its time is unknown): presses handed back one at a time, while a
+  /// listener is busy, keep the order they were made in.
+  private static func insertByTime(_ press: String, into queue: inout [String]) {
+    guard let at = pressTime(press) else {
+      queue.insert(press, at: 0)
+      return
+    }
+    let index = queue.firstIndex { (pressTime($0) ?? -.infinity) > at } ?? queue.endIndex
+    queue.insert(press, at: index)
+  }
+
+  /// When `press` was made (milliseconds since 1970), if it says.
+  private static func pressTime(_ press: String) -> Double? {
+    (pressFields(press)?["at"] as? NSNumber)?.doubleValue
   }
 
   /// Implements `unobserveActions` (on the main thread).
@@ -679,6 +699,109 @@ extension LiveUpdatesBridge {
 
   /// How many times the background handler took queued presses.
   static var takeCount = 0
+
+  /// How many runs of the background handler a press gets before it is
+  /// dropped.
+  static let maxPressAttempts = 3
+
+  /// Whether this process queued the presses an earlier one left in flight
+  /// again. (Internal for tests.)
+  static var inFlightRecovered = false
+
+  /// Implements `takeQueuedAction` (on the main thread): the oldest press
+  /// for the background handler, kept in `actionsInFlight` until
+  /// `queuedActionHandled`, or `nil` when none is left.
+  static func takeQueuedActionFromDart() -> String? {
+    guard Thread.isMainThread else {
+      return DispatchQueue.main.sync { takeQueuedActionFromDart() }
+    }
+    recoverActionsInFlight()
+    takeCount += 1
+    var pending = pendingActions
+    let count = pending.count
+    defer { if pending.count != count { pendingActions = pending } }
+    while let index = pending.firstIndex(where: forBackground) {
+      let press = pending.remove(at: index)
+      // A malformed press is dropped.
+      guard
+        let object = try? JSONSerialization.jsonObject(with: Data(press.utf8)),
+        var fields = object as? [String: Any]
+      else { continue }
+      // Stored presses have both; one handed back by Dart may lack them.
+      if (fields["id"] as? String)?.isEmpty != false { fields["id"] = UUID().uuidString }
+      if !(fields["at"] is NSNumber) {
+        fields["at"] = Int64(Date().timeIntervalSince1970 * 1000)
+      }
+      fields["attempts"] = ((fields["attempts"] as? NSNumber)?.intValue ?? 0) + 1
+      guard let taken = jsonString(fields) else { continue }
+      // In flight first: a process that ends in between leaves it in both
+      // places, which the next one merges (see requeueActionsInFlight).
+      actionsInFlight = actionsInFlight + [taken]
+      return taken
+    }
+    return nil
+  }
+
+  /// Implements `queuedActionHandled` (on the main thread): the background
+  /// handler finished the press `id` (also when it threw), so it does not
+  /// run again.
+  static func queuedActionHandledFromDart(_ id: String) {
+    guard Thread.isMainThread else {
+      return DispatchQueue.main.sync { queuedActionHandledFromDart(id) }
+    }
+    let inFlight = actionsInFlight
+    let left = inFlight.filter { pressId($0) != id }
+    if left.count != inFlight.count { actionsInFlight = left }
+    // Queued again meanwhile (its run stopped just as the handler finished).
+    let pending = pendingActions
+    let kept = pending.filter { pressId($0) != id }
+    if kept.count != pending.count { pendingActions = kept }
+  }
+
+  /// Queues the presses a run took and did not finish (it timed out, or its
+  /// process ended) again, after the others, so that a press whose handler
+  /// keeps running too long does not hold up the presses queued since. One
+  /// that ran `maxPressAttempts` times is dropped. The app's Dart listener
+  /// gets the ones it takes at once. On the main thread.
+  static func requeueActionsInFlight() {
+    let inFlight = actionsInFlight
+    guard !inFlight.isEmpty else { return }
+    let pending = pendingActions
+    let queued = Set(pending.compactMap(pressId))
+    var again: [String] = []
+    for press in inFlight {
+      if let id = pressId(press), queued.contains(id) { continue }
+      let attempts = pressFields(press)?["attempts"] as? NSNumber
+      if (attempts?.intValue ?? 0) >= maxPressAttempts {
+        NSLog(
+          "live_updates: A button press was dropped: the background action handler did not "
+            + "finish it in \(maxPressAttempts) runs")
+        continue
+      }
+      again.append(press)
+    }
+    // Queued first: a process that ends in between leaves them in both
+    // places.
+    pendingActions = pending + again
+    actionsInFlight = []
+    drainActions()
+  }
+
+  /// Queues the presses an earlier process left in flight again, once per
+  /// process.
+  static func recoverActionsInFlight() {
+    guard !inFlightRecovered else { return }
+    inFlightRecovered = true
+    requeueActionsInFlight()
+  }
+
+  private static func pressFields(_ press: String) -> [String: Any]? {
+    (try? JSONSerialization.jsonObject(with: Data(press.utf8))) as? [String: Any]
+  }
+
+  private static func pressId(_ press: String) -> String? {
+    pressFields(press)?["id"] as? String
+  }
 
   /// Implements `takeQueuedActions` (on the main thread).
   static func takeQueuedActionsFromDart() -> [String] {

@@ -74,4 +74,14 @@ extension LiveUpdatesBridge {
   }
 
   static let pendingActionsName = "pendingActions"
+
+  /// Presses the background handler took and has not finished, as JSON
+  /// (as `pendingActions`, with `attempts`), oldest first. The bridge reads
+  /// and changes them on the main thread.
+  static var actionsInFlight: [String] {
+    get { storedValue(actionsInFlightName) as? [String] ?? [] }
+    set { store(actionsInFlightName, newValue.isEmpty ? nil : newValue, dropOnFailure: true) }
+  }
+
+  static let actionsInFlightName = "actionsInFlight"
 }

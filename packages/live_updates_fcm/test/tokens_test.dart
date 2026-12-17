@@ -89,6 +89,28 @@ void main() {
     await sub.cancel();
   });
 
+  test(
+    'a late first registration token does not replace a newer one',
+    () async {
+      final first = Completer<String?>();
+      final refresh = StreamController<String>.broadcast();
+      final got = <String>[];
+      final sub = mergeTokens(
+        installationIds: const Stream.empty(),
+        initialRegistrationToken: () => first.future,
+        registrationTokenRefresh: refresh.stream,
+      ).listen((t) => got.add(t.value));
+      await pump();
+      // The token changed before getToken answered with the one before.
+      refresh.add('reg-2');
+      await pump();
+      first.complete('reg-1');
+      await pump();
+      expect(got, ['reg-2']);
+      await sub.cancel();
+    },
+  );
+
   test('toString does not reveal the token', () {
     expect(_activity.toString(), isNot(contains('bb')));
   });

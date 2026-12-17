@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/src/platform/observed_broadcast.dart';
 
@@ -20,7 +22,11 @@ class FakeNative {
     runBackground();
   }
 
+  /// Whether a background handler runs the presses Dart does not take.
+  var backgroundRuns = true;
+
   void runBackground() {
+    if (!backgroundRuns) return;
     final rest = queue.where((p) => !takes(p)).toList();
     queue.removeWhere((p) => !takes(p));
     background.addAll(rest);
@@ -103,6 +109,9 @@ void main() {
     native.queue.addAll([('a', 'x'), ('b', 'y')]);
     final b = <(String, String)>[];
     final sub = native.broadcast.stream('b').listen(b.add);
+    // After the listen call: inside it the press would wait in the
+    // subscription's buffer.
+    await pumpEventQueue();
     expect(b, [('b', 'y')]);
     expect(native.background, [('a', 'x')]);
     await sub.cancel();
@@ -120,6 +129,81 @@ void main() {
     native.press('b', 'z');
     expect(native.background, [('b', 'z')]);
     await subA.cancel();
+  });
+
+  test(
+    'presses that come while an await-for loop is busy are not lost',
+    () async {
+      final got = <(String, String)>[];
+      final busy = Completer<void>();
+      final loop = () async {
+        await for (final press in native.broadcast.stream()) {
+          got.add(press);
+          await busy.future;
+          break;
+        }
+      }();
+      await pumpEventQueue();
+      native.press('a', 'x');
+      await pumpEventQueue();
+      // The loop is busy with the first press when the second comes: it is not
+      // parked in the paused subscription, which the loop then leaves.
+      native.press('b', 'y');
+      busy.complete();
+      await loop;
+      expect(got, [('a', 'x')]);
+      expect(native.background, [('b', 'y')]);
+    },
+  );
+
+  test(
+    'a paused listener gets the presses that waited once it resumes',
+    () async {
+      // No background handler: presses wait in the native queue.
+      native.backgroundRuns = false;
+      final got = <(String, String)>[];
+      final sub = native.broadcast.stream().listen(got.add);
+      sub.pause();
+      native.press('a', 'x');
+      expect(got, isEmpty);
+      expect(native.queue, [('a', 'x')]);
+      sub.resume();
+      await pumpEventQueue();
+      expect(got, [('a', 'x')]);
+      await sub.cancel();
+    },
+  );
+
+  test(
+    'a listener that stops after one press leaves the rest queued',
+    () async {
+      native.handler = null;
+      native.backgroundRuns = false;
+      native.queue.addAll([('a', 'x'), ('a', 'y')]);
+      expect(await native.broadcast.stream().first, ('a', 'x'));
+      // `first` resumes inside the delivery; the rest goes back after it.
+      await pumpEventQueue();
+      expect(native.queue, [('a', 'y')]);
+    },
+  );
+
+  test('a paused listener gets the presses another listener takes', () async {
+    final paused = <(String, String)>[];
+    final active = <(String, String)>[];
+    final subPaused = native.broadcast.stream().listen(paused.add);
+    final subActive = native.broadcast.stream('a').listen(active.add);
+    subPaused.pause();
+    native
+      ..press('a', 'x')
+      ..press('b', 'y');
+    expect(active, [('a', 'x')]);
+    // B's press has no listener that takes it now.
+    expect(native.background, [('b', 'y')]);
+    subPaused.resume();
+    await pumpEventQueue();
+    expect(paused, [('a', 'x')]);
+    await subPaused.cancel();
+    await subActive.cancel();
   });
 
   test('a press that arrives after its listener left is handed back', () async {

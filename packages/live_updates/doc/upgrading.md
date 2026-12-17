@@ -74,7 +74,9 @@ upward, oldest first.
   dismissed keys kept around `endAll` (as suggested for 0.7.0) is no longer
   needed. On iOS the plugin keeps a key when the app is told of the
   dismissal (see the `startOrUpdate` documentation); a dismissal made while
-  the app was terminated is not reported, so that key shows again.
+  the app was terminated is not reported, and one made while it was
+  suspended may not be if it is terminated before it runs again, so that
+  key shows again.
 - **`LiveUpdate.update`** of an update that ended, that the user dismissed
   or that the system no longer lists throws a `LiveUpdateException` with
   the new reason `LiveUpdateFailure.ended` instead of `other`. A `switch`
@@ -89,9 +91,14 @@ upward, oldest first.
   alerts on both platforms; to alert on one only, set it on the content you
   post on that platform. Android schedules made before the upgrade alert
   as they would have.
-- **Android remote messages with an alert:** `androidAlert` is no longer
-  read. The content alerts when it has an `alert` object (`"alert": {}` is
-  enough); leave it out to stay silent.
+- **Android remote messages with an alert:** the content alerts when it
+  has an `alert` object (`"alert": {}` is enough); `"androidAlert": true`
+  without one no longer alerts. To keep an Android update silent, leave
+  `alert` out of the content you send to Android: change the server first,
+  as earlier versions of the app stay silent then too. `"androidAlert":
+  false` still keeps an update silent, so devices that update the app
+  before the server changes do not start alerting; debug builds log a
+  warning for it.
 - **`IosLiveUpdateOptions.extra` and `extraImages`** are removed: move them
   to `LiveUpdateContent.extra` and `extraImages` (Android reads them too,
   for custom layouts).

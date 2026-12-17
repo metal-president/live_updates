@@ -781,9 +781,9 @@ final class LiveUpdateAction {
 /// A press of a [LiveUpdateAction].
 ///
 /// A press is delivered at least once: in rare cases (for example when the
-/// app is stopped while handling it) the same press comes again. Use [id]
-/// to recognize it, such as an idempotency key for a request to your
-/// server.
+/// app is stopped while the background action handler runs it) the same
+/// press comes again. Use [id] to recognize it, such as an idempotency key
+/// for a request to your server.
 @immutable
 final class LiveUpdateActionEvent {
   /// Creates an event.

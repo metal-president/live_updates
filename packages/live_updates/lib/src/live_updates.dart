@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'background.dart';
 import 'diagnostics.dart';
 import 'models.dart';
@@ -342,15 +344,15 @@ abstract final class LiveUpdates {
   /// update), or once a remote `start` (on iOS a push-to-start) shows the
   /// key again. Use a new key for a new activity.
   ///
-  /// iOS tells the app of a dismissal while it runs (in tests also while it
-  /// was suspended in the background); one made while the app was
-  /// terminated is not reported, so the key shows again then. An activity
-  /// that ended without the app (for example by a push `end`) and then left
-  /// the screen counts as dismissed when the app was told only of its
-  /// removal, as the plugin cannot tell the two apart. A push-to-start shows
-  /// the key again once the app sees the new activity: while it runs, or
-  /// when it starts or comes to the foreground while the activity is still
-  /// shown.
+  /// iOS tells the app of a dismissal while it runs. One made while the app
+  /// was terminated is not reported, and one made while it was suspended in
+  /// the background may not be if it is terminated before it runs again:
+  /// then the key shows again. An activity that ended without the app (for
+  /// example by a push `end`) and then left the screen counts as dismissed
+  /// when the app was told only of its removal, as the plugin cannot tell
+  /// the two apart. A push-to-start shows the key again once the app sees
+  /// the new activity: while it runs, or when it starts or comes to the
+  /// foreground while the activity is still shown.
   ///
   /// Throws a [LiveUpdateException] when a new live update cannot be shown,
   /// as [start] does; on Android also when updating a running one while
@@ -411,18 +413,30 @@ abstract final class LiveUpdates {
   /// always delivered here (or to that update's [LiveUpdate.actions]), never
   /// to the background action handler: they wait until the app listens,
   /// however long it takes to start.
+  ///
+  /// A press handed to a listener does not come again, also when the app is
+  /// stopped right after. While the only subscriptions that want a press are
+  /// paused, such as an `await for` loop busy with the previous press, they
+  /// do not take it: it goes to the background action handler, or waits
+  /// until a listener takes it.
   static Stream<LiveUpdateActionEvent> get onAction => _platform.actions();
 
   /// Runs [handler] for button presses made while the app is in the
   /// background or not running: the plugin starts a headless Flutter engine,
-  /// calls [handler] for each press and shuts the engine down. Call it early, for example in `main`, before `runApp`.
+  /// calls [handler] for each press, one at a time, and shuts the engine
+  /// down. Call it early, for example in `main`, before `runApp`.
   ///
   /// [handler] must be a top-level or static function annotated with
   /// `@pragma('vm:entry-point')`. It has a few seconds to finish (the system
-  /// limits background work). It also runs while the app is open for presses
-  /// that no [onAction] (or that update's [LiveUpdate.actions]) listener
-  /// takes. Presses of buttons that open the app ([LiveUpdateAction.opensApp])
-  /// never reach it: they wait for those listeners.
+  /// limits background work). A press whose handler has not returned when
+  /// the run stops (its time is up, or the app is stopped) comes again in the
+  /// next run, at most three runs in all, so use [LiveUpdateActionEvent.id]
+  /// to recognize it; a handler that throws has handled its press.
+  ///
+  /// It also runs while the app is open for presses that no [onAction] (or
+  /// that update's [LiveUpdate.actions]) listener takes. Presses of buttons
+  /// that open the app ([LiveUpdateAction.opensApp]) never reach it: they
+  /// wait for those listeners.
   ///
   /// Buttons can be pressed on the Lock Screen, so the handler may run
   /// without the device being unlocked. Make destructive actions require an
@@ -463,12 +477,32 @@ abstract final class LiveUpdates {
   /// schedule ([schedule]) when its time comes.
   ///
   /// Starts made before anything listens are delivered to the first
-  /// listener. Ones that were already running when the app started are not
-  /// reported: list them with [active], or use [watchActive], which covers
-  /// both.
-  static Stream<LiveUpdate> get onStarted => _platform.startedIds.asyncMap(
-    (id) async => LiveUpdate._(id, await _keyOrNull(id)),
-  );
+  /// listener, one at a time; the ones it does not take because it stops
+  /// listening (such as with `first`) go to the next listener. Ones that
+  /// were already running when the app started are not reported: list them
+  /// with [active], or use [watchActive], which covers both.
+  static Stream<LiveUpdate> get onStarted =>
+      Stream<LiveUpdate>.multi((controller) {
+        // As asyncMap, but a pause of the listener also reaches startedIds,
+        // which then keeps the starts that come meanwhile (asyncMap of a
+        // broadcast stream does not pass pauses on). A start counts as taken
+        // once its key is being read, which the platforms answer at once.
+        late final StreamSubscription<String> subscription;
+        subscription = _platform.startedIds.listen(
+          (id) {
+            subscription.pause();
+            _keyOrNull(id)
+                .then((key) => controller.addSync(LiveUpdate._(id, key)))
+                .whenComplete(subscription.resume);
+          },
+          onError: controller.addError,
+          onDone: controller.close,
+        );
+        controller
+          ..onPause = subscription.pause
+          ..onResume = subscription.resume
+          ..onCancel = subscription.cancel;
+      }, isBroadcast: true);
 
   /// The running live updates ([active]): first the current list, then the
   /// list again each time one starts or ends. With [includeEnded], also
@@ -532,8 +566,14 @@ abstract final class LiveUpdates {
   static Future<String?> _keyOrNull(String id) async {
     try {
       return await _platform.keyForId(id);
-    } on Object {
-      return null; // A missing key must not drop the update from the stream.
+    } on Object catch (error) {
+      // A missing key must not drop the update from the stream.
+      debugPrint(
+        'live_updates: the key of $id could not be read ($error); calls '
+        'through this LiveUpdate are not ordered with calls made with its '
+        'key.',
+      );
+      return null;
     }
   }
 
@@ -812,7 +852,8 @@ abstract final class LiveUpdates {
   /// Taps on a live update, outside its buttons, made
   /// while the app runs. The tap that launched the app comes from
   /// [launchTap] instead. Taps made before anything listens are delivered to
-  /// the first listener.
+  /// the first listener, one at a time; the ones it does not take because it
+  /// stops listening (such as with `first`) go to the next listener.
   ///
   /// On iOS, a tap on an update without a [LiveUpdateContent.route] is
   /// reported only with a layout file made by `create ios` of version 0.8.0

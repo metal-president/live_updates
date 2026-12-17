@@ -70,7 +70,7 @@ final class LiveUpdatesBackgroundRunner {
           FlutterCallbackInformation.lookupCallbackInformation(dispatcher);
       if (info == null) {
         Log.w(TAG, "Background action handler is not available; was the app updated?");
-        stop(false);
+        stop(false, false);
         return;
       }
       registeringPlugins = true;
@@ -85,32 +85,37 @@ final class LiveUpdatesBackgroundRunner {
               new DartExecutor.DartCallback(app.getAssets(), loader.findAppBundlePath(), info));
     } catch (Throwable e) {
       Log.e(TAG, "Could not start the background action handler", e);
-      stop(false);
+      stop(false, false);
     }
   }
 
   /** Called from Dart when the handler finished. */
   static void finish() {
-    main.post(() -> stop(true));
+    main.post(() -> stop(true, false));
   }
 
   private static void timedOut() {
-    stop(false);
+    stop(false, true);
   }
 
   /**
-   * Shuts the engine down and finishes the receivers whose presses were taken
-   * (all of them after a timeout). A press queued after the handler took the
-   * last one gets a new run, while its receiver keeps waiting, unless the run
-   * timed out.
+   * Shuts the engine down and finishes the receivers whose presses were taken. Presses the handler
+   * did not finish are queued again. When the handler {@code finished}, presses still queued get a
+   * new run, while their receivers keep waiting; after a timeout only presses the handler never
+   * took do (one it did not finish in time would likely time out again at once, so it waits for
+   * the next run), and none when the engine could not start.
    */
-  private static void stop(boolean mayRestart) {
+  private static void stop(boolean finished, boolean timedOut) {
     main.removeCallbacks(timeout);
     FlutterEngine e = engine;
     engine = null;
     if (e != null) e.destroy();
+    LiveUpdatesBridge.requeueActionsInFlight();
     boolean restart =
-        mayRestart && restarts < MAX_RESTARTS && LiveUpdatesBridge.hasQueuedBackgroundActions();
+        restarts < MAX_RESTARTS
+            && (finished
+                ? LiveUpdatesBridge.hasQueuedBackgroundActions()
+                : timedOut && LiveUpdatesBridge.hasUntakenBackgroundActions());
     pending.finishCovered(restart ? LiveUpdatesBridge.takeCount : Integer.MAX_VALUE);
     if (restart) {
       restarts++;

@@ -143,11 +143,22 @@ runs:
           esac
           rm -f "$file"
         fi
-        # Also checks an SDK restored from the cache. A cache saved by a
-        # pull request run is restored only in that pull request.
+        # Checks an SDK restored from the cache too: it must be at the commit
+        # of the release, with no file that git tracks changed (on Windows,
+        # only the commit is checked). Files git does not track, such as
+        # bin/cache, are not checked. A cache saved by a pull request run is
+        # restored only in that pull request.
         head=$(git -C "$SDK/flutter" rev-parse HEAD)
         [ "$head" = "$HASH" ] ||
           fail "the Flutter SDK is at commit $head, expected $HASH"
+        if [ "$RUNNER_OS" != Windows ]; then
+          changed=$(git -C "$SDK/flutter" -c core.fileMode=false \
+            status --porcelain --untracked-files=no)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed" | sed -n '1,20s/^/  /p'
+            fail "files of the Flutter SDK changed (listed above, at most 20)"
+          fi
+        fi
         {
           echo "FLUTTER_ROOT=$SDK/flutter"
           echo "PUB_CACHE=$PUB_CACHE_PATH"

@@ -263,10 +263,11 @@ Interface Guidelines for Live Activities and Android's
   `endAll(forgetDismissed: true)`, or a remote `start` (on iOS a
   push-to-start) shows the key again: send one only for a new activity. On
   Android remote `update` payloads for it are ignored.
-- On iOS the plugin keeps the key when the app is told of the dismissal:
-  while it runs, and, in tests on iOS 26.5, while it was suspended in the
-  background (the system woke it). A dismissal made while the app was
-  terminated is not reported, so `startOrUpdate` shows the key again then. A
+- On iOS the plugin keeps the key when the app is told of the dismissal,
+  which iOS does while the app runs. A dismissal made while the app was
+  terminated is not reported, and one made while it was suspended in the
+  background may not be if it is terminated before it runs again (this is
+  not documented): then `startOrUpdate` shows the key again. A
   push-to-start shows the key again once the app sees the new activity:
   while it runs, or when it starts or comes to the foreground while the
   activity is still shown. Removing an activity that ended (by the app, a
@@ -515,6 +516,10 @@ update.end(
 - `endAll` and `cancelAllScheduled` wait for the calls made before them, and
   calls made after them wait until they are done.
 - Reads such as `find`, `active` and `stateOf` do not wait.
+- The [background handler](#handling-presses-while-the-app-is-not-running)
+  runs in another Flutter engine. Its calls and the app's calls to the same
+  live update are applied one at a time, in the order they reach the
+  platform.
 
 ### Layouts
 
@@ -867,9 +872,19 @@ Where a press is delivered:
   when one waits for 10 seconds, and `diagnose()` reports waiting presses.
 - `LiveUpdate.actions` receives only that update's presses; presses of other
   updates go to `onAction` or the background handler.
-- A press is delivered at least once: in rare cases, such as when the app
-  is stopped while handling it, the same press comes again. Use `event.id`
-  to recognize it, for example as an idempotency key for your server.
+- A press is delivered at least once: in rare cases the same press comes
+  again. Use `event.id` to recognize it, for example as an idempotency key
+  for your server.
+  - The background handler gets presses one at a time. A press whose
+    handler has not returned when the run stops (its time is up, or the app
+    is stopped) comes again in the next run, at most three runs in all. A
+    handler that throws has handled its press.
+  - A press handed to an `onAction` or `LiveUpdate.actions` listener is
+    delivered: it does not come again, also when the app is stopped right
+    after.
+  - While the only listeners of a press are paused, such as an `await for`
+    loop busy with the previous press, they do not take it: it goes to the
+    background handler, or waits until a listener takes it.
 - Presses work on the Lock Screen without unlocking the device. Set
   `requiresUnlock: true` on buttons with consequences, such as cancelling an
   order: iOS asks for Face ID or the passcode first, and Android 12+ asks the
@@ -912,7 +927,8 @@ Future<void> main() async {
 
 - It must be a top-level or static function with
   `@pragma('vm:entry-point')`, and it has limited time (about 9 seconds on
-  Android, 25 seconds on iOS).
+  Android, 25 seconds on iOS). Presses it did not finish in time come again
+  in the next run.
 - live_updates itself works in the handler. On iOS, other plugins that use
   platform channels need to be registered for the background engine:
 
@@ -2304,6 +2320,10 @@ sent them:
 - A late `start` still shows the update if no message with a timestamp was
   applied for that id before the app ended it or the user dismissed it. To
   end an update for sure, also send an `end` from your server.
+- An `update` that arrives before its `start` is kept for 60 seconds, and
+  applied after the `start` when it was sent in a later second (both need a
+  timestamp). Without timestamps it is dropped, and the update shows the
+  content of the `start` until the next message.
 
 With Firebase, [`live_updates_fcm`](https://pub.dev/packages/live_updates_fcm)
 does this for you.

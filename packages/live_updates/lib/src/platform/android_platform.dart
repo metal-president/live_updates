@@ -226,6 +226,23 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   }
 
   @override
+  Future<LiveUpdateActionEvent?> takeQueuedAction() async {
+    LiveUpdatesBridge.markBackgroundEngine(_engineId);
+    // A malformed press is skipped; the platform drops it after a few runs.
+    while (true) {
+      final json = LiveUpdatesBridge.takeQueuedAction()?.toDartString(
+        releaseOriginal: true,
+      );
+      if (json == null) return null;
+      if (parsePress(json) case final press?) return press;
+    }
+  }
+
+  @override
+  Future<void> queuedActionHandled(String id) async =>
+      LiveUpdatesBridge.queuedActionHandled(_j(id));
+
+  @override
   Future<void> backgroundActionsDone() async =>
       LiveUpdatesBridge.backgroundActionsDone();
 
@@ -293,9 +310,8 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
 
   @override
   Future<LiveUpdateTap?> launchTap() async =>
-      switch (LiveUpdatesBridge.launchTap()?.toDartString(
-        releaseOriginal: true,
-      )) {
+      switch (LiveUpdatesBridge.launchTap(_engineId)
+          ?.toDartString(releaseOriginal: true)) {
         final json? => parseTap(json),
         null => null,
       };

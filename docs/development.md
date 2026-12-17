@@ -147,7 +147,10 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
   which the repository settings require. Flutter is installed by
   `.github/actions/setup-flutter`, the same file in every repository: it
   checks the release archive against the SHA-256 and the SDK against the
-  commit in Flutter's release list.
+  commit in Flutter's release list. An SDK restored from the cache is checked
+  against the commit too, and must have no change in the files git tracks
+  (not checked on Windows); files git does not track, such as `bin/cache`,
+  are not checked.
 - **pub dependencies.**
   - Dependencies use caret ranges (`^`). The lower bound is the oldest
     version that has the needed features and no known bug or vulnerability

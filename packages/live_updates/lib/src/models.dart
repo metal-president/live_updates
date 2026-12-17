@@ -1940,8 +1940,7 @@ final class LiveUpdateMetric {
 
 /// Lifecycle state of a live update.
 ///
-/// New values may be added in minor releases; handle unknown values with a
-/// default branch.
+/// No values are added in minor releases.
 enum LiveUpdateState {
   /// Visible and updatable.
   active,
@@ -2000,6 +1999,56 @@ final class AndroidScheduleOptions {
   String toString() => 'AndroidScheduleOptions(exact: $exact, window: $window)';
 }
 
+/// How a live update receives pushes from your server on iOS: not at all
+/// ([none], the default), with its own APNs token ([token]) or through an
+/// APNs broadcast channel ([LiveUpdatePush.channel]).
+///
+/// Android ignores it: remote updates arrive there as payloads (see
+/// [LiveUpdates.handleRemotePayload]); broadcast with FCM topics.
+@immutable
+final class LiveUpdatePush {
+  const LiveUpdatePush._(this.usesToken, this.channelId);
+
+  /// Subscribes the Live Activity to the APNs broadcast channel [channelId]
+  /// (iOS 18+), so one push updates every device on that channel, such as a
+  /// sports score. Create the channel with APNs' channel management API (see
+  /// `tool/send_push.dart`); it needs Broadcast Capability for the App ID.
+  /// Broadcasts can update and end activities but not start them. Calls with
+  /// it throw [LiveUpdateException] ([LiveUpdateFailure.unsupported]) before
+  /// iOS 18, and [ArgumentError] when [channelId] is empty.
+  const LiveUpdatePush.channel(String channelId) : this._(false, channelId);
+
+  /// No pushes: only the app updates the live update.
+  static const none = LiveUpdatePush._(false, null);
+
+  /// A push token for this live update (see [LiveUpdate.pushTokens]), so your
+  /// server can update and end it. It needs the Push Notifications
+  /// capability. A scheduled update gets its token once it starts.
+  static const token = LiveUpdatePush._(true, null);
+
+  /// Whether the live update gets its own push token ([token]).
+  final bool usesToken;
+
+  /// The broadcast channel ([LiveUpdatePush.channel]), else `null`.
+  final String? channelId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveUpdatePush &&
+      other.usesToken == usesToken &&
+      other.channelId == channelId;
+
+  @override
+  int get hashCode => Object.hash(usesToken, channelId);
+
+  @override
+  String toString() => switch (this) {
+    LiveUpdatePush(:final channelId?) => 'LiveUpdatePush.channel($channelId)',
+    LiveUpdatePush(usesToken: true) => 'LiveUpdatePush.token',
+    _ => 'LiveUpdatePush.none',
+  };
+}
+
 /// A push token issued by the platform.
 @immutable
 final class LiveUpdatePushToken {
@@ -2039,7 +2088,7 @@ enum LiveUpdateTokenType {
   pushToStart,
 
   /// iOS push token of one running Live Activity, started with
-  /// `pushUpdates: true`: updates or ends it.
+  /// [LiveUpdatePush.token]: updates or ends it.
   activity,
 }
 
@@ -2087,11 +2136,14 @@ final class LiveUpdateToken {
 
 /// Why a [LiveUpdateException] was thrown, in terms shared by both
 /// platforms.
+///
+/// New values may be added in minor releases; handle unknown values with a
+/// default branch.
 enum LiveUpdateFailure {
   /// The user turned live updates off: Live Activities for the app on iOS,
   /// notifications for the app or for its channel on Android. See
-  /// [LiveUpdates.openSettings]. Android reports only this reason and
-  /// [other].
+  /// [LiveUpdates.openSettings]. Android reports only this reason, [ended]
+  /// and [other].
   disabled,
 
   /// iOS: too many Live Activities are running, for the app or on the
@@ -2106,6 +2158,13 @@ enum LiveUpdateFailure {
   /// example [LiveUpdates.schedule] before iOS 26 or a broadcast channel
   /// before iOS 18.
   unsupported,
+
+  /// The live update can no longer be updated ([LiveUpdate.update]): it
+  /// ended, the user dismissed it, or the system no longer lists it. Start a
+  /// new one if it is still needed, for example with
+  /// [LiveUpdates.startOrUpdate] (which does not show a key the user
+  /// dismissed).
+  ended,
 
   /// Any other failure; see [LiveUpdateException.message].
   other,

@@ -332,7 +332,10 @@ class _SamplesPageState extends State<SamplesPage> {
     if (!await LiveUpdates.requestPermission()) {
       throw StateError('not allowed or not supported on this device');
     }
-    await LiveUpdates.startOrUpdate(s.key, s.content());
+    final shown = await LiveUpdates.startOrUpdate(s.key, s.content());
+    if (shown == null) {
+      throw StateError('dismissed by the user; End all shows it again');
+    }
   });
 
   Future<void> _end(Sample s) => _run('end ${s.name}', () async {
@@ -368,7 +371,12 @@ class _SamplesPageState extends State<SamplesPage> {
         ListTile(
           title: const Text('End all'),
           trailing: OutlinedButton(
-            onPressed: () => _run('end all', LiveUpdates.endAll),
+            // A reset of the samples: also forgets the ones the user
+            // dismissed, so Show shows them again.
+            onPressed: () => _run(
+              'end all',
+              () => LiveUpdates.endAll(forgetDismissed: true),
+            ),
             child: const Text('End all'),
           ),
         ),

@@ -877,8 +877,9 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// The returned object must be released after use, by calling the [release] method.
   ///
   /// Why {@code t}, thrown by a call of this class, failed: {@code "disabled"} when notifications
-  /// are turned off for the app or for the channel, else {@code "other"}. Dart maps it to
-  /// LiveUpdateFailure.
+  /// are turned off for the app or for the channel, {@code "ended"} when the update to change no
+  /// longer runs (it ended, the user dismissed it or the system no longer lists it), else {@code
+  /// "other"}. Dart maps it to LiveUpdateFailure.
   static jni$_.JString failureReason(Throwable t) {
     final _$$classRef = _class.reference;
     final _$t = t.reference;
@@ -955,9 +956,10 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// from: `static public java.lang.String startOrUpdate(java.lang.String key, java.lang.String json)`
   /// The returned object must be released after use, by calling the [release] method.
   ///
-  /// Posts or replaces the live update whose id is {@code key}. Keys share the
-  /// id namespace with remote payloads ({@code live_updates_id}).
-  static jni$_.JString startOrUpdate(jni$_.JString key, jni$_.JString json) {
+  /// Posts or replaces the live update whose id is {@code key}, and returns {@code key}; {@code
+  /// null} when the user dismissed it (nothing is shown). Keys share the id namespace with remote
+  /// payloads ({@code live_updates_id}).
+  static jni$_.JString? startOrUpdate(jni$_.JString key, jni$_.JString json) {
     final _$$classRef = _class.reference;
     final _$key = key.reference;
     final _$json = json.reference;
@@ -966,7 +968,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
       _id_startOrUpdate.pointer,
       _$key.pointer,
       _$json.pointer,
-    ).object<jni$_.JString>();
+    ).object<jni$_.JString?>();
   }
 
   static final _id_keyForId = _class.staticMethodId(
@@ -1493,9 +1495,9 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public void update(java.lang.String id, java.lang.String json)`
   ///
-  /// Replaces the content of the live update {@code id}. Fails when the user
-  /// dismissed it (platform guidance: never repost it) or when it is no
-  /// longer shown.
+  /// Replaces the content of the live update {@code id}. Fails with NotRunningException
+  /// when the user dismissed it (platform guidance: never repost it) or when it is no longer shown
+  /// (it ended, or the system no longer lists it).
   static void update(jni$_.JString id, jni$_.JString json) {
     final _$$classRef = _class.reference;
     final _$id = id.reference;
@@ -2117,7 +2119,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     ).check();
   }
 
-  static final _id_endAll = _class.staticMethodId(r'endAll', r'()V');
+  static final _id_endAll = _class.staticMethodId(r'endAll', r'(Z)V');
 
   static final _endAll =
       jni$_.ProtectedJniExtensions.lookup<
@@ -2125,6 +2127,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
               jni$_.JThrowablePtr Function(
                 jni$_.Pointer<jni$_.Void>,
                 jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Int32,)>,
               )
             >
           >('globalEnv_CallStaticVoidMethod')
@@ -2132,18 +2135,58 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
             jni$_.JThrowablePtr Function(
               jni$_.Pointer<jni$_.Void>,
               jni$_.JMethodIDPtr,
+              core$_.int,
             )
           >();
 
-  /// from: `static public void endAll()`
+  /// from: `static public void endAll(boolean forgetDismissed)`
   ///
-  /// Removes every live update of this app, also ended ones (not the scheduled ones), and forgets
-  /// the keys the user dismissed, so startOrUpdate shows them again (as on iOS, where endAll ends
-  /// the dismissed activities too). Reports {@code ended} for each running one, also when it is not
-  /// shown (as far as this process knows).
-  static void endAll() {
+  /// Removes every live update of this app, also ended ones (not the scheduled ones). Reports
+  /// {@code ended} for each running one, also when it is not shown (as far as this process knows).
+  /// The keys the user dismissed stay dismissed unless {@code forgetDismissed}: then startOrUpdate
+  /// shows them again (as on iOS, where endAll then ends the dismissed activities too).
+  static void endAll(core$_.bool forgetDismissed) {
     final _$$classRef = _class.reference;
-    _endAll(_$$classRef.pointer, _id_endAll.pointer).check();
+    _endAll(
+      _$$classRef.pointer,
+      _id_endAll.pointer,
+      forgetDismissed ? 1 : 0,
+    ).check();
+  }
+
+  static final _id_remove = _class.staticMethodId(
+    r'remove',
+    r'(Ljava/lang/String;)V',
+  );
+
+  static final _remove =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Pointer<jni$_.Void>,)>,
+              )
+            >
+          >('globalEnv_CallStaticVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `static public void remove(java.lang.String key)`
+  ///
+  /// Removes the live update with {@code key} at once, running or ended, as {@code end(key, null,
+  /// 0)} does, also one this process knows but the system does not list (for example with
+  /// notifications turned off), which is reported ended. One the user dismissed stays dismissed,
+  /// and updates started without a key are left alone.
+  static void remove(jni$_.JString key) {
+    final _$$classRef = _class.reference;
+    final _$key = key.reference;
+    _remove(_$$classRef.pointer, _id_remove.pointer, _$key.pointer).check();
   }
 
   static final _id_observeTaps = _class.staticMethodId(

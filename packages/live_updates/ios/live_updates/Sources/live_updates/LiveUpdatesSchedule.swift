@@ -238,15 +238,28 @@ extension LiveUpdatesBridge {
 
   /// The scheduled activity `id` started: like `startOrUpdate`, it replaces
   /// a running or ended activity with the same key, so the older ones are
-  /// ended and removed.
+  /// ended and removed. If the user dismissed one with that key and none is
+  /// running, the new one is removed instead, as `startOrUpdate` would not
+  /// show it.
   @available(iOS 26.0, *)
   @MainActor
   private static func scheduleStarted(_ id: String, key: String) async {
     storedSchedules.removeValue(forKey: id)
-    for activity in Activity<LiveUpdatesAttributes>.activities
-    where activity.id != id && activity.attributes.key == key
-      && (activity.activityState == .active || activity.activityState == .stale
-        || activity.activityState == .ended)
+    let others = Activity<LiveUpdatesAttributes>.activities.filter {
+      $0.id != id && $0.attributes.key == key
+    }
+    let running = others.contains {
+      $0.activityState == .active || $0.activityState == .stale
+    }
+    if !running && others.contains(where: dismissedByUser) {
+      if let started = Activity<LiveUpdatesAttributes>.activities.first(where: { $0.id == id }) {
+        await endNow(started)
+      }
+      return
+    }
+    for activity in others
+    where activity.activityState == .active || activity.activityState == .stale
+      || activity.activityState == .ended
     {
       await endNow(activity)
     }
@@ -295,16 +308,18 @@ extension LiveUpdatesBridge {
     }
   }
 
+  /// The request keys of the push setting (`LiveUpdatePush` in Dart).
+  private static let pushKeys = ["enablePushUpdates", "broadcastChannelId"]
+
   /// `json` with the push setting of the `stored` request.
   static func keepingPushSetting(of stored: String?, in json: String) throws -> String {
     guard var object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
     else { return json }
-    object.removeValue(forKey: "enablePushUpdates")
-    if let stored,
-      let old = try? JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [String: Any],
-      let push = old["enablePushUpdates"]
-    {
-      object["enablePushUpdates"] = push
+    let old =
+      stored.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+      ?? [:]
+    for key in pushKeys {
+      object[key] = old[key]
     }
     return String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
   }

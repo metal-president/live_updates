@@ -287,12 +287,18 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   }
 
   /// Ends every activity of this app immediately, except scheduled ones
-  /// that have not started.
-  static void endAll(objc.ObjCBlock<ffi.Void Function()> completion) {
+  /// that have not started. Ones the user dismissed are left alone, so
+  /// <code>startOrUpdate</code> still does not show their keys, unless
+  /// <code>forgetDismissed</code>: ending them makes them count as ended by the app.
+  static void endAll(
+    bool forgetDismissed, {
+    required objc.ObjCBlock<ffi.Void Function()> completion,
+  }) {
     final _$$ref = completion.ref;
-    _objc_msgSend_f167m6(
+    _objc_msgSend_1ocak7a(
       _class_LiveUpdatesBridge,
-      _sel_endAll_,
+      _sel_endAll_completion_,
+      forgetDismissed,
       _$$ref.pointer,
     );
   }
@@ -631,8 +637,9 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
   /// Updates the activity whose key is <code>key</code>, or requests a new one with that
   /// key. An activity with the key that the user dismissed is not replaced
   /// while the system still lists it, so the user does not get it back; one
-  /// that ended is replaced. <code>completion</code> receives the activity id, or an
-  /// error.
+  /// that ended is replaced. <code>completion</code> receives the activity id, an
+  /// error, or neither when the user dismissed the activity with that key
+  /// (nothing is shown).
   /// Runs on the main actor so that concurrent calls for one key cannot both
   /// request an activity (the lookup and <code>request</code> happen without suspending).
   static void startOrUpdate(
@@ -702,8 +709,8 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     );
   }
 
-  /// Updates the activity with <code>id</code>. <code>completion</code> receives an error or
-  /// <code>nil</code> on success.
+  /// Updates the activity with <code>id</code>. <code>completion</code> receives an error (with
+  /// <code>Failure.ended</code> when the activity no longer runs) or <code>nil</code> on success.
   static void update(
     objc.NSString id, {
     required objc.NSString json,
@@ -1983,6 +1990,25 @@ final _objc_msgSend_1m7prh1 = objc.msgSendPointer
         int,
       )
     >();
+final _objc_msgSend_1ocak7a = objc.msgSendPointer
+    .cast<
+      ffi.NativeFunction<
+        ffi.Void Function(
+          ffi.Pointer<objc.ObjCObjectImpl>,
+          ffi.Pointer<objc.ObjCSelector>,
+          ffi.Bool,
+          ffi.Pointer<objc.ObjCBlockImpl>,
+        )
+      >
+    >()
+    .asFunction<
+      void Function(
+        ffi.Pointer<objc.ObjCObjectImpl>,
+        ffi.Pointer<objc.ObjCSelector>,
+        bool,
+        ffi.Pointer<objc.ObjCBlockImpl>,
+      )
+    >();
 final _objc_msgSend_1pl9qdv = objc.msgSendPointer
     .cast<
       ffi.NativeFunction<
@@ -2162,7 +2188,7 @@ late final _sel_cancelScheduled_completion_ = objc.registerName(
   "cancelScheduled:completion:",
 );
 late final _sel_diagnosticsJson = objc.registerName("diagnosticsJson");
-late final _sel_endAll_ = objc.registerName("endAll:");
+late final _sel_endAll_completion_ = objc.registerName("endAll:completion:");
 late final _sel_end_json_dismissAfter_completion_ = objc.registerName(
   "end:json:dismissAfter:completion:",
 );

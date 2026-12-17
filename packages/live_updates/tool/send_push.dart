@@ -16,8 +16,8 @@
 //    --action list, or --action delete --channel <id>)
 //   dart run tool/send_push.dart apns-broadcast --sandbox ... --channel <id> \
 //     --event update --content '{"title":"2 - 1","body":"78 min"}'
-//   Start with LiveUpdates.start(content, iosChannelId: <id>) or with a
-//   push-to-start that passes --input-push-channel <id>.
+//   Start with LiveUpdates.start(content, push: LiveUpdatePush.channel(<id>))
+//   or with a push-to-start that passes --input-push-channel <id>.
 //
 // FCM to Android (data message handled by live_updates_fcm):
 //   dart run tool/send_push.dart fcm --service-account sa.json \
@@ -143,6 +143,10 @@ Future<void> main(List<String> args) async {
         'data': {
           'live_updates_event': event,
           'live_updates_id': _req(o, 'id'),
+          // Seconds, as text like every data value: the device drops
+          // messages older than the one it applied last.
+          'live_updates_timestamp':
+              '${DateTime.now().millisecondsSinceEpoch ~/ 1000}',
           // An end without --content just removes the notification.
           if (event != 'end' || o.containsKey('content'))
             'live_updates_content': jsonEncode(content),

@@ -154,6 +154,9 @@ public final class LiveUpdatesBridge: NSObject {
     case notInForeground = 3
     /// The device or this iOS version does not support the call.
     case unsupported = 4
+    /// The activity to change no longer runs: it ended, the user dismissed
+    /// it, or the system no longer lists it.
+    case ended = 5
   }
 
   static func failure(_ reason: Failure, _ message: String) -> NSError {
@@ -266,8 +269,9 @@ public final class LiveUpdatesBridge: NSObject {
   /// Updates the activity whose key is `key`, or requests a new one with that
   /// key. An activity with the key that the user dismissed is not replaced
   /// while the system still lists it, so the user does not get it back; one
-  /// that ended is replaced. `completion` receives the activity id, or an
-  /// error.
+  /// that ended is replaced. `completion` receives the activity id, an
+  /// error, or neither when the user dismissed the activity with that key
+  /// (nothing is shown).
   ///
   /// Runs on the main actor so that concurrent calls for one key cannot both
   /// request an activity (the lookup and `request` happen without suspending).
@@ -277,6 +281,7 @@ public final class LiveUpdatesBridge: NSObject {
     guard #available(iOS 16.2, *) else { return completion(nil, unavailableError) }
     Task { @MainActor in
       do {
+        // No id: the user dismissed the activity with that key.
         completion(try await startOrUpdateNow(key, payload: try Payload.decode(json)), nil)
       } catch {
         completion(nil, bridged(error))
@@ -284,11 +289,12 @@ public final class LiveUpdatesBridge: NSObject {
     }
   }
 
-  /// `startOrUpdate` on the main actor; returns the activity id. Scheduled
+  /// `startOrUpdate` on the main actor; returns the activity id, or `nil`
+  /// when the user dismissed the activity with that key. Scheduled
   /// activities that have not started are left alone.
   @available(iOS 16.2, *)
   @MainActor
-  static func startOrUpdateNow(_ key: String, payload: Payload) async throws -> String {
+  static func startOrUpdateNow(_ key: String, payload: Payload) async throws -> String? {
     let withKey = Activity<LiveUpdatesAttributes>.activities.filter {
       $0.attributes.key == key && !isPending($0)
     }
@@ -301,10 +307,8 @@ public final class LiveUpdatesBridge: NSObject {
     // One the user dismissed is not brought back while the system lists it.
     // Dismissed also covers activities this app ended with an immediate
     // dismissal (or whose dismissal time passed): those do not count.
-    if let dismissed = withKey.first(where: {
-      $0.activityState == .dismissed && !endedByApp($0.id)
-    }) {
-      return dismissed.id
+    if withKey.contains(where: dismissedByUser) {
+      return nil
     }
     // One that ended (and may still be on the Lock Screen) is replaced, as on
     // Android. The new one is requested first, so a refused request keeps
@@ -337,6 +341,13 @@ public final class LiveUpdatesBridge: NSObject {
     endedLock.lock()
     defer { endedLock.unlock() }
     return (storedValue(endedIdsName) as? [String])?.contains(id) ?? false
+  }
+
+  /// Whether the user dismissed `activity`: dismissed, and not by this app
+  /// (an immediate end, or a dismissal time that passed).
+  @available(iOS 16.2, *)
+  static func dismissedByUser(_ activity: Activity<LiveUpdatesAttributes>) -> Bool {
+    activity.activityState == .dismissed && !endedByApp(activity.id)
   }
 
   /// Ends `activity` and removes it from the screen at once.
@@ -444,8 +455,8 @@ public final class LiveUpdatesBridge: NSObject {
     }
   }
 
-  /// Updates the activity with `id`. `completion` receives an error or
-  /// `nil` on success.
+  /// Updates the activity with `id`. `completion` receives an error (with
+  /// `Failure.ended` when the activity no longer runs) or `nil` on success.
   @objc public static func update(
     _ id: String, json: String, completion: @escaping (NSError?) -> Void
   ) {
@@ -454,10 +465,10 @@ public final class LiveUpdatesBridge: NSObject {
       do {
         let payload = try Payload.decode(json)
         guard let activity = find(id) else {
-          return completion(failure(.other, "Unknown activity \(id)"))
+          return completion(failure(.ended, "The live update \(id) is no longer listed"))
         }
         guard activity.activityState == .active || activity.activityState == .stale else {
-          return completion(failure(.other, "The live update \(id) has ended"))
+          return completion(failure(.ended, "The live update \(id) has ended"))
         }
         await activity.update(payload.content, alertConfiguration: payload.alertConfiguration)
         completion(nil)
@@ -551,11 +562,16 @@ public final class LiveUpdatesBridge: NSObject {
   }
 
   /// Ends every activity of this app immediately, except scheduled ones
-  /// that have not started.
-  @objc public static func endAll(_ completion: @escaping () -> Void) {
+  /// that have not started. Ones the user dismissed are left alone, so
+  /// `startOrUpdate` still does not show their keys, unless
+  /// `forgetDismissed`: ending them makes them count as ended by the app.
+  @objc public static func endAll(
+    _ forgetDismissed: Bool, completion: @escaping () -> Void
+  ) {
     guard #available(iOS 16.2, *) else { return completion() }
     Task {
-      for activity in Activity<LiveUpdatesAttributes>.activities where !isPending(activity) {
+      for activity in Activity<LiveUpdatesAttributes>.activities
+      where !isPending(activity) && (forgetDismissed || !dismissedByUser(activity)) {
         await endNow(activity)
       }
       // Nothing is shown any more: presses that open the app are stale.

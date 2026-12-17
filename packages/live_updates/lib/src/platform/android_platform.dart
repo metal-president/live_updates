@@ -149,8 +149,7 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   @override
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
     warnIfUntitled(content);
     final json = await encodeContent(content);
@@ -161,11 +160,10 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   }
 
   @override
-  Future<String> startOrUpdate(
+  Future<String?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
     warnIfUntitled(content);
     final json = await encodeContent(content);
@@ -173,7 +171,7 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
       () => LiveUpdatesBridge.startOrUpdate(
         _j(key),
         _j(json),
-      ).toDartString(releaseOriginal: true),
+      )?.toDartString(releaseOriginal: true),
     );
   }
 
@@ -277,7 +275,12 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   }
 
   @override
-  Future<void> endAll() async => _call(LiveUpdatesBridge.endAll);
+  Future<void> remove(String key) async =>
+      _call(() => LiveUpdatesBridge.remove(_j(key)));
+
+  @override
+  Future<void> endAll({bool forgetDismissed = false}) async =>
+      _call(() => LiveUpdatesBridge.endAll(forgetDismissed));
 
   @override
   Stream<(String, String)> get events => _lifecycle.events;
@@ -338,7 +341,7 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {
     warnIfUntitled(content);

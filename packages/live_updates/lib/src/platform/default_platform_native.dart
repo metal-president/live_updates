@@ -36,7 +36,7 @@ class OldIosLiveUpdatesPlatform extends NoopLiveUpdatesPlatform {
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async => throw const LiveUpdateException(
     _message,

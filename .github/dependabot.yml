@@ -56,3 +56,29 @@ updates:
     groups:
       pub:
         patterns: ["*"]
+
+  # The gems for the tests of the iOS create script (CI only).
+  - package-ecosystem: bundler
+    directory: /tool/ruby
+    schedule:
+      interval: weekly
+      day: thursday
+    cooldown:
+      default-days: 7
+    groups:
+      bundler:
+        patterns: ["*"]
+
+  # The same with the lowest xcodeproj, which stays as it is.
+  - package-ecosystem: bundler
+    directory: /tool/ruby/lowest
+    schedule:
+      interval: weekly
+      day: thursday
+    cooldown:
+      default-days: 7
+    groups:
+      bundler-lowest:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: xcodeproj

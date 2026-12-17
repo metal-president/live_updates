@@ -40,6 +40,7 @@ jobs:
         run: |
           android=true
           ios=true
+          tests=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ] \
             && files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) \
             && [ -n "$files" ]; then
@@ -54,6 +55,9 @@ jobs:
                 ios=true
               elif [[ $f == *.md || $f == docs/* ]]; then
                 :
+              elif [[ $f == tool/ruby/* ]]; then
+                # The gems of the Dart tests: no platform build uses them.
+                tests=true
               elif [[ $f =~ ^packages/[^/]+/(example/)?android/ \
                 || $f == packages/live_updates/example/tool/integration_test_android.sh ]]; then
                 android=true
@@ -66,7 +70,7 @@ jobs:
               fi
             done <<< "$files"
           fi
-          code=false
+          code=$tests
           if [ "$android" = true ] || [ "$ios" = true ]; then code=true; fi
           {
             echo "code=$code"

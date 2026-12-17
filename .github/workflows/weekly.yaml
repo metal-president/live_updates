@@ -15,6 +15,12 @@ jobs:
   analyze-test-beta:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # The gems for the tests of the create ios script
+      # (test/add_target_test.dart), at the versions and checksums of the
+      # lock file.
+      BUNDLE_GEMFILE: ${{ github.workspace }}/tool/ruby/Gemfile
+      BUNDLE_FROZEN: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,9 +35,16 @@ jobs:
         run: |
           dart run tool/check_readme_snippets.dart
           flutter analyze build/readme_snippets
-      # For the tests of the create ios script (test/add_target_test.dart).
-      - run: gem install --user-install --no-document xcodeproj --version 1.27.0
-      - run: flutter test
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+      # bundle install checks each gem against its checksum in the lock
+      # file, which must have one for every gem.
+      - name: Install the gems
+        run: |
+          tool/ruby/check_checksums.sh "$BUNDLE_GEMFILE.lock"
+          bundle install
+      - run: bundle exec flutter test
         working-directory: packages/live_updates
       - run: flutter test
         working-directory: packages/live_updates_fcm

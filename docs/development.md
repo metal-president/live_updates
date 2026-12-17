@@ -9,7 +9,9 @@
   Android builds.
 <!-- repo-specific: requirements -->
 - Java 21 for the Android unit tests (Robolectric), and Ruby with the
-  `xcodeproj` gem for the tests of the iOS create script.
+  `xcodeproj` gem for the tests of the iOS create script. To use the gem
+  versions CI uses (`tool/ruby/Gemfile.lock`), Ruby 3.2 or later with
+  Bundler; CI uses Ruby 3.4.
 <!-- /repo-specific -->
 
 <!-- repo-specific: layout -->
@@ -77,6 +79,10 @@ Tests:
 ```bash
 # Dart tests (the tests of the iOS create script need the xcodeproj gem)
 (cd packages/live_updates && fvm flutter test)
+# The same tests with the gem versions CI uses (gems go to build/gems)
+(export BUNDLE_GEMFILE="$PWD/tool/ruby/Gemfile" BUNDLE_PATH="$PWD/build/gems" &&
+  BUNDLE_FROZEN=true bundle install &&
+  cd packages/live_updates && bundle exec fvm flutter test)
 (cd packages/live_updates_fcm && fvm flutter test)
 # JVM tests (Robolectric) and Android lint
 (cd packages/live_updates/example && fvm flutter build apk --config-only &&
@@ -150,7 +156,11 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
   commit in Flutter's release list. An SDK restored from the cache is checked
   against the commit too, and must have no change in the files git tracks
   (not checked on Windows); files git does not track, such as `bin/cache`,
-  are not checked.
+  are not checked. A new SDK is saved to the cache right after these
+  checks, before the later steps of the job run. When the checks fail for
+  an SDK restored from the cache, the error names the cache key: delete
+  that cache (the repository's Actions > Caches, or
+  `gh cache delete <key>`) and run the job again.
 - **pub dependencies.**
   - Dependencies use caret ranges (`^`). The lower bound is the oldest
     version that has the needed features and no known bug or vulnerability
@@ -163,8 +173,10 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
     `flutter pub downgrade`.
   - Pull request CI runs `flutter pub get --enforce-lockfile`, which fails
     when `pubspec.lock` does not match the pubspecs or a downloaded package
-    does not match its content hash. Commit `pubspec.lock` with every
-    change to a pubspec.
+    does not match its content hash. Packages restored from the CI cache
+    are not checked again; the pub cache is saved only right after this
+    command, and only when it was not restored. Commit `pubspec.lock` with
+    every change to a pubspec.
 - **Where versions are written.** The policy and the values live in this
   document. The README states only the requirements users need: the lowest
   supported Flutter (for example "Flutter 3.50 or later") and the minimum
@@ -201,8 +213,9 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
 ## Pull requests and CI
 
 - Work on a branch, open a pull request and squash-merge it once every CI
-  job passes. The squash commit takes the pull request's title and
-  description, so write them as the commit message.
+  job passes. The squash commit takes the pull request's title and the
+  messages of its commits, so write each commit message as it should read
+  on main.
 - Workflows run with read-only repository permissions (`contents: read`)
   and use no secrets. Pull requests from forks use the `pull_request`
   event, never `pull_request_target`. Workflows of first-time contributors
@@ -215,22 +228,29 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
 <!-- repo-specific: ci -->
 CI (`.github/workflows/ci.yaml`) runs these jobs on the stable Flutter in
 `.fvmrc`: `analyze-test`, `analyze-test-lowest`, `build-android`,
-`android-unit-test`, `build-ios` with Swift Package Manager (which also
-runs the Swift unit tests) and with CocoaPods, and `build-ios-xcode-27`
-(both dependency managers in one job). The integration tests
+`android-unit-test`, `build-ios` with Swift Package Manager (which also runs
+the Swift unit tests) and with CocoaPods, and `build-ios-xcode-27` (both
+dependency managers in one job). The integration tests
 (`.github/workflows/integration.yaml`) run on an iOS simulator and Android
 emulators; the iOS test on the Xcode 27 image runs only in that workflow's
 weekly scheduled run and when it is started by hand. A new push to a pull
 request cancels the runs of its previous commit. A `changes` job runs first
-and decides which platforms a pull request can affect. Changes only under
-the `android/` directories of a package or its example (and the Android
+and decides which platforms a pull request can affect. Changes only under the
+`android/` directories of a package or its example (and the Android
 integration test script) skip the iOS jobs. Changes only under `ios/`
-directories (and asset catalogs) skip the Android jobs. Changes only to
-`*.md` files and `docs/` leave only `analyze-test` doing real work. Skipped
-required checks still report: the `build-ios` checks run on Linux with every
-step skipped. The weekly workflow (`.github/workflows/weekly.yaml`) runs the
-analysis, the tests and the Android and iOS (Swift Package Manager and
-CocoaPods) example builds on the latest Flutter beta.
+directories (and asset catalogs) skip the Android jobs. Changes only to `*.md`
+files and `docs/` leave only `analyze-test` doing real work. Changes only
+under `tool/ruby/` (the gems of the tests of the iOS create script) skip the
+Android and iOS jobs. Skipped required checks still report: the `build-ios`
+checks run on Linux with every step skipped. The weekly workflow
+(`.github/workflows/weekly.yaml`) runs the analysis, the tests and the Android
+and iOS (Swift Package Manager and CocoaPods) example builds on the latest
+Flutter beta. The tests of the iOS create script use the gems in
+`tool/ruby/Gemfile.lock`, and in `analyze-test-lowest` those in
+`tool/ruby/lowest/Gemfile.lock`, which has the lowest xcodeproj that the
+script installs. CI installs them with Bundler, which checks each one against
+its checksum in the lock file, and Dependabot updates them (except that lowest
+xcodeproj).
 <!-- /repo-specific -->
 
 ## History and commits

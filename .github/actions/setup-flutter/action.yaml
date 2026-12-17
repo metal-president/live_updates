@@ -2,7 +2,9 @@ name: Set up Flutter
 description: >-
   Installs a Flutter SDK from its release archive, after checking the
   archive against the SHA-256 and the SDK against the commit in Flutter's
-  release list, and caches the SDK and the pub cache.
+  release list, and caches the SDK and the pub cache. Each cache is saved
+  right after its check, so that later steps of the job cannot change
+  what is saved.
 
 # Every repository keeps the same copy of this file. The actions it uses are
 # pinned to commits, so that it runs where actions must be pinned.
@@ -16,8 +18,16 @@ inputs:
       release.
     default: stable
   cache:
-    description: Cache the SDK and the pub cache.
+    description: >-
+      Cache the SDK and the pub cache. A new SDK is saved right after its
+      checks. The pub cache is saved only with pub-get.
     default: "false"
+  pub-get:
+    description: >-
+      A directory to run `flutter pub get --enforce-lockfile` in, right
+      after the install. With cache, a pub cache that was not restored is
+      saved right after it. Empty: no pub get.
+    default: ""
 
 runs:
   using: composite
@@ -77,7 +87,9 @@ runs:
             PUB_CACHE="$HOME/.pub-cache"
           fi
         fi
-        key="$os-$CHANNEL-$version-$arch-$hash"
+        # Raise to start new caches, when what a cache holds changes.
+        generation=2
+        key="$generation-$os-$CHANNEL-$version-$arch-$hash"
         {
           echo "version=$version"
           echo "hash=$hash"
@@ -89,21 +101,26 @@ runs:
           echo "pub-key=flutter-pub-$key"
         } >>"$GITHUB_OUTPUT"
 
+    # Restored only: each cache is saved by a step below, right after its
+    # check, so that nothing the job runs later can change what is saved.
     - name: Restore the Flutter SDK
+      id: sdk-cache
       if: inputs.cache == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.release.outputs.sdk }}
         key: ${{ steps.release.outputs.sdk-key }}
 
     - name: Restore the pub cache
+      id: pub-cache
       if: inputs.cache == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.release.outputs.pub-cache }}
         key: ${{ steps.release.outputs.pub-key }}-${{ hashFiles('**/pubspec.lock') }}
 
     - name: Install Flutter ${{ steps.release.outputs.version }}
+      id: install
       shell: bash
       env:
         SDK: ${{ steps.release.outputs.sdk }}
@@ -111,10 +128,28 @@ runs:
         SHA256: ${{ steps.release.outputs.sha256 }}
         HASH: ${{ steps.release.outputs.hash }}
         PUB_CACHE_PATH: ${{ steps.release.outputs.pub-cache }}
+        SDK_KEY: ${{ steps.release.outputs.sdk-key }}
+        CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        fail() { echo "::error::$1"; exit 1; }
-        if [ ! -x "$SDK/flutter/bin/flutter" ]; then
+        hint=""
+        fail() { echo "::error::$1$hint"; exit 1; }
+        # An SDK already on the runner (from the cache, or from an earlier
+        # use in the job) is checked below, but not saved again.
+        if [ -x "$SDK/flutter/bin/flutter" ]; then
+          new=false
+          if [ "$CACHE_HIT" = true ]; then
+            hint=". The SDK came from the cache $SDK_KEY: delete that cache"
+            hint="$hint (the repository's Actions > Caches, or"
+            hint="$hint gh cache delete $SDK_KEY) and run the job again"
+          fi
+        else
+          new=true
+          if [ "$CACHE_HIT" = true ]; then
+            echo "::warning::The SDK from the cache $SDK_KEY has no" \
+              "bin/flutter, so it is installed again: delete that cache (the" \
+              "repository's Actions > Caches, or gh cache delete $SDK_KEY)"
+          fi
           file="$RUNNER_TEMP/${ARCHIVE##*/}"
           curl --fail --silent --show-error --location --proto '=https' \
             --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 15 \
@@ -142,23 +177,32 @@ runs:
             *) tar --no-same-owner -xf "$file" -C "$SDK" ;;
           esac
           rm -f "$file"
+          # The first run of an SDK writes files of its own: run it before
+          # the checks, so that they check it as it is saved to the cache.
+          # The release archive already holds the engine files for the
+          # platforms its OS builds for (Android, and iOS on macOS).
+          PUB_CACHE="$PUB_CACHE_PATH" "$SDK/flutter/bin/flutter" --version
         fi
         # Checks an SDK restored from the cache too: it must be at the commit
         # of the release, with no file that git tracks changed (on Windows,
         # only the commit is checked). Files git does not track, such as
-        # bin/cache, are not checked. A cache saved by a pull request run is
-        # restored only in that pull request.
-        head=$(git -C "$SDK/flutter" rev-parse HEAD)
+        # bin/cache, are not checked. A cache is saved only right after
+        # these checks, and one saved by a pull request run is restored only
+        # in that pull request.
+        head=$(git -C "$SDK/flutter" rev-parse HEAD) ||
+          fail "the Flutter SDK has no git commit"
         [ "$head" = "$HASH" ] ||
           fail "the Flutter SDK is at commit $head, expected $HASH"
         if [ "$RUNNER_OS" != Windows ]; then
           changed=$(git -C "$SDK/flutter" -c core.fileMode=false \
-            status --porcelain --untracked-files=no)
+            status --porcelain --untracked-files=no) ||
+            fail "git status failed in the Flutter SDK"
           if [ -n "$changed" ]; then
             printf '%s\n' "$changed" | sed -n '1,20s/^/  /p'
             fail "files of the Flutter SDK changed (listed above, at most 20)"
           fi
         fi
+        echo "new=$new" >>"$GITHUB_OUTPUT"
         {
           echo "FLUTTER_ROOT=$SDK/flutter"
           echo "PUB_CACHE=$PUB_CACHE_PATH"
@@ -168,3 +212,28 @@ runs:
           echo "$SDK/flutter/bin/cache/dart-sdk/bin"
           echo "$PUB_CACHE_PATH/bin"
         } >>"$GITHUB_PATH"
+
+    - name: Save the Flutter SDK
+      if: inputs.cache == 'true' && steps.install.outputs.new == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.release.outputs.sdk }}
+        key: ${{ steps.release.outputs.sdk-key }}
+
+    # The lock file must match the pubspecs, and each package that pub
+    # downloads must match its content hash in the lock file. Packages
+    # restored from the pub cache are not checked again.
+    - name: Get the packages
+      if: inputs.pub-get != ''
+      shell: bash
+      working-directory: ${{ inputs.pub-get }}
+      run: flutter pub get --enforce-lockfile
+
+    - name: Save the pub cache
+      if: >-
+        inputs.cache == 'true' && inputs.pub-get != '' &&
+        steps.pub-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.release.outputs.pub-cache }}
+        key: ${{ steps.pub-cache.outputs.cache-primary-key }}

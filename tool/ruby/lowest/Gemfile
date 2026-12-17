@@ -1,0 +1,10 @@
+# The lowest xcodeproj that `dart run live_updates:create ios` installs
+# (`~> 1.27`), for the analyze-test-lowest job. Dependabot updates the
+# other gems only.
+source "https://rubygems.org"
+
+gem "xcodeproj", "1.27.0"
+# Ruby 3.4 no longer has these as default gems, and xcodeproj 1.27.0 does
+# not depend on them (1.28 does).
+gem "base64"
+gem "nkf"

@@ -64,8 +64,7 @@ final class FakeLiveUpdate {
     this.id,
     this.key,
     LiveUpdateContent content, {
-    required this.pushUpdates,
-    required this.iosChannelId,
+    required this.push,
     required this.remote,
   }) : _contents = [content];
 
@@ -75,11 +74,8 @@ final class FakeLiveUpdate {
   /// The key it was started with, or `null` for [LiveUpdates.start].
   final String? key;
 
-  /// Whether it was started with `pushUpdates: true`.
-  final bool pushUpdates;
-
-  /// The broadcast channel it was started with, if any.
-  final String? iosChannelId;
+  /// How it receives pushes ([LiveUpdates.start]'s `push`).
+  final LiveUpdatePush push;
 
   /// Whether it was started by [FakeLiveUpdates.simulateRemoteStart] or a
   /// schedule rather than by the app.
@@ -136,7 +132,7 @@ final class FakeScheduledLiveUpdate {
     this.key,
     this.content,
     this.at, {
-    required this.pushUpdates,
+    required this.push,
     required this.android,
   });
 
@@ -149,8 +145,8 @@ final class FakeScheduledLiveUpdate {
   /// When it is due.
   final DateTime at;
 
-  /// Whether it was scheduled with `pushUpdates: true`.
-  final bool pushUpdates;
+  /// How it receives pushes once shown ([LiveUpdates.schedule]'s `push`).
+  final LiveUpdatePush push;
 
   /// The Android options it was scheduled with.
   final AndroidScheduleOptions android;
@@ -305,7 +301,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// as [LiveUpdates.isSupported] or [LiveUpdates.active] are not recorded.
   ///
   /// [LiveUpdates.endAll] records `cancelAllScheduled` (unless
-  /// `includeScheduled` is `false`), then `endAll`.
+  /// `includeScheduled` is `false`), then `endAll`. [LiveUpdates.remove]
+  /// records `cancelScheduled` (unless `includeScheduled` is `false`), then
+  /// `end` with `dismissAfter: Duration.zero` for each live update shown
+  /// with the key.
   List<FakeLiveUpdatesCall> get calls => List.unmodifiable(_calls);
 
   /// The recorded calls of [method].
@@ -499,21 +498,19 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// [LiveUpdates.startOrUpdate], a remote start also shows an update whose
   /// key the user dismissed.
   ///
-  /// [pushUpdates] is `true` by default, as iOS issues a push token
-  /// ([simulatePushToken]) to activities that push-to-start started.
+  /// [push] is [LiveUpdatePush.token] by default, as iOS issues a push
+  /// token ([simulatePushToken]) to activities that push-to-start started.
   FakeLiveUpdate simulateRemoteStart(
     LiveUpdateContent content, {
     String? key,
-    bool pushUpdates = true,
+    LiveUpdatePush push = LiveUpdatePush.token,
   }) {
-    if (key == null) {
-      return _show(content, pushUpdates: pushUpdates, remote: true);
-    }
+    if (key == null) return _show(content, push: push, remote: true);
     final existing = byKey(key);
     if (existing != null && existing._state == LiveUpdateState.dismissed) {
       existing._state = null;
     }
-    return _startOrUpdate(key, content, pushUpdates: pushUpdates, remote: true);
+    return _startOrUpdate(key, content, push: push, remote: true);
   }
 
   /// The time of the live update scheduled with [key] comes: it is shown as
@@ -528,7 +525,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     return _startOrUpdate(
       key,
       schedule.content,
-      pushUpdates: schedule.pushUpdates,
+      push: schedule.push,
       remote: true,
     );
   }
@@ -536,15 +533,17 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// The system issues an APNs push token for the live update [id]
   /// ([LiveUpdate.pushTokens], [LiveUpdates.tokens]). Throws a [StateError]
   /// when no live update with [id] is running, or when it was not started
-  /// with `pushUpdates: true` (the system issues no token then; remote
+  /// with [LiveUpdatePush.token] (the system issues no token then; remote
   /// starts have it by default).
   void simulatePushToken(String id, LiveUpdatePushToken token) {
     final update = byId(id);
     if (update == null || !update._running) {
       throw _missing(id, 'running');
     }
-    if (!update.pushUpdates) {
-      throw StateError('The live update was started without pushUpdates.');
+    if (!update.push.usesToken) {
+      throw StateError(
+        'The live update was started without LiveUpdatePush.token.',
+      );
     }
     _tokens.report(
       LiveUpdateTokenType.activity,
@@ -592,40 +591,23 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   @override
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    _record('start', {
-      'content': content,
-      'pushUpdates': pushUpdates,
-      'iosChannelId': iosChannelId,
-    });
-    return _show(
-      content,
-      pushUpdates: pushUpdates,
-      iosChannelId: iosChannelId,
-    ).id;
+    _record('start', {'content': content, 'push': push});
+    return _show(content, push: push).id;
   }
 
+  /// `null` when the user dismissed the update with [key] ([simulateState]),
+  /// as on both platforms.
   @override
-  Future<String> startOrUpdate(
+  Future<String?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    _record('startOrUpdate', {
-      'key': key,
-      'content': content,
-      'pushUpdates': pushUpdates,
-      'iosChannelId': iosChannelId,
-    });
-    return _startOrUpdate(
-      key,
-      content,
-      pushUpdates: pushUpdates,
-      iosChannelId: iosChannelId,
-    ).id;
+    _record('startOrUpdate', {'key': key, 'content': content, 'push': push});
+    final update = _startOrUpdate(key, content, push: push);
+    return update._state == LiveUpdateState.dismissed ? null : update.id;
   }
 
   @override
@@ -678,14 +660,18 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     return queued;
   }
 
-  /// Throws a [LiveUpdateException] when the update ended or the user
-  /// dismissed it ([simulateState]), as both platforms do.
+  /// Throws a [LiveUpdateException] with [LiveUpdateFailure.ended] when the
+  /// update ended, the user dismissed it ([simulateState]) or it is no
+  /// longer shown, as both platforms do.
   @override
   Future<void> update(String id, LiveUpdateContent content) async {
     _record('update', {'id': id, 'content': content});
     final update = byId(id);
     if (update == null || !update._running) {
-      throw const LiveUpdateException('The live update is not running.');
+      throw const LiveUpdateException(
+        'The live update is not running.',
+        reason: LiveUpdateFailure.ended,
+      );
     }
     _showContent(update, content);
   }
@@ -745,12 +731,16 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       _record('preloadIcons', {'assets': List.of(assets)});
 
   @override
-  Future<void> endAll() async {
-    _record('endAll');
+  Future<void> endAll({bool forgetDismissed = false}) async {
+    _record('endAll', {'forgetDismissed': forgetDismissed});
     for (final u in _updates) {
-      // A dismissed one is forgotten too, so its key shows again (as on
-      // both platforms); it was already reported dismissed.
-      if (u._state == null) continue;
+      // A dismissed one stays dismissed unless forgetDismissed: then its key
+      // shows again (as on both platforms); it was already reported
+      // dismissed.
+      if (u._state == null ||
+          (u._state == LiveUpdateState.dismissed && !forgetDismissed)) {
+        continue;
+      }
       final wasRunning = u._running;
       u
         .._ended = true
@@ -824,27 +814,27 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {
     _record('schedule', {
       'key': key,
       'content': content,
       'at': at,
-      'pushUpdates': pushUpdates,
+      'push': push,
       'android': android,
     });
     _requireScheduling();
     _schedules.remove(key);
     if (!at.isAfter(_clock())) {
-      _startOrUpdate(key, content, pushUpdates: pushUpdates, remote: true);
+      _startOrUpdate(key, content, push: push, remote: true);
       return;
     }
     _schedules[key] = FakeScheduledLiveUpdate._(
       key,
       content,
       _toMillis(at),
-      pushUpdates: pushUpdates,
+      push: push,
       android: android,
     );
   }
@@ -865,14 +855,14 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     }
     final shown = content ?? old.content;
     if (!at.isAfter(_clock())) {
-      _startOrUpdate(key, shown, pushUpdates: old.pushUpdates, remote: true);
+      _startOrUpdate(key, shown, push: old.push, remote: true);
       return;
     }
     _schedules[key] = FakeScheduledLiveUpdate._(
       key,
       shown,
       _toMillis(at),
-      pushUpdates: old.pushUpdates,
+      push: old.push,
       android: old.android,
     );
   }
@@ -979,16 +969,14 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   FakeLiveUpdate _show(
     LiveUpdateContent content, {
     String? key,
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
     bool remote = false,
   }) {
     final update = FakeLiveUpdate._(
       'fake-${_nextId++}',
       key,
       content,
-      pushUpdates: pushUpdates,
-      iosChannelId: iosChannelId,
+      push: push,
       remote: remote,
     );
     _updates.add(update);
@@ -1001,13 +989,12 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   }
 
   /// As both platforms: a running update with [key] is updated, a dismissed
-  /// one is left alone until the app ends it or calls endAll, and an ended
-  /// one is replaced.
+  /// one is left alone (and returned) until the app ends it or calls endAll
+  /// with forgetDismissed, and an ended one is replaced.
   FakeLiveUpdate _startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
     bool remote = false,
   }) {
     final existing = byKey(key);
@@ -1023,13 +1010,7 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       existing._state = null;
       _forget(existing.id);
     }
-    return _show(
-      content,
-      key: key,
-      pushUpdates: pushUpdates,
-      iosChannelId: iosChannelId,
-      remote: remote,
-    );
+    return _show(content, key: key, push: push, remote: remote);
   }
 
   /// State of the update with [key] as [LiveUpdates.stateOf] reports it: a

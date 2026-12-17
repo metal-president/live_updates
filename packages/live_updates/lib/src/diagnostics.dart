@@ -4,6 +4,8 @@ import 'package:meta/meta.dart';
 import 'widget_template_version.dart';
 
 /// Result of one check of [LiveUpdateDiagnostics].
+///
+/// No values are added in minor releases.
 enum LiveUpdateDiagnosticStatus {
   /// Set up as needed.
   ok,

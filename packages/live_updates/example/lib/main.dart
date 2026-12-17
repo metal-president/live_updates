@@ -266,8 +266,14 @@ class _ExamplePageState extends State<ExamplePage> {
     final u = await LiveUpdates.startOrUpdate(
       'order-1234',
       _content(),
-      pushUpdates: _push,
+      push: _push ? LiveUpdatePush.token : LiveUpdatePush.none,
     );
+    if (u == null) {
+      // The user swiped it away: the key stays hidden until the app calls
+      // endAll(forgetDismissed: true), for example at logout.
+      _add('start: dismissed by the user, not shown');
+      return;
+    }
     _current = u;
     _add('started ${u.id}');
   });

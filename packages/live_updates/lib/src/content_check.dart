@@ -113,6 +113,8 @@ enum LiveUpdateIssueCode {
 }
 
 /// How much a [LiveUpdateIssue] matters.
+///
+/// No values are added in minor releases.
 enum LiveUpdateIssueSeverity {
   /// Documented platform behavior that may be surprising; nothing is wrong
   /// with the content itself.

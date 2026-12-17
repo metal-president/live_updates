@@ -98,7 +98,7 @@ void main() {
     });
 
     test('watchActive gives the list, then each change', () async {
-      final a = await LiveUpdates.startOrUpdate('a', _content);
+      final a = (await LiveUpdates.startOrUpdate('a', _content))!;
       final lists = <List<String?>>[];
       final sub = LiveUpdates.watchActive().listen(
         (l) => lists.add([for (final u in l) u.key]),
@@ -194,7 +194,7 @@ void main() {
 
   group('taps (A1, E5)', () {
     test('a tap carries the update id, key and route', () async {
-      final u = await LiveUpdates.startOrUpdate('order-1', _content);
+      final u = (await LiveUpdates.startOrUpdate('order-1', _content))!;
       final next = LiveUpdates.onTap.first;
       fake.simulateTap(u.id);
       expect(
@@ -212,7 +212,7 @@ void main() {
 
     test('the launch tap can be read from anywhere, any number of times', () {
       return Future(() async {
-        final u = await LiveUpdates.startOrUpdate('order-1', _content);
+        final u = (await LiveUpdates.startOrUpdate('order-1', _content))!;
         fake.simulateLaunchTap(u.id);
         final router = await LiveUpdates.launchTap();
         final analytics = await LiveUpdates.launchTap();
@@ -224,7 +224,7 @@ void main() {
 
   group('presses (A2, E2, F4)', () {
     test('a press carries the key, a unique id and the time', () async {
-      final u = await LiveUpdates.startOrUpdate('ride-1', _buttons);
+      final u = (await LiveUpdates.startOrUpdate('ride-1', _buttons))!;
       final presses = u.actions.take(2).toList();
       fake
         ..simulateAction(u.id, 'cancel')
@@ -287,11 +287,11 @@ void main() {
 
   group('tokens (B4, E3, F5)', () {
     test('one stream has every token, with the update id and key', () async {
-      final u = await LiveUpdates.startOrUpdate(
+      final u = (await LiveUpdates.startOrUpdate(
         'order-1',
         _content,
-        pushUpdates: true,
-      );
+        push: LiveUpdatePush.token,
+      ))!;
       fake
         ..simulatePushToStartToken(const LiveUpdatePushToken('aa'))
         ..simulatePushToken(u.id, const LiveUpdatePushToken('bb'));
@@ -325,7 +325,7 @@ void main() {
     });
 
     test('the token of an ended update is not replayed', () async {
-      final u = await LiveUpdates.start(_content, pushUpdates: true);
+      final u = await LiveUpdates.start(_content, push: LiveUpdatePush.token);
       fake.simulatePushToken(u.id, const LiveUpdatePushToken('bb'));
       await u.end();
       final tokens = <LiveUpdateToken>[];

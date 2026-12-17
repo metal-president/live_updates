@@ -268,7 +268,7 @@ public class LiveUpdatesSchedulerTest {
   public void endAllKeepsSchedules() throws Exception {
     LiveUpdatesBridge.schedule(
         "order", "{\"title\":\"A\"}", System.currentTimeMillis() + MINUTE, true, 0);
-    LiveUpdatesBridge.endAll();
+    LiveUpdatesBridge.endAll(false);
     assertEquals("order", keys(LiveUpdatesBridge.scheduledJson()));
     assertEquals(1, shadowOf(alarms).getScheduledAlarms().size());
   }

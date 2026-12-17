@@ -36,16 +36,16 @@ abstract class LiveUpdatesPlatform {
   /// Starts a live update and returns its id.
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   });
 
-  /// Updates the live update with key [key] or starts one; returns its id.
-  Future<String> startOrUpdate(
+  /// Updates the live update with key [key] or starts one; returns its id,
+  /// or `null` when the user dismissed the one with that key (nothing is
+  /// shown then).
+  Future<String?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   });
 
   /// Id of the running live update with key [key].
@@ -84,7 +84,9 @@ abstract class LiveUpdatesPlatform {
   /// Signals that the background handler finished.
   Future<void> backgroundActionsDone() async {}
 
-  /// Updates the live update with [id].
+  /// Updates the live update with [id]. Throws [LiveUpdateException] with
+  /// [LiveUpdateFailure.ended] when it ended, the user dismissed it or the
+  /// platform no longer lists it.
   Future<void> update(String id, LiveUpdateContent content);
 
   /// Ends the live update with [id].
@@ -105,8 +107,36 @@ abstract class LiveUpdatesPlatform {
   /// See [LiveUpdates.preloadIcons].
   Future<void> preloadIcons(List<String> assets) async {}
 
-  /// Ends every live update of this app.
-  Future<void> endAll();
+  /// Removes the live updates with key [key] at once, running ones and ones
+  /// that ended and are still shown, keeping the dismissal of one the user
+  /// dismissed (see [LiveUpdates.remove]). The default ends, at once, each
+  /// id of [activeIdsIncludingEnded] whose [keyForId] is [key]; when one
+  /// step fails, the rest is still done, and then the first error is thrown.
+  Future<void> remove(String key) async {
+    (Object, StackTrace)? failure;
+    var ids = const <String>[];
+    try {
+      ids = await activeIdsIncludingEnded();
+    } on Object catch (error, stackTrace) {
+      failure = (error, stackTrace);
+    }
+    for (final id in ids) {
+      try {
+        if (await keyForId(id) == key) {
+          await end(id, dismissAfter: Duration.zero);
+        }
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
+      }
+    }
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  /// Ends every live update of this app. Unless [forgetDismissed], the keys
+  /// the user dismissed stay dismissed.
+  Future<void> endAll({bool forgetDismissed = false});
 
   /// Lifecycle events as `(id, event)` as they happen; event is `started`,
   /// `active`, `stale`, `ended` or `dismissed`.
@@ -155,7 +185,7 @@ abstract class LiveUpdatesPlatform {
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {}
 
@@ -188,16 +218,14 @@ class NoopLiveUpdatesPlatform extends LiveUpdatesPlatform {
   @override
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async => 'noop-${_next++}';
 
   @override
-  Future<String> startOrUpdate(
+  Future<String?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async => key;
 
   @override
@@ -221,7 +249,7 @@ class NoopLiveUpdatesPlatform extends LiveUpdatesPlatform {
   Future<List<String>> activeIds() async => const [];
 
   @override
-  Future<void> endAll() async {}
+  Future<void> endAll({bool forgetDismissed = false}) async {}
 
   @override
   Stream<(String, String)> get events => const Stream.empty();

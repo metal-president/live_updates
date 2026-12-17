@@ -151,6 +151,7 @@ LiveUpdateFailure failureFromCode(int code) => switch (code) {
   2 => LiveUpdateFailure.limitReached,
   3 => LiveUpdateFailure.notInForeground,
   4 => LiveUpdateFailure.unsupported,
+  5 => LiveUpdateFailure.ended,
   _ => LiveUpdateFailure.other,
 };
 
@@ -161,5 +162,6 @@ LiveUpdateFailure failureFromName(String name) => switch (name) {
   'limitReached' => LiveUpdateFailure.limitReached,
   'notInForeground' => LiveUpdateFailure.notInForeground,
   'unsupported' => LiveUpdateFailure.unsupported,
+  'ended' => LiveUpdateFailure.ended,
   _ => LiveUpdateFailure.other,
 };

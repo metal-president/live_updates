@@ -52,7 +52,7 @@ abstract final class LiveUpdatesFcm {
   ///   error for it instead,
   /// - on iOS, the tokens of [LiveUpdates.tokens]: the push-to-start token
   ///   and the push token of each live update that is running or starts
-  ///   later (those started with `pushUpdates: true`).
+  ///   later (those started with `LiveUpdatePush.token`).
   ///
   /// Send each [LiveUpdateToken] to your server and keep the latest per
   /// [LiveUpdateToken.type] (and [LiveUpdateToken.key]). Tokens let

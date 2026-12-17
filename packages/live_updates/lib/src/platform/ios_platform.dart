@@ -99,16 +99,18 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   @override
   Future<bool> isSupported() async => LiveUpdatesBridge.isSupported();
 
+  /// The request keys of [push].
+  static Map<String, Object?> _push(LiveUpdatePush push) => {
+    'enablePushUpdates': push.usesToken,
+    'broadcastChannelId': ?push.channelId,
+  };
+
   @override
   Future<String> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    final json = await encodeContent(content, {
-      'enablePushUpdates': pushUpdates,
-      'broadcastChannelId': ?iosChannelId,
-    });
+    final json = await encodeContent(content, _push(push));
     try {
       final id = LiveUpdatesBridge.start(_ns(json));
       if (id == null) throw StateError('ActivityKit returned no activity');
@@ -141,29 +143,23 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   }
 
   @override
-  Future<String> startOrUpdate(
+  Future<String?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    final json = await encodeContent(content, {
-      'enablePushUpdates': pushUpdates,
-      'broadcastChannelId': ?iosChannelId,
-    });
-    final result = Completer<String>();
+    final json = await encodeContent(content, _push(push));
+    final result = Completer<String?>();
     LiveUpdatesBridge.startOrUpdate(
       _ns(key),
       json: _ns(json),
+      // Neither an id nor an error: the user dismissed the activity with
+      // that key, so nothing is shown.
       completion: ObjCBlock_ffiVoid_NSString_NSError.listener((id, error) {
-        if (id != null) {
-          result.complete(id.toDartString());
+        if (error != null) {
+          result.completeError(_exception(error));
         } else {
-          result.completeError(
-            error == null
-                ? const LiveUpdateException('startOrUpdate failed')
-                : _exception(error),
-          );
+          result.complete(id?.toDartString());
         }
       }),
     );
@@ -263,9 +259,12 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   ];
 
   @override
-  Future<void> endAll() async {
+  Future<void> endAll({bool forgetDismissed = false}) async {
     final done = Completer<void>();
-    LiveUpdatesBridge.endAll(ObjCBlock_ffiVoid.listener(done.complete));
+    LiveUpdatesBridge.endAll(
+      forgetDismissed,
+      completion: ObjCBlock_ffiVoid.listener(done.complete),
+    );
     await done.future;
   }
 
@@ -308,12 +307,10 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {
-    final json = await encodeContent(content, {
-      'enablePushUpdates': pushUpdates,
-    }, at);
+    final json = await encodeContent(content, _push(push), at);
     await _await(
       (cb) => LiveUpdatesBridge.schedule(
         _ns(key),

@@ -50,6 +50,41 @@ upward, oldest first.
   then listen to `onStarted`, an update can come from both: skip ids you
   already have, or use `LiveUpdates.watchActive()`, which gives the whole
   list each time.
+- **Push settings:** `start`, `startOrUpdate` and `schedule` take `push`
+  instead of `pushUpdates` and `iosChannelId`: replace
+  `pushUpdates: true` with `push: LiveUpdatePush.token`, and
+  `iosChannelId: id` with `push: LiveUpdatePush.channel(id)`. `schedule`
+  now accepts a channel too.
+- **`startOrUpdate`** returns `LiveUpdate?`: `null` when the user dismissed
+  the live update with that key, which stays hidden (before, it returned
+  the dismissed update):
+
+  ```dart
+  final update = await LiveUpdates.startOrUpdate('order-1234', content);
+  if (update == null) return; // dismissed by the user: nothing is shown
+  ```
+
+  Code that ended the returned update to show the key again can no longer
+  do so: use a new key for a new activity, or
+  `endAll(forgetDismissed: true)`.
+
+- **`endAll`** keeps the keys the user dismissed: `startOrUpdate` still
+  shows nothing for them (on iOS also for an activity that ended without
+  the app, for example by a push `end`, and is no longer shown). Where you
+  relied on `endAll` to show them again, such as at logout, call
+  `endAll(forgetDismissed: true)`. A record of
+  dismissed keys kept around `endAll` (as suggested for 0.7.0) is no longer
+  needed.
+- **`LiveUpdate.update`** of an update that ended, that the user dismissed
+  or that the system no longer lists throws a `LiveUpdateException` with
+  the new reason `LiveUpdateFailure.ended` instead of `other`. A `switch`
+  on the reason needs a case or a default branch for it.
+- **Calls to one live update** run in the order they are made (see
+  [Calls in order](../README.md#calls-in-order)): a call waits until the
+  earlier calls to that update, and an `endAll` made before it, are done.
+- **Android remote messages (optional):** send `live_updates_timestamp`
+  (seconds) with each message so that late ones are dropped (see
+  [Remote updates](../README.md#remote-updates)).
 - **Push tokens:** `LiveUpdates.tokens` has every iOS token in one stream,
   with the update's key, from the app's start. Apps that listened to
   `onStarted` to subscribe to each `LiveUpdate.pushTokens` can use it
@@ -75,10 +110,19 @@ upward, oldest first.
 - **Custom platform implementations** (`LiveUpdatesPlatform`): `actions`
   and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is a
   `Stream<LiveUpdateTap>`, and `tokens` replaces `pushTokens(id)` and
-  `pushToStartTokens`. `startedIds` and `launchTap` have defaults.
+  `pushToStartTokens`. `start`, `startOrUpdate` and `schedule` take a
+  `LiveUpdatePush push`, `startOrUpdate` returns `Future<String?>` (`null`
+  for a dismissed key), and `endAll` takes `forgetDismissed`. `startedIds`,
+  `launchTap` and the new `remove(key)` have defaults.
 - **Tests with `FakeLiveUpdates`:** `simulateTap` takes the id of a shown
   update (`fake.byKey('order-1')!.id`) instead of a route; use
   `simulateLaunchTap` for the tap that launched the app.
+  `FakeLiveUpdate.push` and `FakeScheduledLiveUpdate.push` replace
+  `pushUpdates` and `iosChannelId`, and the recorded `start`,
+  `startOrUpdate` and `schedule` calls have a `push` argument instead.
+  `endAll` records `forgetDismissed`. The fake follows the new behavior above: `startOrUpdate` returns `null` for a
+  dismissed key, `endAll` keeps dismissed keys, and `update` of an update
+  that is not running fails with `LiveUpdateFailure.ended`.
 
 ## From 0.7.4 to 0.7.5
 

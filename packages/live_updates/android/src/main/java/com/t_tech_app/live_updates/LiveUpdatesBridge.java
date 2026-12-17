@@ -333,14 +333,30 @@ public final class LiveUpdatesBridge {
     }
   }
 
+  /** Thrown when the update to change no longer runs (see {@link #failureReason}). */
+  static final class NotRunningException extends IllegalStateException {
+    NotRunningException(String message) {
+      super(message);
+    }
+
+    // The message Dart shows, as for other failures.
+    @Override
+    public String toString() {
+      return "java.lang.IllegalStateException: " + getMessage();
+    }
+  }
+
   /**
    * Why {@code t}, thrown by a call of this class, failed: {@code "disabled"} when notifications
-   * are turned off for the app or for the channel, else {@code "other"}. Dart maps it to
-   * LiveUpdateFailure.
+   * are turned off for the app or for the channel, {@code "ended"} when the update to change no
+   * longer runs (it ended, the user dismissed it or the system no longer lists it), else {@code
+   * "other"}. Dart maps it to LiveUpdateFailure.
    */
   @NonNull
   public static String failureReason(@NonNull Throwable t) {
-    return t instanceof NotShowableException ? "disabled" : "other";
+    if (t instanceof NotShowableException) return "disabled";
+    if (t instanceof NotRunningException) return "ended";
+    return "other";
   }
 
   /** Why nothing posted with {@code json} could be shown, or {@code null}. */
@@ -363,10 +379,11 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Posts or replaces the live update whose id is {@code key}. Keys share the
-   * id namespace with remote payloads ({@code live_updates_id}).
+   * Posts or replaces the live update whose id is {@code key}, and returns {@code key}; {@code
+   * null} when the user dismissed it (nothing is shown). Keys share the id namespace with remote
+   * payloads ({@code live_updates_id}).
    */
-  @NonNull
+  @Nullable
   public static String startOrUpdate(@NonNull String key, @NonNull String json)
       throws JSONException {
     return startOrUpdate(key, json, true);
@@ -377,12 +394,13 @@ public final class LiveUpdatesBridge {
    * already shown; a schedule whose time comes while notifications are off posts nothing, as
    * before.
    */
+  @Nullable
   static String startOrUpdate(String key, String json, boolean strict) throws JSONException {
     synchronized (stateLock) {
       Context c = requireContext();
-      // A key the user dismissed stays hidden until the app ends it, calls endAll or a remote
-      // start comes for it.
-      if (isDismissed(c, key)) return key;
+      // A key the user dismissed stays hidden until the app ends it, calls endAll with
+      // forgetDismissed or a remote start comes for it.
+      if (isDismissed(c, key)) return null;
       // Nothing can be shown: fail, as start() and update() do. A schedule
       // posts nothing then, so no update is reported started.
       if (strict) {
@@ -427,7 +445,10 @@ public final class LiveUpdatesBridge {
     return null;
   }
 
-  /** Ids posted with a key in this process. */
+  /**
+   * Ids posted with a key in this process, while running or kept as an ended notification (the
+   * system lists either only after a moment).
+   */
   private static final Set<String> keyedIds = new java.util.HashSet<>();
 
   /** Notification extra marking updates whose id is an app or server key. */
@@ -990,6 +1011,7 @@ public final class LiveUpdatesBridge {
 
   /** Records that the user swiped the update away (see {@link #removed}). */
   static void markDismissed(Context c, String id) {
+    changedOnDevice(c, id);
     synchronized (known) {
       known.remove(id);
     }
@@ -1146,6 +1168,9 @@ public final class LiveUpdatesBridge {
     synchronized (keptEnded) {
       keptEnded.remove(id);
     }
+    synchronized (keyedIds) {
+      keyedIds.remove(id);
+    }
     manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
     // As after end(), the system may list it for a moment more.
     synchronized (recentlyPosted) {
@@ -1193,15 +1218,17 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Forgets every dismissal and removal token (endAll, before it removes the updates). Nothing is
-   * reported: each one already reported dismissed.
+   * Forgets every removal token and, with {@code dismissals}, every dismissal (endAll, before it
+   * removes the updates). Nothing is reported: each dismissal was already reported.
    */
-  private static void forgetAllRemovals(Context c) {
+  private static void forgetAllRemovals(Context c, boolean dismissals) {
     synchronized (actionLock) {
       removalDeadlines.clear();
       // At once (commit): after a process restart a removal reported late must not find its
       // token and hide the key again.
-      prefs(c).edit().remove(PREF_DISMISSED).remove(PREF_REMOVAL_TOKENS).commit();
+      SharedPreferences.Editor edit = prefs(c).edit().remove(PREF_REMOVAL_TOKENS);
+      if (dismissals) edit.remove(PREF_DISMISSED);
+      edit.commit();
     }
   }
 
@@ -1248,19 +1275,19 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Replaces the content of the live update {@code id}. Fails when the user
-   * dismissed it (platform guidance: never repost it) or when it is no
-   * longer shown.
+   * Replaces the content of the live update {@code id}. Fails with {@link NotRunningException}
+   * when the user dismissed it (platform guidance: never repost it) or when it is no longer shown
+   * (it ended, or the system no longer lists it).
    */
   public static void update(@NonNull String id, @NonNull String json) throws JSONException {
     synchronized (stateLock) {
       Context c = requireContext();
       if (isDismissed(c, id)) {
-        throw new IllegalStateException("Live update " + id + " was dismissed by the user");
+        throw new NotRunningException("Live update " + id + " was dismissed by the user");
       }
       // Nothing can be shown (the system also stops listing the update).
       requireShowable(c, json);
-      if (!isShown(id)) throw new IllegalStateException("Unknown live update " + id);
+      if (!isShown(id)) throw new NotRunningException("Live update " + id + " is not running");
       post(id, new JSONObject(json));
     }
   }
@@ -1317,11 +1344,10 @@ public final class LiveUpdatesBridge {
       wasKnown = known.contains(id);
     }
     if (emit && (running || wasKnown)) emit("ended", id);
-    // The ended notification keeps the key, as an ended iOS activity does.
-    boolean keyed = keyForId(id) != null;
-    synchronized (keyedIds) {
-      keyedIds.remove(id);
-    }
+    if (!remote) changedOnDevice(c, id);
+    // The ended notification keeps the key, as an ended iOS activity does (keyedIds keeps it
+    // until the notification is removed).
+    boolean keyed = keyFor(c, id) != null;
     clearDismissed(c, id);
     String removalToken = takeRemovalToken(c, id, null);
     LiveUpdatesScheduler.cancelEnd(c, id);
@@ -1366,6 +1392,9 @@ public final class LiveUpdatesBridge {
         android.os.Bundle extras = new android.os.Bundle();
         extras.putBoolean(EXTRA_KEYED, true);
         builder.addExtras(extras);
+        synchronized (keyedIds) {
+          keyedIds.add(id);
+        }
       }
       synchronized (keptEnded) {
         keptEnded.add(id);
@@ -1381,6 +1410,9 @@ public final class LiveUpdatesBridge {
       // Removed: a later end with final content must not bring it back.
       synchronized (keptEnded) {
         keptEnded.remove(id);
+      }
+      synchronized (keyedIds) {
+        keyedIds.remove(id);
       }
       endedRemovalTokens.remove(id);
       manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
@@ -1608,12 +1640,21 @@ public final class LiveUpdatesBridge {
     String id = data.optString("live_updates_id", "");
     if (event.isEmpty() || id.isEmpty()) return false;
     String content = data.has("live_updates_content") ? data.getString("live_updates_content") : null;
+    if (content == null && (event.equals("start") || event.equals("update"))) return false;
+    if (!event.equals("start") && !event.equals("update") && !event.equals("end")) return false;
+    Context c = requireContext();
+    // Push messages can come late, twice or out of order: one sent before what was applied
+    // last is dropped.
+    Long sent = pushSeconds(data);
+    if (sent != null && pushOutdated(c, id, sent)) {
+      Log.i(LOG_TAG, "A remote " + event + " older than the one applied last was dropped");
+      return true;
+    }
     switch (event) {
       case "start":
-        if (content == null) return false;
         {
-          Context c = requireContext();
           clearDismissed(c, id);
+          if (sent != null) pushApplied(c, id, sent);
           // Nothing could be shown: post nothing, so nothing is reported
           // started (as for local starts and schedules).
           String reason = notShowableReason(c, content);
@@ -1627,18 +1668,18 @@ public final class LiveUpdatesBridge {
           return true;
         }
       case "update":
-        if (content == null) return false;
-        // Do not bring back an update that ended or that the user dismissed.
-        if (!isDismissed(requireContext(), id) && isShown(id)) {
+        // Do not bring back an update that ended or that the user dismissed. One that changed
+        // nothing does not count: a start sent before it may still come.
+        if (!isDismissed(c, id) && isShown(id)) {
           post(id, warnIfUntitled(new JSONObject(content)), true);
+          if (sent != null) pushApplied(c, id, sent);
         }
         return true;
-      case "end":
+      default:
         {
           // Final content only for an update that is shown: never bring back
           // one the user dismissed. Without a dismiss time it stays for four
           // hours, as with LiveUpdate.end().
-          Context c = requireContext();
           boolean dismissed = isDismissed(c, id);
           boolean visible = isShown(id) && !dismissed;
           end(
@@ -1651,11 +1692,133 @@ public final class LiveUpdatesBridge {
               true,
               // Reported once, as by LiveUpdate.end, also when it is no longer shown.
               !dismissed);
+          // Also when nothing was shown: a start sent before it may still come.
+          if (sent != null) pushApplied(c, id, sent);
           return true;
         }
-      default:
-        return false;
     }
+  }
+
+  /** Stored push times: id -> {"t": seconds sent, "l": changed on the device since, "s": ms}. */
+  private static final String PREF_PUSH_TIMES = "pushTimes";
+
+  /** At most this many push times are kept (the ones changed longest ago go first). */
+  static final int MAX_PUSH_TIMES = 200;
+
+  /**
+   * How long the push time of an update that is no longer shown is kept: longer than a message
+   * can wait for delivery (at most four weeks).
+   */
+  static final long PUSH_TIMES_KEEP_MS = 30L * 24 * 60 * 60 * 1000;
+
+  /**
+   * The {@code live_updates_timestamp} of a payload in whole seconds (a number, or its text as data
+   * messages carry it), or {@code null} without one: then it is applied as it comes.
+   */
+  @Nullable
+  private static Long pushSeconds(JSONObject data) {
+    if (!data.has("live_updates_timestamp")) return null;
+    Object value = data.opt("live_updates_timestamp");
+    double seconds = Double.NaN;
+    if (value instanceof Number) {
+      seconds = ((Number) value).doubleValue();
+    } else if (value instanceof String) {
+      try {
+        seconds = Double.parseDouble(((String) value).trim());
+      } catch (NumberFormatException e) {
+        // Not a number.
+      }
+    }
+    if (Double.isNaN(seconds) || Double.isInfinite(seconds)) {
+      Log.w(LOG_TAG, "live_updates_timestamp is not a number of seconds; it is ignored");
+      return null;
+    }
+    return (long) Math.floor(seconds);
+  }
+
+  /**
+   * Whether a payload for {@code id} sent at {@code seconds} came too late: it was sent before the
+   * payload applied last, or, after a change on the device since then (a call of the app, the
+   * user's swipe, a timeout), in the same second or before. Only the server's times are compared,
+   * so the device's clock does not matter.
+   */
+  private static boolean pushOutdated(Context c, String id, long seconds) {
+    JSONObject entry = readPushTimes(c).optJSONObject(id);
+    if (entry == null) return false;
+    long last = entry.optLong("t");
+    return seconds < last || (seconds == last && entry.optBoolean("l"));
+  }
+
+  /** Records that a payload for {@code id} sent at {@code seconds} was applied. */
+  private static void pushApplied(Context c, String id, long seconds) {
+    JSONObject all = readPushTimes(c);
+    try {
+      // Last, as the newest change.
+      all.remove(id);
+      all.put(
+          id,
+          new JSONObject().put("t", seconds).put("l", false).put("s", System.currentTimeMillis()));
+    } catch (JSONException e) {
+      return;
+    }
+    writePushTimes(c, all);
+  }
+
+  /** A change of {@code id} on the device, after the payload applied last (see pushOutdated). */
+  private static void changedOnDevice(Context c, String id) {
+    JSONObject all = readPushTimes(c);
+    JSONObject entry = all.optJSONObject(id);
+    if (entry == null || entry.optBoolean("l")) return;
+    try {
+      all.remove(id);
+      all.put(id, entry.put("l", true).put("s", System.currentTimeMillis()));
+    } catch (JSONException e) {
+      return;
+    }
+    writePushTimes(c, all);
+  }
+
+  private static JSONObject readPushTimes(Context c) {
+    try {
+      return new JSONObject(prefs(c).getString(PREF_PUSH_TIMES, "{}"));
+    } catch (JSONException e) {
+      return new JSONObject();
+    }
+  }
+
+  /**
+   * Stores {@code all} without the times of updates no longer shown for {@link
+   * #PUSH_TIMES_KEEP_MS}, and without the oldest beyond {@link #MAX_PUSH_TIMES}.
+   */
+  private static void writePushTimes(Context c, JSONObject all) {
+    long now = System.currentTimeMillis();
+    Set<String> listed = null;
+    List<String> ids = new ArrayList<>();
+    for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) ids.add(it.next());
+    for (String id : ids) {
+      JSONObject entry = all.optJSONObject(id);
+      if (entry != null && now - entry.optLong("s") <= PUSH_TIMES_KEEP_MS) continue;
+      if (listed == null) listed = listedIds(c);
+      if (entry == null || !listed.contains(id)) all.remove(id);
+    }
+    // Changed longest ago first (insertion order).
+    for (String id : ids) {
+      if (all.length() <= MAX_PUSH_TIMES) break;
+      all.remove(id);
+    }
+    prefs(c).edit().putString(PREF_PUSH_TIMES, all.toString()).apply();
+  }
+
+  /** Ids the system lists, running or ended. */
+  private static Set<String> listedIds(Context c) {
+    Set<String> ids = new java.util.HashSet<>();
+    for (StatusBarNotification n : manager(c).getActiveNotifications()) {
+      String tag = n.getTag();
+      if (n.getId() == NOTIFICATION_ID && tag != null && tag.startsWith(TAG_PREFIX)) {
+        ids.add(tag.substring(TAG_PREFIX.length()));
+      }
+    }
+    return ids;
   }
 
   /**
@@ -1683,6 +1846,7 @@ public final class LiveUpdatesBridge {
 
   /** Called by the dismiss receiver when a timeout removed the update. */
   static void timedOut(Context c, String id) {
+    changedOnDevice(c, id);
     forgetPostsInProcess(id);
     takeRemovalToken(c, id, null);
     LiveUpdatesScheduler.cancelEnd(c, id);
@@ -1870,42 +2034,69 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Removes every live update of this app, also ended ones (not the scheduled ones), and forgets
-   * the keys the user dismissed, so startOrUpdate shows them again (as on iOS, where endAll ends
-   * the dismissed activities too). Reports {@code ended} for each running one, also when it is not
-   * shown (as far as this process knows).
+   * Removes every live update of this app, also ended ones (not the scheduled ones). Reports
+   * {@code ended} for each running one, also when it is not shown (as far as this process knows).
+   * The keys the user dismissed stay dismissed unless {@code forgetDismissed}: then startOrUpdate
+   * shows them again (as on iOS, where endAll then ends the dismissed activities too).
    */
-  public static void endAll() throws JSONException {
+  public static void endAll(boolean forgetDismissed) throws JSONException {
     synchronized (stateLock) {
-      endAllLocked();
+      Context c = requireContext();
+      forgetAllRemovals(c, forgetDismissed);
+      endedRemovalTokens.clear();
+      // Also the updates reported started that are not listed, such as one removed when the
+      // user turned notifications off, or one the user swiped away whose dismissal is not
+      // reported yet: as after end(), the app ended it first, so a swipe reported later does
+      // not hide its key.
+      Set<String> ids = new LinkedHashSet<>(Arrays.asList(activeIds()));
+      synchronized (known) {
+        ids.addAll(known);
+      }
+      for (String id : ids) {
+        // Never brought back, and its dismissal stays (end() would forget it).
+        if (!forgetDismissed && isDismissed(c, id)) continue;
+        end(id, null, 0);
+      }
+      // Ended notifications, also ones of an earlier process. As after end(), the system may
+      // list them for a moment more.
+      Set<String> removed = new LinkedHashSet<>();
+      synchronized (keptEnded) {
+        removed.addAll(keptEnded);
+        keptEnded.clear();
+      }
+      for (StatusBarNotification n : manager(c).getActiveNotifications()) {
+        String tag = n.getTag();
+        if (n.getId() == NOTIFICATION_ID && tag != null && tag.startsWith(TAG_PREFIX)) {
+          removed.add(tag.substring(TAG_PREFIX.length()));
+        }
+      }
+      for (String id : removed) {
+        manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
+        synchronized (keyedIds) {
+          keyedIds.remove(id);
+        }
+        synchronized (recentlyPosted) {
+          recentlyPosted.remove(id);
+          recentlyEnded.put(id, SystemClock.uptimeMillis());
+        }
+      }
+      // Nothing is shown any more: presses that open the app are stale.
+      dropOpenAppPresses(c, null);
     }
   }
 
-  private static void endAllLocked() throws JSONException {
-    Context c = requireContext();
-    forgetAllRemovals(c);
-    endedRemovalTokens.clear();
-    // Also the updates reported started that are not listed, such as one removed when the user
-    // turned notifications off, or one the user swiped away whose dismissal is not reported yet.
-    Set<String> ids = new LinkedHashSet<>(Arrays.asList(activeIds()));
-    synchronized (known) {
-      ids.addAll(known);
+  /**
+   * Removes the live update with {@code key} at once, running or ended, as {@code end(key, null,
+   * 0)} does, also one this process knows but the system does not list (for example with
+   * notifications turned off), which is reported ended. One the user dismissed stays dismissed,
+   * and updates started without a key are left alone.
+   */
+  public static void remove(@NonNull String key) throws JSONException {
+    synchronized (stateLock) {
+      Context c = requireContext();
+      if (isDismissed(c, key) || keyFor(c, key) == null) return;
+      end(key, null, 0, false, true);
     }
-    for (String id : ids) end(id, null, 0);
-    List<String> kept;
-    synchronized (keptEnded) {
-      kept = new ArrayList<>(keptEnded);
-      keptEnded.clear();
-    }
-    for (String id : kept) manager(c).cancel(TAG_PREFIX + id, NOTIFICATION_ID);
-    for (StatusBarNotification n : manager(c).getActiveNotifications()) {
-      String tag = n.getTag();
-      if (n.getId() == NOTIFICATION_ID && tag != null && tag.startsWith(TAG_PREFIX)) {
-        manager(c).cancel(tag, NOTIFICATION_ID);
-      }
-    }
-    // Nothing is shown any more: presses that open the app are stale.
-    dropOpenAppPresses(c, null);
   }
 
   static void emit(String event, String id) {
@@ -2077,6 +2268,7 @@ public final class LiveUpdatesBridge {
   private static void post(
       String id, JSONObject content, boolean remote, boolean keyed, boolean stale) {
     Context c = requireContext();
+    if (!remote) changedOnDevice(c, id);
     // Survives process restarts: a notification already shown is not new.
     boolean wasShown = isShown(id);
     long now = System.currentTimeMillis();

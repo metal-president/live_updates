@@ -24,12 +24,19 @@ final class LiveUpdate {
 
   LiveUpdatesPlatform get _platform => LiveUpdatesPlatform.instance;
 
+  /// The queue of calls to this update (see [LiveUpdates]).
+  String get _queue => key ?? id;
+
   /// Replaces the shown content. Throws a [LiveUpdateException] when the
-  /// update has ended or the user dismissed it, and on Android also while
-  /// notifications are turned off for the app or for its channel
+  /// update has ended, the user dismissed it or the system no longer lists
+  /// it ([LiveUpdateFailure.ended]), and on Android also while notifications
+  /// are turned off for the app or for its channel
   /// ([LiveUpdateFailure.disabled]).
+  ///
+  /// Calls to one update run in the order they are made, also when they are
+  /// not awaited (see [LiveUpdates]).
   Future<void> update(LiveUpdateContent content) =>
-      _platform.update(id, content);
+      _CallOrder.current.run(_queue, () => _platform.update(id, content));
 
   /// Ends the update. [finalContent] (or, without it, the content shown last)
   /// stays visible for [dismissAfter], at most four hours, which is also the
@@ -42,7 +49,14 @@ final class LiveUpdate {
   /// 8.0 the system cannot remove it later: there only [finalContent] stays,
   /// until the user dismisses it.
   Future<void> end({LiveUpdateContent? finalContent, Duration? dismissAfter}) =>
-      _platform.end(id, finalContent: finalContent, dismissAfter: dismissAfter);
+      _CallOrder.current.run(
+        _queue,
+        () => _platform.end(
+          id,
+          finalContent: finalContent,
+          dismissAfter: dismissAfter,
+        ),
+      );
 
   /// Whether Android promoted this update to a Live Update (status bar chip,
   /// top of the shade and Lock Screen) as it is shown now.
@@ -116,7 +130,7 @@ final class LiveUpdate {
 
   /// Per-activity APNs push tokens (iOS only, empty elsewhere). A new
   /// listener first receives the current token, if one is known. Requires
-  /// starting with `pushUpdates: true`. The stream is done once the update
+  /// starting with [LiveUpdatePush.token]. The stream is done once the update
   /// ends or is dismissed. [LiveUpdates.tokens] has the tokens of every
   /// update in one stream.
   Stream<LiveUpdatePushToken> get pushTokens => Stream.multi((controller) {
@@ -192,13 +206,16 @@ final class ScheduledLiveUpdate {
     LiveUpdateContent? content,
   }) async {
     final when = at ?? this.at;
-    await _platform.reschedule(key, at: when, content: content);
+    await _CallOrder.current.run(
+      key,
+      () => _platform.reschedule(key, at: when, content: content),
+    );
     return ScheduledLiveUpdate._(key, when);
   }
 
   /// Cancels the update, if it is still scheduled. A live update that was
   /// already shown keeps running: end it with [LiveUpdate.end].
-  Future<void> cancel() => _platform.cancelScheduled(key);
+  Future<void> cancel() => LiveUpdates.cancelScheduled(key);
 
   @override
   bool operator ==(Object other) =>
@@ -221,6 +238,17 @@ LiveUpdateState? _stateFromName(String name) => switch (name) {
 };
 
 /// Entry point of the plugin.
+///
+/// Calls that change one live update run one after another, in the order
+/// they are made, also when they are not awaited (for example in a stream
+/// listener), so the update shows what was sent last: [LiveUpdate.update]
+/// and [LiveUpdate.end] of an update, and [startOrUpdate], [remove],
+/// [schedule] and [cancelScheduled] with its key. A failed call does not
+/// stop the next one, and one that takes longer than 10 seconds no longer
+/// holds the ones after it. Calls to other live updates do not wait.
+/// [endAll] and [cancelAllScheduled] wait for the calls made before them,
+/// and calls made after them wait until they are done. Reads such as
+/// [find], [active] and [LiveUpdate.state] do not wait.
 abstract final class LiveUpdates {
   static LiveUpdatesPlatform get _platform => LiveUpdatesPlatform.instance;
 
@@ -253,7 +281,10 @@ abstract final class LiveUpdates {
   static Future<bool> canPostPromotedNotifications() =>
       _platform.canPostPromotedNotifications();
 
-  /// Starts a live update.
+  /// Starts a live update. Each call starts a new one: to show one live
+  /// update per item of your own data, such as an order, use
+  /// [startOrUpdate] with a key, so a second call (after a restart of the
+  /// app or a double tap) updates it instead of adding another.
   ///
   /// Throws a [LiveUpdateException] when it cannot be shown: on iOS when Live
   /// Activities are turned off for the app, the system limit of running
@@ -267,42 +298,27 @@ abstract final class LiveUpdates {
   /// [LiveUpdateFailure.limitReached], [LiveUpdateFailure.notInForeground]
   /// and [LiveUpdateFailure.unsupported].
   ///
-  /// [pushUpdates] requests a per-activity APNs token on iOS (see
-  /// [LiveUpdate.pushTokens]); it needs the Push Notifications capability.
-  /// It has no effect on Android, where remote updates arrive as payloads
-  /// (see [handleRemotePayload]).
-  ///
-  /// [iosChannelId] subscribes the Live Activity to an APNs broadcast channel
-  /// (iOS 18+), so one push updates every device on that channel, such as a
-  /// sports score. Create the channel with APNs' channel management API (see
-  /// `tool/send_push.dart`); it needs Broadcast Capability for the App ID.
-  /// Broadcasts can update and end activities but not start them. It cannot
-  /// be combined with [pushUpdates], throws [LiveUpdateException] before
-  /// iOS 18, and is ignored on Android (broadcast there with FCM topics and
-  /// [handleRemotePayload]).
+  /// [push] sets how the update receives pushes from your server on iOS:
+  /// its own token ([LiveUpdatePush.token]) or a broadcast channel
+  /// ([LiveUpdatePush.channel]). It has no effect on Android, where remote
+  /// updates arrive as payloads (see [handleRemotePayload]).
   static Future<LiveUpdate> start(
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    _checkPushOptions(pushUpdates, iosChannelId);
-    return LiveUpdate._(
-      await _platform.start(
-        content,
-        pushUpdates: pushUpdates,
-        iosChannelId: iosChannelId,
-      ),
+    // Checked inside the future, as the other failures are.
+    _checkPush(push);
+    return _CallOrder.current.runStart(
+      () async => LiveUpdate._(await _platform.start(content, push: push)),
     );
   }
 
-  static void _checkPushOptions(bool pushUpdates, String? channel) {
-    if (channel != null && channel.isEmpty) {
-      throw ArgumentError.value(channel, 'iosChannelId', 'Must not be empty');
-    }
-    if (pushUpdates && channel != null) {
-      throw ArgumentError(
-        'pushUpdates and iosChannelId cannot be combined: an activity receives '
-        'either per-activity pushes or broadcasts.',
+  static void _checkPush(LiveUpdatePush push) {
+    if (push.channelId case final channel? when channel.isEmpty) {
+      throw ArgumentError.value(
+        push,
+        'push',
+        'The channel id must not be empty',
       );
     }
   }
@@ -318,36 +334,31 @@ abstract final class LiveUpdates {
   ///
   /// A live update with this key that ended ([LiveUpdate.end]) and is still
   /// visible is replaced by the new one. One that the user dismissed is not
-  /// shown again (platform guidance) until [endAll], for example when the
-  /// user logs out; before that, on Android it comes back after
-  /// [LiveUpdate.end] for that key or a remote `start` for it, on iOS once
-  /// the system no longer lists the dismissed activity. Use a new key for a
-  /// new activity.
+  /// shown again (platform guidance): then nothing is shown and this returns
+  /// `null`. The key shows again after [endAll] with `forgetDismissed: true`,
+  /// for example when the user logs out; before that, on Android after
+  /// [LiveUpdate.end] of that update (one the app still holds: [find] does
+  /// not return a dismissed update) or a remote `start` for the key, on iOS
+  /// once the system no longer lists the dismissed activity. Use a new key
+  /// for a new activity.
   ///
   /// Throws a [LiveUpdateException] when a new live update cannot be shown,
   /// as [start] does; on Android also when updating a running one while
   /// notifications are turned off for the app or for its channel (as
   /// [LiveUpdate.update]). See [LiveUpdateException.reason].
   ///
-  /// [pushUpdates] and [iosChannelId] only apply when a new activity is
-  /// started: an existing activity keeps the push setting it was started
-  /// with.
-  static Future<LiveUpdate> startOrUpdate(
+  /// [push] (see [start]) only applies when a new activity is started: an
+  /// existing activity keeps the push setting it was started with.
+  static Future<LiveUpdate?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
-    bool pushUpdates = false,
-    String? iosChannelId,
+    LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
-    _checkPushOptions(pushUpdates, iosChannelId);
-    return LiveUpdate._(
-      await _platform.startOrUpdate(
-        key,
-        content,
-        pushUpdates: pushUpdates,
-        iosChannelId: iosChannelId,
-      ),
-      key,
-    );
+    _checkPush(push);
+    return _CallOrder.current.run(key, () async {
+      final id = await _platform.startOrUpdate(key, content, push: push);
+      return id == null ? null : LiveUpdate._(id, key);
+    });
   }
 
   /// The current state of the live update with [key], as [LiveUpdate.state]:
@@ -526,53 +537,53 @@ abstract final class LiveUpdates {
   ///
   /// The dismissal of a live update the user dismissed is not forgotten:
   /// [startOrUpdate] still does not show that key until the app ends it
-  /// with [LiveUpdate.end] or calls [endAll].
+  /// with [LiveUpdate.end] or calls [endAll] with `forgetDismissed: true`.
   ///
-  /// When cancelling the schedule, listing the live updates or removing one
-  /// fails, the rest is still done, and then the first error is thrown.
-  static Future<void> remove(String key, {bool includeScheduled = true}) async {
-    (Object, StackTrace)? failure;
-    if (includeScheduled) {
-      try {
-        await _platform.cancelScheduled(key);
-      } on Object catch (error, stackTrace) {
-        failure = (error, stackTrace);
-      }
-    }
-    var ids = const <String>[];
-    try {
-      ids = await _platform.activeIdsIncludingEnded();
-    } on Object catch (error, stackTrace) {
-      failure ??= (error, stackTrace);
-    }
-    for (final id in ids) {
-      try {
-        if (await _platform.keyForId(id) == key) {
-          await _platform.end(id, dismissAfter: Duration.zero);
+  /// When cancelling the schedule or removing a live update fails, the rest
+  /// is still done, and then the first error is thrown.
+  static Future<void> remove(String key, {bool includeScheduled = true}) =>
+      _CallOrder.current.run(key, () async {
+        (Object, StackTrace)? failure;
+        if (includeScheduled) {
+          try {
+            await _platform.cancelScheduled(key);
+          } on Object catch (error, stackTrace) {
+            failure = (error, stackTrace);
+          }
         }
-      } on Object catch (error, stackTrace) {
-        failure ??= (error, stackTrace);
-      }
-    }
-    if (failure case (final error, final stackTrace)) {
-      Error.throwWithStackTrace(error, stackTrace);
-    }
-  }
+        try {
+          await _platform.remove(key);
+        } on Object catch (error, stackTrace) {
+          failure ??= (error, stackTrace);
+        }
+        if (failure case (final error, final stackTrace)) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+      });
 
   /// Ends and removes every live update started by this app, also ended
   /// ones that are still visible ([LiveUpdate.end]), and, unless
   /// [includeScheduled] is `false`, cancels every scheduled one that has not
-  /// been shown yet ([cancelAllScheduled]), for example when the user logs
-  /// out or switches accounts. Keys of live updates the user dismissed are
-  /// forgotten too, so [startOrUpdate], and a schedule kept with
-  /// `includeScheduled: false`, show them again. On Android it also reports
+  /// been shown yet ([cancelAllScheduled]), for example to clean up at
+  /// launch what the last run left. On Android it also reports
   /// [LiveUpdateState.ended] for an update that is no longer shown, as
   /// [LiveUpdate.end] does, if it started or was updated since the app's
   /// process last started.
-  static Future<void> endAll({bool includeScheduled = true}) async {
+  ///
+  /// Keys of live updates the user dismissed stay dismissed: [startOrUpdate]
+  /// still does not show them. On iOS that includes an activity that ended
+  /// without the app (for example by a push `end`) and is no longer shown,
+  /// as the plugin cannot always tell it from a dismissal. With
+  /// [forgetDismissed], for example when the user logs out or switches
+  /// accounts, those are forgotten too, so [startOrUpdate], and a schedule
+  /// kept with `includeScheduled: false`, show them again.
+  static Future<void> endAll({
+    bool includeScheduled = true,
+    bool forgetDismissed = false,
+  }) => _CallOrder.current.runAll(() async {
     if (includeScheduled) await _platform.cancelAllScheduled();
-    await _platform.endAll();
-  }
+    await _platform.endAll(forgetDismissed: forgetDismissed);
+  });
 
   /// Whether live updates can be scheduled with [schedule] on this device
   /// right now: on iOS 26 and later when Live Activities are enabled for the
@@ -607,11 +618,13 @@ abstract final class LiveUpdates {
   /// the schedule with [key] for a time in the future, the earlier schedule
   /// is cancelled and the request tried again; if that fails too, the error
   /// is thrown and the earlier schedule restored if the limit allows.
-  /// [pushUpdates] requests a per-activity APNs token, which
-  /// is issued only once the activity starts ([LiveUpdate.pushTokens] of the
+  /// [push] works as for [start]; a token ([LiveUpdatePush.token]) is
+  /// issued only once the activity starts ([LiveUpdate.pushTokens] of the
   /// update from [onStarted] or [find]). If a live update with [key] is
   /// running at that time, the system shows both until the app runs; the
-  /// plugin then ends the older one.
+  /// plugin then ends the older one. If none is running and the user
+  /// dismissed one with [key], the plugin ends the new one instead, as
+  /// [startOrUpdate] shows nothing then.
   ///
   /// Android: an alarm posts the notification. It is on time only with
   /// exact alarms ([canScheduleExactly], [AndroidScheduleOptions]),
@@ -625,7 +638,7 @@ abstract final class LiveUpdates {
     String key,
     LiveUpdateContent content, {
     required DateTime at,
-    bool pushUpdates = false,
+    LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {
     if (android.window.isNegative) {
@@ -635,12 +648,16 @@ abstract final class LiveUpdates {
         'Must not be negative',
       );
     }
-    await _platform.schedule(
+    _checkPush(push);
+    await _CallOrder.current.run(
       key,
-      content,
-      at: at,
-      pushUpdates: pushUpdates,
-      android: android,
+      () => _platform.schedule(
+        key,
+        content,
+        at: at,
+        push: push,
+        android: android,
+      ),
     );
     return ScheduledLiveUpdate._(key, at);
   }
@@ -669,12 +686,13 @@ abstract final class LiveUpdates {
   /// Cancels the live update scheduled with [key], if any. Same as
   /// [ScheduledLiveUpdate.cancel].
   static Future<void> cancelScheduled(String key) =>
-      _platform.cancelScheduled(key);
+      _CallOrder.current.run(key, () => _platform.cancelScheduled(key));
 
   /// Cancels every live update scheduled with [schedule] that has not been
   /// shown yet. Running live updates are not affected; [endAll] ends those
   /// and cancels schedules too.
-  static Future<void> cancelAllScheduled() => _platform.cancelAllScheduled();
+  static Future<void> cancelAllScheduled() =>
+      _CallOrder.current.runAll(_platform.cancelAllScheduled);
 
   /// Whether scheduled live updates are shown on time on Android, which
   /// needs exact alarms: the app must declare the `SCHEDULE_EXACT_ALARM`
@@ -762,7 +780,7 @@ abstract final class LiveUpdates {
 
   /// Every iOS push token in one stream, to register with your server: the
   /// push-to-start token ([pushToStartTokens]) and the token of each running
-  /// live update started with `pushUpdates: true` ([LiveUpdate.pushTokens]),
+  /// live update started with [LiveUpdatePush.token] ([LiveUpdate.pushTokens]),
   /// with the update's id and key. Empty on other platforms.
   ///
   /// The plugin watches for tokens from the app's start, also of updates
@@ -804,6 +822,87 @@ abstract final class LiveUpdates {
   /// iOS `content-state`), plus `live_updates_dismiss_after` (seconds) for
   /// `end`: how long the ended update stays, at most and by default four
   /// hours, as `dismissAfter` of [LiveUpdate.end].
+  ///
+  /// With `live_updates_timestamp` (when the server sent the message, in
+  /// seconds since 1970, a number or its text), messages apply in the order
+  /// the server sent them: one sent before the message applied last for the
+  /// same id is dropped, and so is one sent in the same second or before
+  /// once the app or the user changed the update since. Only the server's
+  /// times are compared. A dropped message still returns `true`.
   static Future<bool> handleRemotePayload(Map<String, Object?> data) =>
       _platform.handleRemotePayload(data);
+}
+
+/// Runs the calls that change one live update in the order they are made
+/// (see [LiveUpdates]). One per platform instance, so replacing the platform
+/// (in tests) starts afresh.
+final class _CallOrder {
+  static final _byPlatform = Expando<_CallOrder>();
+
+  static _CallOrder get current =>
+      _byPlatform[LiveUpdatesPlatform.instance] ??= _CallOrder();
+
+  /// How long a running call holds the calls after it at most, so that one
+  /// that never finishes (a native call that hangs) does not hold them
+  /// forever.
+  static const runLimit = Duration(seconds: 10);
+
+  /// The last call of each queue (a key, or the id of an update without
+  /// one), done when it is, failed or not, or after [runLimit].
+  final _last = <String, Future<void>>{};
+
+  /// The last [runAll] call.
+  Future<void> _all = Future.value();
+
+  /// Runs [call] after the earlier calls of [queue] and the last [runAll].
+  Future<T> run<T>(String queue, Future<T> Function() call) {
+    final (result, done) = _schedule([?_last[queue], _all], call);
+    _last[queue] = done;
+    done.then((_) {
+      if (identical(_last[queue], done)) _last.remove(queue);
+    });
+    return result;
+  }
+
+  /// Calls that start a new update (no queue yet), until they are done.
+  final _starts = <Future<void>>{};
+
+  /// Runs [call], which starts a new update, after the last [runAll].
+  Future<T> runStart<T>(Future<T> Function() call) {
+    final (result, done) = _schedule([_all], call);
+    _starts.add(done);
+    done.then((_) => _starts.remove(done));
+    return result;
+  }
+
+  /// Runs [call] after every call made before it; calls made after it wait
+  /// for it.
+  Future<T> runAll<T>(Future<T> Function() call) {
+    final (result, done) = _schedule([..._last.values, ..._starts, _all], call);
+    _all = done;
+    return result;
+  }
+
+  /// Runs [call] once [before] are done. Returns its result, and a future
+  /// that is done when the call is, failed or not, or [runLimit] after it
+  /// started. The result gets no error handler here, so an error of a call
+  /// that nobody awaits still reaches the zone, as without the queue.
+  static (Future<T>, Future<void>) _schedule<T>(
+    List<Future<void>> before,
+    Future<T> Function() call,
+  ) {
+    final finished = Completer<void>();
+    final ready = Future.wait(before);
+    final result = ready.then((_) async {
+      try {
+        return await call();
+      } finally {
+        finished.complete();
+      }
+    });
+    final done = ready.then(
+      (_) => finished.future.timeout(runLimit, onTimeout: () {}),
+    );
+    return (result, done);
+  }
 }

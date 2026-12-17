@@ -6,6 +6,9 @@
   removed. The fields and token types are the same: rename the types. The
   iOS tokens come from `LiveUpdates.tokens`, so tokens of updates started
   by a push or a schedule are no longer missed.
+- Android messages can carry `live_updates_timestamp` (seconds), so the
+  app drops messages that arrive late or out of order (handled by
+  live_updates).
 
 ## 0.7.0
 

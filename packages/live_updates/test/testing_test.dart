@@ -33,14 +33,14 @@ void main() {
   });
 
   test('records start, update and end and keeps the state', () async {
-    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    final u = await LiveUpdates.start(_content, push: LiveUpdatePush.token);
     await u.update(_next);
     expect(await u.state(), LiveUpdateState.active);
     expect(await LiveUpdates.active(), [u]);
     await u.end(dismissAfter: const Duration(minutes: 1));
 
     expect(fake.calls.map((c) => c.method), ['start', 'update', 'end']);
-    expect(fake.calls.first.arguments['pushUpdates'], isTrue);
+    expect(fake.calls.first.arguments['push'], LiveUpdatePush.token);
     final record = fake.byId(u.id)!;
     expect(record.contents, [_content, _next]);
     expect(record.content, _next);
@@ -62,8 +62,8 @@ void main() {
   });
 
   test('startOrUpdate updates by key, replaces ended ones', () async {
-    final a = await LiveUpdates.startOrUpdate('order-1', _content);
-    final b = await LiveUpdates.startOrUpdate('order-1', _next);
+    final a = (await LiveUpdates.startOrUpdate('order-1', _content))!;
+    final b = (await LiveUpdates.startOrUpdate('order-1', _next))!;
     expect(b, a);
     expect(b.key, 'order-1');
     expect(await LiveUpdates.find('order-1'), a);
@@ -75,29 +75,30 @@ void main() {
     expect(await LiveUpdates.find('order-1', includeEnded: true), a);
     expect(await LiveUpdates.active(), isEmpty);
     expect(await LiveUpdates.active(includeEnded: true), [a]);
-    final c = await LiveUpdates.startOrUpdate('order-1', _content);
+    final c = (await LiveUpdates.startOrUpdate('order-1', _content))!;
     expect(c, isNot(a));
     expect(await a.state(), isNull);
     expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.active);
   });
 
   test('a dismissed key stays hidden until the app ends it', () async {
-    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    final a = (await LiveUpdates.startOrUpdate('order-1', _content))!;
     final states = a.states.firstWhere((s) => s == LiveUpdateState.dismissed);
     fake.simulateState(a.id, LiveUpdateState.dismissed);
     expect(await states, LiveUpdateState.dismissed);
     expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.dismissed);
 
-    expect(await LiveUpdates.startOrUpdate('order-1', _next), a);
+    // Not shown: the app can tell from the result.
+    expect(await LiveUpdates.startOrUpdate('order-1', _next), isNull);
     expect(fake.byId(a.id)!.content, _content);
 
     await a.end();
-    final b = await LiveUpdates.startOrUpdate('order-1', _next);
+    final b = (await LiveUpdates.startOrUpdate('order-1', _next))!;
     expect(b, isNot(a));
   });
 
   test('includeEnded finds an ended update to remove it', () async {
-    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    final a = (await LiveUpdates.startOrUpdate('order-1', _content))!;
     fake.simulateState(a.id, LiveUpdateState.ended);
     final ended = await LiveUpdates.find('order-1', includeEnded: true);
     expect(ended, a);
@@ -107,17 +108,17 @@ void main() {
     expect(await LiveUpdates.active(includeEnded: true), isEmpty);
 
     // A dismissed update is not shown, so it is never returned.
-    final b = await LiveUpdates.startOrUpdate('order-2', _content);
+    final b = (await LiveUpdates.startOrUpdate('order-2', _content))!;
     fake.simulateState(b.id, LiveUpdateState.dismissed);
     expect(await LiveUpdates.find('order-2', includeEnded: true), isNull);
     expect(await LiveUpdates.active(includeEnded: true), isEmpty);
   });
 
   test('remove removes running and ended updates and the schedule', () async {
-    final running = await LiveUpdates.startOrUpdate('order-1', _content);
-    final ended = await LiveUpdates.startOrUpdate('order-2', _content);
+    final running = (await LiveUpdates.startOrUpdate('order-1', _content))!;
+    final ended = (await LiveUpdates.startOrUpdate('order-2', _content))!;
     await ended.end();
-    final other = await LiveUpdates.startOrUpdate('other', _content);
+    final other = (await LiveUpdates.startOrUpdate('other', _content))!;
     await LiveUpdates.schedule('order-1', _next, at: DateTime(2026, 12, 1, 13));
 
     final before = fake.calls.length;
@@ -142,11 +143,11 @@ void main() {
   });
 
   test('remove leaves a dismissal remembered', () async {
-    final a = await LiveUpdates.startOrUpdate('order-1', _content);
+    final a = (await LiveUpdates.startOrUpdate('order-1', _content))!;
     fake.simulateState(a.id, LiveUpdateState.dismissed);
     await LiveUpdates.remove('order-1');
     expect(await LiveUpdates.stateOf('order-1'), LiveUpdateState.dismissed);
-    expect(await LiveUpdates.startOrUpdate('order-1', _next), a);
+    expect(await LiveUpdates.startOrUpdate('order-1', _next), isNull);
   });
 
   test('updating a stale update makes it active again', () async {
@@ -169,7 +170,7 @@ void main() {
   });
 
   test('a tap before anyone listens reaches the first listener', () async {
-    final u = await LiveUpdates.startOrUpdate('order-1', _routed);
+    final u = (await LiveUpdates.startOrUpdate('order-1', _routed))!;
     final tap = fake.simulateTap(u.id);
     expect(
       tap,
@@ -253,7 +254,7 @@ void main() {
   });
 
   test('push tokens are replayed to new listeners', () async {
-    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    final u = await LiveUpdates.start(_content, push: LiveUpdatePush.token);
     fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab'));
     expect(await u.pushTokens.first, const LiveUpdatePushToken('ab'));
     fake.simulatePushToStartToken(const LiveUpdatePushToken('cd'));
@@ -297,32 +298,83 @@ void main() {
     ]);
   });
 
-  test('endAll forgets a dismissed key', () async {
-    final u = await LiveUpdates.startOrUpdate('k', _content);
+  test('endAll keeps a dismissed key unless asked to forget it', () async {
+    final u = (await LiveUpdates.startOrUpdate('k', _content))!;
     fake.simulateState(u.id, LiveUpdateState.dismissed);
     final events = <String>[];
     final sub = LiveUpdatesPlatform.instance.events.listen(
       (e) => events.add(e.$2),
     );
     await LiveUpdates.endAll();
+    expect(await LiveUpdates.stateOf('k'), LiveUpdateState.dismissed);
+    expect(await LiveUpdates.startOrUpdate('k', _next), isNull);
+    expect(fake.callsTo('endAll').single.arguments, {'forgetDismissed': false});
+
+    await LiveUpdates.endAll(forgetDismissed: true);
     await pumpEventQueue();
     await sub.cancel();
     expect(events, isEmpty);
     expect(await u.state(), isNull);
     expect(await LiveUpdates.stateOf('k'), isNull);
-    final again = await LiveUpdates.startOrUpdate('k', _next);
+    final again = (await LiveUpdates.startOrUpdate('k', _next))!;
     expect(again, isNot(u));
     expect(await again.state(), LiveUpdateState.active);
   });
 
+  test('updating an ended or dismissed update fails with ended', () async {
+    final u = (await LiveUpdates.startOrUpdate('k', _content))!;
+    await u.end();
+    await expectLater(
+      u.update(_next),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.reason,
+          'reason',
+          LiveUpdateFailure.ended,
+        ),
+      ),
+    );
+    final d = await LiveUpdates.start(_content);
+    fake.simulateState(d.id, LiveUpdateState.dismissed);
+    await expectLater(
+      d.update(_next),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.reason,
+          'reason',
+          LiveUpdateFailure.ended,
+        ),
+      ),
+    );
+  });
+
+  test('push kinds are recorded and kept with the update', () async {
+    final u = await LiveUpdates.start(
+      _content,
+      push: const LiveUpdatePush.channel('Q0g='),
+    );
+    expect(fake.byId(u.id)!.push, const LiveUpdatePush.channel('Q0g='));
+    await LiveUpdates.schedule(
+      'later',
+      _content,
+      at: DateTime(2026, 12, 2),
+      push: LiveUpdatePush.token,
+    );
+    expect(fake.schedules.single.push, LiveUpdatePush.token);
+    expect(
+      fake.callsTo('schedule').single.arguments['push'],
+      LiveUpdatePush.token,
+    );
+  });
+
   test('a key is not reported once the update is gone', () async {
-    final u = await LiveUpdates.startOrUpdate('k', _content);
+    final u = (await LiveUpdates.startOrUpdate('k', _content))!;
     await u.end(dismissAfter: Duration.zero);
     expect(await LiveUpdatesPlatform.instance.keyForId(u.id), isNull);
   });
 
   test('startOrUpdate makes a stale update active again', () async {
-    final u = await LiveUpdates.startOrUpdate('k', _content);
+    final u = (await LiveUpdates.startOrUpdate('k', _content))!;
     fake.simulateState(u.id, LiveUpdateState.stale);
     final states = u.states.firstWhere((s) => s == LiveUpdateState.active);
     await LiveUpdates.startOrUpdate('k', _next);
@@ -331,7 +383,7 @@ void main() {
   });
 
   test('ending a dismissed update removes it', () async {
-    final u = await LiveUpdates.startOrUpdate('k', _content);
+    final u = (await LiveUpdates.startOrUpdate('k', _content))!;
     fake.simulateState(u.id, LiveUpdateState.dismissed);
     await expectLater(u.update(_next), throwsA(isA<LiveUpdateException>()));
     await u.end(finalContent: _next);
@@ -342,7 +394,7 @@ void main() {
   });
 
   test('a remote start shows a key the user dismissed', () async {
-    final u = await LiveUpdates.startOrUpdate('k', _content);
+    final u = (await LiveUpdates.startOrUpdate('k', _content))!;
     fake.simulateState(u.id, LiveUpdateState.dismissed);
     // The first start was kept for the first listener.
     final started = LiveUpdates.onStarted.take(2).toList();
@@ -352,7 +404,7 @@ void main() {
     expect(await LiveUpdates.stateOf('k'), LiveUpdateState.active);
   });
 
-  test('push tokens need pushUpdates', () async {
+  test('push tokens need a token push', () async {
     final u = await LiveUpdates.start(_content);
     expect(
       () => fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab')),
@@ -361,7 +413,7 @@ void main() {
   });
 
   test('push tokens of an ended update are done at once', () async {
-    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    final u = await LiveUpdates.start(_content, push: LiveUpdatePush.token);
     await u.end();
     expect(await u.pushTokens.toList(), isEmpty);
     expect(
@@ -371,7 +423,7 @@ void main() {
   });
 
   test('ending closes the push token stream', () async {
-    final u = await LiveUpdates.start(_content, pushUpdates: true);
+    final u = await LiveUpdates.start(_content, push: LiveUpdatePush.token);
     final tokens = u.pushTokens.toList();
     fake.simulatePushToken(u.id, const LiveUpdatePushToken('ab'));
     await u.end();
@@ -549,7 +601,7 @@ void main() {
 
   test('remote starts get push tokens', () async {
     final remote = fake.simulateRemoteStart(_content, key: 'order');
-    expect(remote.pushUpdates, isTrue);
+    expect(remote.push, LiveUpdatePush.token);
     final tokens = <LiveUpdatePushToken>[];
     final u = (await LiveUpdates.find('order'))!;
     u.pushTokens.listen(tokens.add);
@@ -557,8 +609,8 @@ void main() {
     await pumpEventQueue();
     expect(tokens, [const LiveUpdatePushToken('ab')]);
     expect(
-      fake.simulateRemoteStart(_next, pushUpdates: false).pushUpdates,
-      isFalse,
+      fake.simulateRemoteStart(_next, push: LiveUpdatePush.none).push,
+      LiveUpdatePush.none,
     );
   });
 
@@ -567,8 +619,7 @@ void main() {
     expect(fake.calls, [
       const FakeLiveUpdatesCall('start', {
         'content': _content,
-        'pushUpdates': false,
-        'iosChannelId': null,
+        'push': LiveUpdatePush.none,
       }),
     ]);
     expect(

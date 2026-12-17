@@ -72,15 +72,15 @@ stricter), so `LiveUpdates.active()`, `find()`,
 `stateOf()`, `scheduled()` and `LiveUpdate.state()` answer as on a device:
 
 - `startOrUpdate` with a running key updates it; one that ended is
-  replaced; one the user dismissed stays hidden until the app ends it or
-  calls `endAll`.
+  replaced; one the user dismissed stays hidden (`startOrUpdate` returns
+  `null`) until the app ends it or calls `endAll(forgetDismissed: true)`.
 - `end` keeps the update as `LiveUpdateState.ended`;
   `dismissAfter: Duration.zero` and `endAll` remove it (its state becomes
   `null`). Ending an update the user dismissed removes it and leaves its
-  content as it was; `endAll` removes it too, so `startOrUpdate` shows its
-  key again.
-- `update` throws a `LiveUpdateException` once the update has ended or the
-  user dismissed it.
+  content as it was; `endAll(forgetDismissed: true)` removes it too, so
+  `startOrUpdate` shows its key again, while `endAll()` leaves it.
+- `update` throws a `LiveUpdateException` with `LiveUpdateFailure.ended`
+  once the update has ended or the user dismissed it.
 - Content whose `endAt` has passed when it is shown is
   `LiveUpdateState.stale`; new content with a later (or no) `endAt` makes
   it active again.
@@ -100,10 +100,38 @@ Inspect them with `liveUpdates`, `byId`, `byKey` and `schedules`. Each
 (`contents`), its `state` and how it was ended (`finalContent`,
 `dismissAfter`).
 
-`calls` lists the calls your code made (`start`, `update`, `schedule`,
-`requestPermission`, `openSettings` and others) with their arguments;
-queries such as `isSupported` are not recorded. `callsTo('update')` filters
-them and `clearCalls()` forgets them.
+`calls` lists the calls your code made, oldest first, each as a
+`FakeLiveUpdatesCall` with a `method` and its `arguments` by name. Queries
+such as `isSupported`, `active` or `find` are not recorded.
+`callsTo('update')` filters them and `clearCalls()` forgets them. The
+names below do not change in minor releases:
+
+| Call in your code | `method` | `arguments` |
+| --- | --- | --- |
+| `LiveUpdates.start` | `start` | `content`, `push` |
+| `LiveUpdates.startOrUpdate` | `startOrUpdate` | `key`, `content`, `push` |
+| `LiveUpdate.update` | `update` | `id`, `content` |
+| `LiveUpdate.end` | `end` | `id`, `finalContent`, `dismissAfter` |
+| `LiveUpdates.remove` | `cancelScheduled` (unless `includeScheduled: false`), then `end` with `dismissAfter: Duration.zero` for each update shown with the key | as for those |
+| `LiveUpdates.endAll` | `cancelAllScheduled` (unless `includeScheduled: false`), then `endAll` | `forgetDismissed` (for `endAll`) |
+| `LiveUpdates.schedule` | `schedule` | `key`, `content`, `at`, `push`, `android` |
+| `ScheduledLiveUpdate.reschedule` | `reschedule` | `key`, `at`, `content` |
+| `LiveUpdates.cancelScheduled`, `ScheduledLiveUpdate.cancel` | `cancelScheduled` | `key` |
+| `LiveUpdates.cancelAllScheduled` | `cancelAllScheduled` | none |
+| `LiveUpdates.requestPermission` | `requestPermission` | none |
+| `LiveUpdates.openSettings` | `openSettings` | none |
+| `LiveUpdates.openExactAlarmSettings` | `openExactAlarmSettings` | none |
+| `LiveUpdates.diagnose` | `diagnose` | `androidChannelId` |
+| `LiveUpdates.preloadIcons` | `preloadIcons` | `assets` |
+| `LiveUpdates.handleRemotePayload` | `handleRemotePayload` | `data` |
+| `LiveUpdates.setBackgroundActionHandler` | `setBackgroundActionHandler` | `dispatcher`, `handler` |
+
+```dart
+expect(
+  fake.callsTo('startOrUpdate').single.arguments['push'],
+  LiveUpdatePush.token,
+);
+```
 
 ## Simulating events
 
@@ -115,7 +143,7 @@ them and `clearCalls()` forgets them.
 | `simulateState(id, state)` | The user dismisses it, or it becomes stale | `LiveUpdate.states` |
 | `simulateRemoteStart(content, key:)` | Push-to-start or a remote payload | `LiveUpdates.onStarted`* |
 | `simulateScheduleDue(key)` | The time of a schedule comes | `LiveUpdates.onStarted`* |
-| `simulatePushToken(id, LiveUpdatePushToken(value))` | iOS issues a push token (needs `pushUpdates: true`, the default for remote starts) | `LiveUpdate.pushTokens`, `LiveUpdates.tokens` |
+| `simulatePushToken(id, LiveUpdatePushToken(value))` | iOS issues a push token (needs `LiveUpdatePush.token`, the default for remote starts) | `LiveUpdate.pushTokens`, `LiveUpdates.tokens` |
 | `simulatePushToStartToken(LiveUpdatePushToken(value))` | iOS issues a push-to-start token | `LiveUpdates.pushToStartTokens`, `LiveUpdates.tokens` |
 
 \* Only when a new update is shown: a running update with the same key is

@@ -20,6 +20,51 @@
   unique per press and `pressedAt`; `id` and `pressedAt` are required by
   its constructor. A press is delivered at least once: use `id` to
   recognize one that comes again, for example as an idempotency key.
+- **Breaking:** `start`, `startOrUpdate` and `schedule` take
+  `push: LiveUpdatePush` instead of `pushUpdates` and `iosChannelId`:
+  `pushUpdates: true` becomes `push: LiveUpdatePush.token`, and
+  `iosChannelId: id` becomes `push: LiveUpdatePush.channel(id)`. A schedule
+  can now join a broadcast channel too (iOS 26+).
+- **Breaking:** `LiveUpdates.startOrUpdate` returns `LiveUpdate?`: `null`
+  when the user dismissed the live update with that key, which is not
+  shown again (before, it returned the dismissed update).
+- **Breaking:** `LiveUpdates.endAll()` keeps the keys the user dismissed,
+  so `startOrUpdate` still shows nothing for them (on iOS also for an
+  activity that ended without the app and is no longer shown, which the
+  plugin cannot always tell from a dismissal). `endAll(forgetDismissed:
+  true)` forgets them too, for example at logout.
+- **Breaking:** `LiveUpdate.update` of an update that ended, that the user
+  dismissed or that the system no longer lists throws a
+  `LiveUpdateException` with the new reason `LiveUpdateFailure.ended`
+  (before, `other`). New values may be added to `LiveUpdateFailure` in
+  minor releases, while `LiveUpdateState`, `LiveUpdateIssueSeverity` and
+  `LiveUpdateDiagnosticStatus` keep their values.
+- **Behavior change:** calls that change one live update run in the order
+  they are made, also when they are not awaited: `LiveUpdate.update` and
+  `end`, and `startOrUpdate`, `remove`, `schedule`, `cancelScheduled` and
+  `ScheduledLiveUpdate.reschedule` and `cancel` with its key. A failed call
+  does not stop the next one, one that takes longer than 10 seconds no
+  longer holds the ones after it, and calls to other live updates do not
+  wait.
+  `endAll` and `cancelAllScheduled` wait for the calls made before them,
+  and calls made after them wait for them.
+- Android: remote payloads can carry `live_updates_timestamp`, when the
+  server sent them in seconds (a number or its text). A payload sent before
+  the one applied last for the same id is dropped, and so is one sent in
+  the same second or before once the app or the user changed the update
+  since (a call of the app, a swipe or a timeout). Only the server's times
+  are compared, so the device's clock does not matter. Payloads without it
+  apply as before. `tool/send_push.dart` sends it.
+- iOS 26+: a scheduled Live Activity that starts while none with its key
+  is running and the user's dismissal of an earlier one is still listed is
+  ended once the app runs, as `startOrUpdate` would show nothing then.
+- Android: `remove(key)` also ends a live update of that key that the
+  system does not list (such as while notifications are turned off), and
+  reports it ended; it leaves live updates started without a key alone.
+  An ended update keeps its key while its notification is kept, also when
+  the system has not listed it yet, so `remove(key)` right after `end`
+  finds it. `endAll` no longer lists the ended notifications it removed
+  while the system still shows them for a moment.
 - **Behavior change:** presses of buttons that open the app
   (`LiveUpdateAction.opensApp`) never go to the background action handler.
   They wait until the app listens to `onAction` (or `LiveUpdate.actions`),
@@ -58,9 +103,16 @@
 - `LiveUpdatesPlatform` (for implementers of the platform interface):
   `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
   a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are
-  replaced by `tokens`, and there are new `startedIds` and `launchTap`
-  members (with defaults). `FakeLiveUpdates.simulateTap` takes the id of a
-  shown update, and `simulateLaunchTap` sets the launch tap.
+  replaced by `tokens`, and there are new `startedIds`, `launchTap` and
+  `remove` members (with defaults). `start`, `startOrUpdate` and
+  `schedule` take a `LiveUpdatePush`, `startOrUpdate` returns
+  `Future<String?>`, and `endAll` takes `forgetDismissed`. The interface
+  may change in minor releases; `FakeLiveUpdates` is the stable way to
+  test. `FakeLiveUpdates.simulateTap` takes the id of a shown update, and
+  `simulateLaunchTap` sets the launch tap. `FakeLiveUpdate.push` and
+  `FakeScheduledLiveUpdate.push` replace `pushUpdates` and `iosChannelId`;
+  recorded calls have a `push` argument, and `endAll` records
+  `forgetDismissed` (the recorded calls are listed in `doc/testing.md`).
 
 ## 0.7.6
 

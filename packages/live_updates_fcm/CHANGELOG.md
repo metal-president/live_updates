@@ -9,6 +9,9 @@
 - Android messages can carry `live_updates_timestamp` (seconds), so the
   app drops messages that arrive late or out of order (handled by
   live_updates).
+- With FCM registration tokens, a token that the first `getToken()` call
+  returns after a newer one came from `onTokenRefresh` is no longer
+  reported, so the server does not keep the older token.
 
 ## 0.7.0
 

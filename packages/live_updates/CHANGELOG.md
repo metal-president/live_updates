@@ -10,9 +10,14 @@
   `LiveUpdates.launchTap()` (the same tap on every call, so a router and
   analytics can both read it), no longer from `onTap`, which reports taps
   made while the app runs. Taps made before anything listens still reach
-  the first listener. `launchTap()` can be called as early as `main`: on
-  iOS it waits until the app becomes active (at most 5 seconds after the
-  launch), so a launch tap that arrives after Dart started is not missed.
+  the first listener, one at a time: the ones a listener does not take
+  because it stops or is paused (such as `first`, or an `await for` loop
+  busy with a tap) are kept for the next one. `launchTap()` can be called
+  as early as `main`: on iOS it waits until the app becomes active (at most
+  5 seconds after the launch), so a launch tap that arrives after Dart
+  started is not missed. On Android, when the Flutter engine runs before
+  the first activity (add-to-app) and reads `launchTap()` before it, the tap
+  that opens the activity comes from `onTap`.
 - **Breaking:** `LiveUpdate.actions` is a `Stream<LiveUpdateActionEvent>`,
   as `LiveUpdates.onAction` (before, a stream of action ids):
   `update.actions.map((e) => e.actionId)` gives the old values.
@@ -56,14 +61,19 @@
   longer holds the ones after it, and calls to other live updates do not
   wait.
   `endAll` and `cancelAllScheduled` wait for the calls made before them,
-  and calls made after them wait for them.
+  and calls made after them wait for them. Calls of the app and of the
+  background action handler (another Flutter engine) to one live update
+  are applied one at a time, in the order they reach the platform.
 - **Breaking:** one alert for both platforms: `LiveUpdateContent.alert`.
   `IosLiveUpdateOptions.alert`, `IosAlert` and `AndroidLiveUpdateOptions.alert`
   are removed; `LiveUpdateAlert(iosSound: 'name.caf')` plays a sound file
   of the app bundle on iOS. Android alerts when the content has an
-  `alert`; remote payloads no longer use `androidAlert` (send `"alert": {}`
-  to alert on Android, leave it out to stay silent). Android schedules made
-  with an earlier version alert as they would have.
+  `alert`, also in remote payloads (`"alert": {}` is enough; leave it out
+  to stay silent); `"androidAlert": true` without an `alert` no longer
+  alerts. A remote payload with `"androidAlert": false` still stays silent,
+  so a server written for an earlier version does not make updates alert,
+  and debug builds log a warning. Android schedules made with an earlier
+  version alert as they would have.
 - **Breaking:** the deprecated `IosLiveUpdateOptions.extra` and
   `extraImages` are removed: use `LiveUpdateContent.extra` and
   `extraImages`, which Android reads too.
@@ -91,7 +101,9 @@
   the same second or before once the app or the user changed the update
   since (a call of the app, a swipe or a timeout). Only the server's times
   are compared, so the device's clock does not matter. Payloads without it
-  apply as before. `tool/send_push.dart` sends it.
+  apply as before. An `update` that arrives before its `start` is kept for
+  60 seconds and applied after the `start` when both have a timestamp and
+  it was sent in a later second. `tool/send_push.dart` sends the timestamp.
 - iOS 26+: a scheduled Live Activity that starts while none with its key
   is running and the user dismissed an earlier one with the key is ended
   once the app runs, as `startOrUpdate` would show nothing then.
@@ -111,13 +123,28 @@
   by `endAll`. In debug builds a warning is logged when one waits for 10
   seconds, and `diagnose()` reports waiting presses (new check
   `LiveUpdateDiagnosticCheck.openAppPresses`).
+- **Behavior change:** the background action handler gets presses one at a
+  time, and a press whose handler has not returned when the run stops (its
+  time is up, or the app is stopped) comes again in the next run, at most
+  three runs in all; before, presses not handled yet were lost. A press
+  handed to an `onAction` or `LiveUpdate.actions` listener is delivered.
+  While the only listeners of a press are paused, such as an `await for`
+  loop busy with the previous press, they do not take it: it goes to the
+  background handler or waits for a listener, instead of waiting in the
+  loop's buffer, which is lost when the loop stops.
+- Android: an activity that the system creates again from its saved state,
+  such as after it stopped the app's process in the background, no longer
+  reports the tap or the press of a button that opens the app that
+  launched it a second time.
 - **Behavior change:** `LiveUpdate.states` first gives the current state,
   then each change, and does not repeat a state. It no longer misses a
   change made between `start` (or `state()`) and the listen.
 - **Behavior change:** `LiveUpdates.onStarted` no longer misses starts made
   before it is listened to, such as a scheduled or remote start while the
-  app starts up: they reach the first listener. Updates already running
-  when the app started are still not reported.
+  app starts up: they reach the first listener, one at a time, and the ones
+  it does not take because it stops or is paused stay kept for the next
+  one. Updates already running when the app started are still not
+  reported.
 - New `LiveUpdates.watchActive()`: the running live updates, first the
   current list and then the list again whenever one starts or ends,
   without missing a change made while it reads.
@@ -141,8 +168,9 @@
 - `LiveUpdatesPlatform` (for implementers of the platform interface):
   `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
   a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are
-  replaced by `tokens`, and there are new `startedIds`, `launchTap` and
-  `remove` members (with defaults). `start`, `startOrUpdate` and
+  replaced by `tokens`, and there are new `startedIds`, `launchTap`,
+  `remove`, `takeQueuedAction` and `queuedActionHandled` members (with
+  defaults; the background handler takes presses one at a time). `start`, `startOrUpdate` and
   `schedule` take a `LiveUpdatePush`, `startOrUpdate` returns
   `Future<String?>`, and `endAll` takes `forgetDismissed`. The interface
   may change in minor releases; `FakeLiveUpdates` is the stable way to

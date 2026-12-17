@@ -91,9 +91,14 @@ upward, oldest first.
   alerts on both platforms; to alert on one only, set it on the content you
   post on that platform. Android schedules made before the upgrade alert
   as they would have.
-- **Android remote messages with an alert:** `androidAlert` is no longer
-  read. The content alerts when it has an `alert` object (`"alert": {}` is
-  enough); leave it out to stay silent.
+- **Android remote messages with an alert:** the content alerts when it
+  has an `alert` object (`"alert": {}` is enough); `"androidAlert": true`
+  without one no longer alerts. To keep an Android update silent, leave
+  `alert` out of the content you send to Android: change the server first,
+  as earlier versions of the app stay silent then too. `"androidAlert":
+  false` still keeps an update silent, so devices that update the app
+  before the server changes do not start alerting; debug builds log a
+  warning for it.
 - **`IosLiveUpdateOptions.extra` and `extraImages`** are removed: move them
   to `LiveUpdateContent.extra` and `extraImages` (Android reads them too,
   for custom layouts).

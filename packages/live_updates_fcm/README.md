@@ -168,7 +168,7 @@ shows complete messages for both platforms. For Android, send a data message
 | `live_updates_id` | Your id; later messages with the same id update the same notification |
 | `live_updates_content` | JSON string with the keys of `LiveUpdateContent` (`title`, `body`, `progress`, `timerEnd`, `actions`, `publicContent`, ...) and Android options (including `androidLayout` / `androidExpandedLayout` and `extra` for [custom layouts](https://pub.dev/packages/live_updates#customizing-the-android-notification)) |
 | `live_updates_dismiss_after` | Optional, seconds to keep the final content on `end` (at most and by default 4 hours, like `dismissAfter` of `LiveUpdate.end`) |
-| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds. Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id ([details](https://pub.dev/packages/live_updates#remote-updates)) |
+| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds (not milliseconds). Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id ([details](https://pub.dev/packages/live_updates#remote-updates)) |
 
 High priority lets the message wake the device, but Firebase Cloud
 Messaging can lower the priority of an app's later messages when high

@@ -2110,7 +2110,8 @@ final class LiveUpdatePush {
   /// `tool/send_push.dart`); it needs Broadcast Capability for the App ID.
   /// Broadcasts can update and end activities but not start them. Calls with
   /// it throw [LiveUpdateException] ([LiveUpdateFailure.unsupported]) before
-  /// iOS 18, and [ArgumentError] when [channelId] is empty.
+  /// iOS 18 and in [LiveUpdates.schedule] (a scheduled activity cannot join
+  /// a channel), and [ArgumentError] when [channelId] is empty.
   const LiveUpdatePush.channel(String channelId) : this._(false, channelId);
 
   /// No pushes: only the app updates the live update.

@@ -736,6 +736,23 @@ struct ScheduleTests {
     }
   }
 
+  @Test func aScheduleCannotJoinABroadcastChannel() async {
+    // Not confirmed to work for scheduled activities: refused before any
+    // request, on every iOS version.
+    let key = "lu-test-schedule-channel"
+    let error = await withCheckedContinuation { done in
+      LiveUpdatesBridge.schedule(
+        key, json: #"{"title":"A","broadcastChannelId":"Q0g="}"#,
+        at: Date(timeIntervalSinceNow: 3_600).timeIntervalSince1970
+      ) { done.resume(returning: $0) }
+    }
+    await withCheckedContinuation { done in
+      LiveUpdatesBridge.cancelScheduled(key) { done.resume() }
+    }
+    #expect(error?.domain == LiveUpdatesBridge.errorDomain)
+    #expect(error?.code == LiveUpdatesBridge.Failure.unsupported.rawValue)
+  }
+
   @Test func rescheduleWithoutAScheduleReportsAnError() async {
     let error = await withCheckedContinuation { done in
       LiveUpdatesBridge.reschedule("no-such-key", json: nil, at: 0) { done.resume(returning: $0) }
@@ -746,6 +763,132 @@ struct ScheduleTests {
     } else {
       #expect(error?.code == LiveUpdatesBridge.Failure.unsupported.rawValue)
     }
+  }
+}
+
+/// Telling the user's dismissal from the end of an activity.
+@Suite(.serialized)
+struct DismissalTests {
+  @Test func anActivitySeenEndedIsNotDismissedByTheUserWhenItGoes() {
+    guard #available(iOS 16.2, *) else { return }
+    // Ended by a push or by the system, as the app sees it: its removal
+    // later is not the user's dismissal (as on Android).
+    let id = "lu-test-ended-\(UUID().uuidString)"
+    LiveUpdatesBridge.noteState(.active, of: id)
+    #expect(!LiveUpdatesBridge.endedBeforeDismissal(id))
+    LiveUpdatesBridge.noteState(.dismissed, of: id)
+    #expect(!LiveUpdatesBridge.endedBeforeDismissal(id))
+    LiveUpdatesBridge.noteState(.ended, of: id)
+    #expect(LiveUpdatesBridge.endedBeforeDismissal(id))
+  }
+
+  @Test func endedActivitiesAreKeptAfterTheSystemDropsThem() {
+    // The system drops an activity from its list when it is dismissed,
+    // before its `dismissed` state reaches the app: another end meanwhile
+    // must not forget that it ended.
+    let first = "lu-test-ended-\(UUID().uuidString)"
+    let second = "lu-test-ended-\(UUID().uuidString)"
+    LiveUpdatesBridge.noteEnded(first)
+    LiveUpdatesBridge.noteEnded(second)
+    #expect(LiveUpdatesBridge.endedBeforeDismissal(first))
+    #expect(LiveUpdatesBridge.endedBeforeDismissal(second))
+    // Past the limit, the oldest go first.
+    for _ in 0..<LiveUpdatesBridge.maxEndedIds {
+      LiveUpdatesBridge.noteEnded("lu-test-ended-\(UUID().uuidString)")
+    }
+    #expect(!LiveUpdatesBridge.endedBeforeDismissal(first))
+  }
+
+  @MainActor
+  @Test func aKeyTheUserDismissedIsKept() async throws {
+    guard #available(iOS 16.2, *) else { return }
+    let key = "lu-test-dismissed-\(UUID().uuidString)"
+    let id = "lu-test-activity-\(UUID().uuidString)"
+    LiveUpdatesBridge.noteDismissed(key: key, id: id)
+    #expect(LiveUpdatesBridge.isDismissedKey(key))
+    // The system no longer lists the activity: the plugin still reports it.
+    #expect(LiveUpdatesBridge.stateForKey(key) == "dismissed")
+    #expect(LiveUpdatesBridge.stateForId(id) == "dismissed")
+    // Nothing is shown for the key.
+    let shown = try await LiveUpdatesBridge.startOrUpdateNow(
+      key, payload: Payload.decode(#"{"title":"A"}"#))
+    #expect(shown == nil)
+
+    // Ending that update forgets the dismissal, and notes the end first, so
+    // a `dismissed` state still on its way does not keep the key again.
+    let error = await withCheckedContinuation { done in
+      LiveUpdatesBridge.end(id, json: nil, dismissAfter: 0) { done.resume(returning: $0) }
+    }
+    #expect(error == nil)
+    #expect(!LiveUpdatesBridge.isDismissedKey(key))
+    #expect(LiveUpdatesBridge.endedBeforeDismissal(id))
+    #expect(LiveUpdatesBridge.stateForKey(key) == nil)
+    #expect(LiveUpdatesBridge.stateForId(id) == nil)
+
+    // So does a start of the key. (endAll is left out: it would end what
+    // other suites running meanwhile rely on.)
+    LiveUpdatesBridge.noteDismissed(key: key, id: id)
+    LiveUpdatesBridge.forgetDismissed(key: key)
+    #expect(!LiveUpdatesBridge.isDismissedKey(key))
+  }
+
+  @Test func theOldestDismissalsGoPastTheLimit() {
+    LiveUpdatesBridge.forgetDismissed()
+    for i in 0...LiveUpdatesBridge.maxDismissed {
+      LiveUpdatesBridge.noteDismissed(key: "lu-test-dismissed-\(i)", id: "lu-test-activity-\(i)")
+    }
+    #expect(!LiveUpdatesBridge.isDismissedKey("lu-test-dismissed-0"))
+    #expect(LiveUpdatesBridge.isDismissedKey("lu-test-dismissed-1"))
+    let last = LiveUpdatesBridge.maxDismissed
+    #expect(LiveUpdatesBridge.isDismissedKey("lu-test-dismissed-\(last)"))
+    // Those without a key go first, except the one just noted.
+    LiveUpdatesBridge.noteDismissed(key: nil, id: "lu-test-unkeyed-0")
+    #expect(!LiveUpdatesBridge.isDismissedKey("lu-test-dismissed-1"))
+    #expect(LiveUpdatesBridge.isDismissedId("lu-test-unkeyed-0"))
+    LiveUpdatesBridge.noteDismissed(key: nil, id: "lu-test-unkeyed-1")
+    #expect(!LiveUpdatesBridge.isDismissedId("lu-test-unkeyed-0"))
+    #expect(LiveUpdatesBridge.isDismissedId("lu-test-unkeyed-1"))
+    #expect(LiveUpdatesBridge.isDismissedKey("lu-test-dismissed-2"))
+    LiveUpdatesBridge.forgetDismissed()
+  }
+
+  @Test func anUpdateWithoutAKeyIsReportedDismissed() {
+    guard #available(iOS 16.2, *) else { return }
+    let id = "lu-test-activity-\(UUID().uuidString)"
+    LiveUpdatesBridge.noteDismissed(key: nil, id: id)
+    #expect(LiveUpdatesBridge.stateForId(id) == "dismissed")
+    LiveUpdatesBridge.forgetDismissed(id: id)
+    #expect(LiveUpdatesBridge.stateForId(id) == nil)
+  }
+
+  @Test func aKeyDismissedTwiceShowsAgainWhenEitherUpdateEnds() {
+    let key = "lu-test-dismissed-\(UUID().uuidString)"
+    let first = "lu-test-activity-\(UUID().uuidString)"
+    let second = "lu-test-activity-\(UUID().uuidString)"
+    LiveUpdatesBridge.noteDismissed(key: key, id: first)
+    LiveUpdatesBridge.noteDismissed(key: key, id: second)
+    #expect(LiveUpdatesBridge.isDismissedId(first))
+    #expect(LiveUpdatesBridge.isDismissedId(second))
+    LiveUpdatesBridge.forgetDismissed(id: first)
+    #expect(!LiveUpdatesBridge.isDismissedKey(key))
+    #expect(!LiveUpdatesBridge.isDismissedId(second))
+  }
+
+  @Test func aKeyShownAgainByAnotherActivityIsForgotten() {
+    let key = "lu-test-dismissed-\(UUID().uuidString)"
+    let other = "lu-test-activity-\(UUID().uuidString)"
+    let scheduled = "lu-test-activity-\(UUID().uuidString)"
+    // An ended activity with the key was listed when the user dismissed one,
+    // and a schedule with the key was ended because of the dismissal.
+    LiveUpdatesBridge.noteDismissed(key: key, id: "lu-test-dismissed-one", known: [other])
+    LiveUpdatesBridge.coverDismissal(of: key, id: scheduled)
+    LiveUpdatesBridge.forgetKeysShownAgain(shown: [
+      (key: key, id: "lu-test-dismissed-one"), (key: key, id: other), (key: key, id: scheduled),
+    ])
+    #expect(LiveUpdatesBridge.isDismissedKey(key))
+    // A new one (such as by a push-to-start) shows the key again.
+    LiveUpdatesBridge.forgetKeysShownAgain(shown: [(key: key, id: "lu-test-new")])
+    #expect(!LiveUpdatesBridge.isDismissedKey(key))
   }
 }
 

@@ -54,7 +54,7 @@ upward, oldest first.
   instead of `pushUpdates` and `iosChannelId`: replace
   `pushUpdates: true` with `push: LiveUpdatePush.token`, and
   `iosChannelId: id` with `push: LiveUpdatePush.channel(id)`. `schedule`
-  now accepts a channel too.
+  does not accept a channel: it throws `unsupported` (on every platform).
 - **`startOrUpdate`** returns `LiveUpdate?`: `null` when the user dismissed
   the live update with that key, which stays hidden (before, it returned
   the dismissed update):
@@ -69,12 +69,12 @@ upward, oldest first.
   `endAll(forgetDismissed: true)`.
 
 - **`endAll`** keeps the keys the user dismissed: `startOrUpdate` still
-  shows nothing for them (on iOS also for an activity that ended without
-  the app, for example by a push `end`, and is no longer shown). Where you
-  relied on `endAll` to show them again, such as at logout, call
-  `endAll(forgetDismissed: true)`. A record of
+  shows nothing for them. Where you relied on `endAll` to show them again,
+  such as at logout, call `endAll(forgetDismissed: true)`. A record of
   dismissed keys kept around `endAll` (as suggested for 0.7.0) is no longer
-  needed.
+  needed. On iOS the plugin keeps a key when the app is told of the
+  dismissal (see the `startOrUpdate` documentation); a dismissal made while
+  the app was terminated is not reported, so that key shows again.
 - **`LiveUpdate.update`** of an update that ended, that the user dismissed
   or that the system no longer lists throws a `LiveUpdateException` with
   the new reason `LiveUpdateFailure.ended` instead of `other`. A `switch`
@@ -87,7 +87,8 @@ upward, oldest first.
   t, body: b, iosSound: s))`, and `AndroidLiveUpdateOptions(alert: true)`
   with `LiveUpdateContent(alert: LiveUpdateAlert())`. The shared alert
   alerts on both platforms; to alert on one only, set it on the content you
-  post on that platform.
+  post on that platform. Android schedules made before the upgrade alert
+  as they would have.
 - **Android remote messages with an alert:** `androidAlert` is no longer
   read. The content alerts when it has an `alert` object (`"alert": {}` is
   enough); leave it out to stay silent.
@@ -132,9 +133,10 @@ upward, oldest first.
   `FakeLiveUpdate.push` and `FakeScheduledLiveUpdate.push` replace
   `pushUpdates` and `iosChannelId`, and the recorded `start`,
   `startOrUpdate` and `schedule` calls have a `push` argument instead.
-  `endAll` records `forgetDismissed`. The fake follows the new behavior above: `startOrUpdate` returns `null` for a
-  dismissed key, `endAll` keeps dismissed keys, and `update` of an update
-  that is not running fails with `LiveUpdateFailure.ended`.
+  `endAll` records `forgetDismissed`. The fake follows the new behavior
+  above: `startOrUpdate` returns `null` for a dismissed key, `endAll` keeps
+  dismissed keys, and `update` of an update that is not running fails with
+  `LiveUpdateFailure.ended`.
 
 ## From 0.7.4 to 0.7.5
 

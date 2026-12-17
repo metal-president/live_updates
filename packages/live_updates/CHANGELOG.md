@@ -23,16 +23,25 @@
 - **Breaking:** `start`, `startOrUpdate` and `schedule` take
   `push: LiveUpdatePush` instead of `pushUpdates` and `iosChannelId`:
   `pushUpdates: true` becomes `push: LiveUpdatePush.token`, and
-  `iosChannelId: id` becomes `push: LiveUpdatePush.channel(id)`. A schedule
-  can now join a broadcast channel too (iOS 26+).
+  `iosChannelId: id` becomes `push: LiveUpdatePush.channel(id)`. A
+  schedule cannot join a broadcast channel: `schedule` with
+  `LiveUpdatePush.channel` throws `unsupported` (on every platform).
 - **Breaking:** `LiveUpdates.startOrUpdate` returns `LiveUpdate?`: `null`
   when the user dismissed the live update with that key, which is not
-  shown again (before, it returned the dismissed update).
+  shown again (before, it returned the dismissed update). iOS drops a
+  dismissed activity from its list at once, so the plugin now keeps the
+  key when the app is told of the dismissal (while it runs, and in tests
+  while it was suspended); before, `startOrUpdate` showed a new activity
+  then. A
+  dismissal made while the app was terminated is not reported, so that
+  key shows again.
 - **Breaking:** `LiveUpdates.endAll()` keeps the keys the user dismissed,
-  so `startOrUpdate` still shows nothing for them (on iOS also for an
-  activity that ended without the app and is no longer shown, which the
-  plugin cannot always tell from a dismissal). `endAll(forgetDismissed:
-  true)` forgets them too, for example at logout.
+  so `startOrUpdate` still shows nothing for them.
+  `endAll(forgetDismissed: true)` forgets them too, for example at logout.
+  Removing an update after it ended (by the app, a push `end` or the
+  system) is not a dismissal; on iOS when the app saw it end, also when it
+  starts or comes to the foreground (an end it was not told of cannot be
+  told from a dismissal).
 - **Breaking:** `LiveUpdate.update` of an update that ended, that the user
   dismissed or that the system no longer lists throws a
   `LiveUpdateException` with the new reason `LiveUpdateFailure.ended`
@@ -53,7 +62,8 @@
   are removed; `LiveUpdateAlert(iosSound: 'name.caf')` plays a sound file
   of the app bundle on iOS. Android alerts when the content has an
   `alert`; remote payloads no longer use `androidAlert` (send `"alert": {}`
-  to alert on Android, leave it out to stay silent).
+  to alert on Android, leave it out to stay silent). Android schedules made
+  with an earlier version alert as they would have.
 - **Breaking:** the deprecated `IosLiveUpdateOptions.extra` and
   `extraImages` are removed: use `LiveUpdateContent.extra` and
   `extraImages`, which Android reads too.
@@ -83,8 +93,8 @@
   are compared, so the device's clock does not matter. Payloads without it
   apply as before. `tool/send_push.dart` sends it.
 - iOS 26+: a scheduled Live Activity that starts while none with its key
-  is running and the user's dismissal of an earlier one is still listed is
-  ended once the app runs, as `startOrUpdate` would show nothing then.
+  is running and the user dismissed an earlier one with the key is ended
+  once the app runs, as `startOrUpdate` would show nothing then.
 - Android: `remove(key)` also ends a live update of that key that the
   system does not list (such as while notifications are turned off), and
   reports it ended; it leaves live updates started without a key alone.
@@ -141,6 +151,8 @@
   `FakeScheduledLiveUpdate.push` replace `pushUpdates` and `iosChannelId`;
   recorded calls have a `push` argument, and `endAll` records
   `forgetDismissed` (the recorded calls are listed in `doc/testing.md`).
+  `schedule` with `LiveUpdatePush.channel` throws `unsupported`, as the
+  plugin does.
 
 ## 0.7.6
 

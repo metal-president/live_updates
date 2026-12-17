@@ -80,10 +80,10 @@ final class LiveUpdate {
   /// for later changes.
   ///
   /// [LiveUpdateState.ended] means it ended and is still shown (see
-  /// [end]). [LiveUpdateState.dismissed] is reported on iOS while the system
-  /// still lists the dismissed activity; on Android until the app ends the
-  /// update, calls [LiveUpdates.endAll] or a remote `start` comes for it (the
-  /// plugin remembers the dismissal, see [LiveUpdates.startOrUpdate]).
+  /// [end]). [LiveUpdateState.dismissed] is reported until the app ends the
+  /// update, calls [LiveUpdates.endAll] with `forgetDismissed: true` or a
+  /// remote `start` shows its key again (the plugin remembers the dismissal,
+  /// see [LiveUpdates.startOrUpdate]).
   Future<LiveUpdateState?> state() async =>
       switch (await _platform.stateForId(id)) {
         final name? => _stateFromName(name),
@@ -337,11 +337,20 @@ abstract final class LiveUpdates {
   /// visible is replaced by the new one. One that the user dismissed is not
   /// shown again (platform guidance): then nothing is shown and this returns
   /// `null`. The key shows again after [endAll] with `forgetDismissed: true`,
-  /// for example when the user logs out; before that, on Android after
-  /// [LiveUpdate.end] of that update (one the app still holds: [find] does
-  /// not return a dismissed update) or a remote `start` for the key, on iOS
-  /// once the system no longer lists the dismissed activity. Use a new key
-  /// for a new activity.
+  /// for example when the user logs out, after [LiveUpdate.end] of that
+  /// update (one the app still holds: [find] does not return a dismissed
+  /// update), or once a remote `start` (on iOS a push-to-start) shows the
+  /// key again. Use a new key for a new activity.
+  ///
+  /// iOS tells the app of a dismissal while it runs (in tests also while it
+  /// was suspended in the background); one made while the app was
+  /// terminated is not reported, so the key shows again then. An activity
+  /// that ended without the app (for example by a push `end`) and then left
+  /// the screen counts as dismissed when the app was told only of its
+  /// removal, as the plugin cannot tell the two apart. A push-to-start shows
+  /// the key again once the app sees the new activity: while it runs, or
+  /// when it starts or comes to the foreground while the activity is still
+  /// shown.
   ///
   /// Throws a [LiveUpdateException] when a new live update cannot be shown,
   /// as [start] does; on Android also when updating a running one while
@@ -572,9 +581,8 @@ abstract final class LiveUpdates {
   /// process last started.
   ///
   /// Keys of live updates the user dismissed stay dismissed: [startOrUpdate]
-  /// still does not show them. On iOS that includes an activity that ended
-  /// without the app (for example by a push `end`) and is no longer shown,
-  /// as the plugin cannot always tell it from a dismissal. With
+  /// still does not show them. A dismissal the platform reports only after
+  /// [endAll] counts as ended by [endAll], so it does not hide its key. With
   /// [forgetDismissed], for example when the user logs out or switches
   /// accounts, those are forgotten too, so [startOrUpdate], and a schedule
   /// kept with `includeScheduled: false`, show them again.
@@ -618,13 +626,15 @@ abstract final class LiveUpdates {
   /// the schedule with [key] for a time in the future, the earlier schedule
   /// is cancelled and the request tried again; if that fails too, the error
   /// is thrown and the earlier schedule restored if the limit allows.
-  /// [push] works as for [start]; a token ([LiveUpdatePush.token]) is
-  /// issued only once the activity starts ([LiveUpdate.pushTokens] of the
-  /// update from [onStarted] or [find]). If a live update with [key] is
-  /// running at that time, the system shows both until the app runs; the
-  /// plugin then ends the older one. If none is running and the user
-  /// dismissed one with [key], the plugin ends the new one instead, as
-  /// [startOrUpdate] shows nothing then.
+  /// [push] works as for [start], except that [LiveUpdatePush.channel]
+  /// throws [LiveUpdateException] ([LiveUpdateFailure.unsupported]) on every
+  /// platform: Apple documents only token pushes for scheduled activities. A token
+  /// ([LiveUpdatePush.token]) is issued only once the activity starts
+  /// ([LiveUpdate.pushTokens] of the update from [onStarted] or [find]). If
+  /// a live update with [key] is running at that time, the system shows
+  /// both until the app runs; the plugin then ends the older one. If none is
+  /// running and the user dismissed one with [key], the plugin ends the new
+  /// one instead, as [startOrUpdate] shows nothing then.
   ///
   /// Android: an alarm posts the notification. It is on time only with
   /// exact alarms ([canScheduleExactly], [AndroidScheduleOptions]),
@@ -649,6 +659,14 @@ abstract final class LiveUpdates {
       );
     }
     _checkPush(push);
+    if (push.channelId != null) {
+      // On every platform, so that apps do not depend on it working on one.
+      throw const LiveUpdateException(
+        'A scheduled live update cannot join a broadcast channel; start it '
+        'with the channel when it is due instead.',
+        reason: LiveUpdateFailure.unsupported,
+      );
+    }
     await _CallOrder.current.run(
       key,
       () => _platform.schedule(

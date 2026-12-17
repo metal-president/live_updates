@@ -381,6 +381,22 @@ void broadcastTests() {
       LiveUpdates.schedule('k', score, at: DateTime(2026), push: empty),
       throwsArgumentError,
     );
+    // A schedule cannot join a broadcast channel, whatever the platform does.
+    await expectLater(
+      LiveUpdates.schedule(
+        'k',
+        score,
+        at: DateTime(2026),
+        push: const LiveUpdatePush.channel('Q0g='),
+      ),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.reason,
+          'reason',
+          LiveUpdateFailure.unsupported,
+        ),
+      ),
+    );
   });
 
   test('push kinds compare by value and tell what they request', () {

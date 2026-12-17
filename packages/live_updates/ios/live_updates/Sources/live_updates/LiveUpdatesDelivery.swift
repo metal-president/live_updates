@@ -66,7 +66,12 @@ extension LiveUpdatesBridge {
 
   private static var watching = false
   private static var activityTask: Task<Void, Never>?
+  private static var enablementTask: Task<Void, Never>?
+  /// Watches of activities whose `dismissed` state has not come yet.
   private static var stateTasks: [String: Task<Void, Never>] = [:]
+  /// Keys of the watched activities that started, by id, until their
+  /// `dismissed` state comes (see `awaitDroppedStates`).
+  private static var watchedKeys: [String: String] = [:]
   private static var activeObserver: NSObjectProtocol?
 
   /// Whether the app has been active since the process started. A tap
@@ -96,23 +101,100 @@ extension LiveUpdatesBridge {
       // A launch URL comes before the app is active.
       decideLaunch()
       drainActions()
+      noteEndedActivities()
     }
     // Presses stored by an older version of the plugin.
     pendingActions = pendingActions.map(upgradedPress)
     guard #available(iOS 16.2, *) else { return }
+    noteEndedActivities()
     Activity<LiveUpdatesAttributes>.activities.forEach {
       // Running before the app started: not reported as started.
       if !isPending($0) { startedIds.insert($0.id) }
       watch($0)
     }
+    // Turning off Live Activities for the app removes its activities: their
+    // `dismissed` state is not the user's dismissal of these updates, also
+    // when it comes after they were turned on again.
+    enablementTask = Task {
+      for await enabled in ActivityAuthorizationInfo().activityEnablementUpdates
+      where !enabled {
+        await MainActor.run { noteWatchesEnded() }
+      }
+    }
     activityTask = Task {
       for await activity in Activity<LiveUpdatesAttributes>.activityUpdates {
         await MainActor.run {
-          if !isPending(activity) { reportStarted(activity.id) }
+          if !isPending(activity) {
+            reportStarted(activity.id)
+            // A key shown again (such as by a push-to-start) is no longer
+            // dismissed.
+            forgetKeysShownAgain([activity])
+          }
           watch(activity)
         }
       }
     }
+  }
+
+  /// Waits, at most `limit`, for the states still on their way of the
+  /// started activities with `key` that the system no longer lists and that
+  /// did not end before (by the app, or by a push or the system as the app
+  /// saw it). The system drops a dismissed activity at once, before its
+  /// `dismissed` state reaches the app, so a `startOrUpdate` meanwhile could
+  /// show a key the user just dismissed. Nothing is noted when the states do
+  /// not come in time: the key is not known to be dismissed then, and those
+  /// activities are not waited for again.
+  @available(iOS 16.2, *)
+  @MainActor
+  static func awaitDroppedStates(of key: String, limit: Duration = .seconds(1)) async {
+    let deadline = ContinuousClock.now + limit
+    while true {
+      let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
+      let waiting = watchedKeys.filter {
+        $0.value == key && !listed.contains($0.key) && !endedBeforeDismissal($0.key)
+      }.map(\.key)
+      guard !waiting.isEmpty else { return }
+      guard ContinuousClock.now < deadline else {
+        for id in waiting { watchedKeys.removeValue(forKey: id) }
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+  }
+
+  /// Notes every watched activity as ended (see `enablementTask`).
+  @MainActor
+  static func noteWatchesEnded() {
+    for id in stateTasks.keys { noteEnded(id) }
+  }
+
+  /// Whether `id` is watched: its `dismissed` state has not come yet.
+  @MainActor
+  static func isWatched(_ id: String) -> Bool { stateTasks[id] != nil }
+
+  /// Notes as ended the watched activities that the system no longer lists
+  /// while their `dismissed` state has not come yet, so that state does not
+  /// count as the user's dismissal (`endAll`, with or without
+  /// `forgetDismissed`): as on Android, `endAll` ended them first, so a
+  /// dismissal reported later does not hide their keys.
+  @MainActor
+  static func noteDroppedWatchesEnded() {
+    guard #available(iOS 16.2, *) else { return }
+    let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
+    for id in stateTasks.keys where !listed.contains(id) { noteEnded(id) }
+  }
+
+  /// Notes the activities that ended while the app did not run and are still
+  /// shown (by a push `end` or the system), so their removal later does not
+  /// count as the user's dismissal, and forgets the dismissed keys that a
+  /// push-to-start showed again meanwhile.
+  private static func noteEndedActivities() {
+    guard #available(iOS 16.2, *) else { return }
+    let activities = Activity<LiveUpdatesAttributes>.activities
+    for activity in activities {
+      noteState(activity.activityState, of: activity.id)
+    }
+    forgetKeysShownAgain(activities)
   }
 
   /// Watches the state and the push tokens of `activity` (once).
@@ -121,6 +203,8 @@ extension LiveUpdatesBridge {
     let id = activity.id
     guard stateTasks[id] == nil else { return }
     watchTokens(activity)
+    let key = activity.attributes.key
+    if !isPending(activity) { watchedKeys[id] = key }
     stateTasks[id] = Task {
       var pending = isPending(activity)
       for await state in activity.activityStateUpdates {
@@ -133,9 +217,22 @@ extension LiveUpdatesBridge {
         if pending {
           guard state == .active || state == .stale else { break }
           pending = false
-          await MainActor.run { reportStarted(id) }
+          await MainActor.run {
+            watchedKeys[id] = key
+            reportStarted(id)
+          }
         }
         await MainActor.run {
+          // Ended by a push or the system (or by the app, which noted it
+          // already): its removal later is not the user's dismissal.
+          noteState(state, of: id)
+          // The system drops a dismissed activity from its list at once:
+          // keep its key if the user dismissed it.
+          if state == .dismissed {
+            noteDismissedState(of: activity)
+            noteDismissalHandled(id)
+            watchedKeys.removeValue(forKey: id)
+          }
           emitLifecycle("\(name(of: state)):\(id)")
           // Ended by a push, the system or the user: its push token is of
           // no more use (end() stops watching it too).
@@ -145,6 +242,11 @@ extension LiveUpdatesBridge {
         }
         // An ended activity stays listed until it is dismissed.
         if state == .dismissed { break }
+      }
+      // Done watching (dismissed, or a schedule cancelled before it started).
+      await MainActor.run {
+        stateTasks.removeValue(forKey: id)
+        watchedKeys.removeValue(forKey: id)
       }
     }
   }

@@ -825,6 +825,13 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       'android': android,
     });
     _requireScheduling();
+    if (push.channelId != null) {
+      // As on iOS, where a scheduled activity cannot join a channel.
+      throw const LiveUpdateException(
+        'A scheduled live update cannot join a broadcast channel.',
+        reason: LiveUpdateFailure.unsupported,
+      );
+    }
     _schedules.remove(key);
     if (!at.isAfter(_clock())) {
       _startOrUpdate(key, content, push: push, remote: true);

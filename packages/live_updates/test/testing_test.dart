@@ -365,6 +365,23 @@ void main() {
       fake.callsTo('schedule').single.arguments['push'],
       LiveUpdatePush.token,
     );
+    // As on iOS, a schedule cannot join a broadcast channel.
+    await expectLater(
+      LiveUpdates.schedule(
+        'channel',
+        _content,
+        at: DateTime(2026, 12, 2),
+        push: const LiveUpdatePush.channel('Q0g='),
+      ),
+      throwsA(
+        isA<LiveUpdateException>().having(
+          (e) => e.reason,
+          'reason',
+          LiveUpdateFailure.unsupported,
+        ),
+      ),
+    );
+    expect(fake.schedules.map((s) => s.key), ['later']);
   });
 
   test('a key is not reported once the update is gone', () async {

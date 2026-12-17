@@ -736,6 +736,23 @@ struct ScheduleTests {
     }
   }
 
+  @Test func aScheduleCannotJoinABroadcastChannel() async {
+    // Not confirmed to work for scheduled activities: refused before any
+    // request, on every iOS version.
+    let key = "lu-test-schedule-channel"
+    let error = await withCheckedContinuation { done in
+      LiveUpdatesBridge.schedule(
+        key, json: #"{"title":"A","broadcastChannelId":"Q0g="}"#,
+        at: Date(timeIntervalSinceNow: 3_600).timeIntervalSince1970
+      ) { done.resume(returning: $0) }
+    }
+    await withCheckedContinuation { done in
+      LiveUpdatesBridge.cancelScheduled(key) { done.resume() }
+    }
+    #expect(error?.domain == LiveUpdatesBridge.errorDomain)
+    #expect(error?.code == LiveUpdatesBridge.Failure.unsupported.rawValue)
+  }
+
   @Test func rescheduleWithoutAScheduleReportsAnError() async {
     let error = await withCheckedContinuation { done in
       LiveUpdatesBridge.reschedule("no-such-key", json: nil, at: 0) { done.resume(returning: $0) }
@@ -746,6 +763,22 @@ struct ScheduleTests {
     } else {
       #expect(error?.code == LiveUpdatesBridge.Failure.unsupported.rawValue)
     }
+  }
+}
+
+/// Telling the user's dismissal from the end of an activity.
+struct DismissalTests {
+  @Test func anActivitySeenEndedIsNotDismissedByTheUserWhenItGoes() {
+    guard #available(iOS 16.2, *) else { return }
+    // Ended by a push or by the system, as the app sees it: its removal
+    // later is not the user's dismissal (as on Android).
+    let id = "lu-test-ended-\(UUID().uuidString)"
+    LiveUpdatesBridge.noteState(.active, of: id)
+    #expect(!LiveUpdatesBridge.endedBeforeDismissal(id))
+    LiveUpdatesBridge.noteState(.dismissed, of: id)
+    #expect(!LiveUpdatesBridge.endedBeforeDismissal(id))
+    LiveUpdatesBridge.noteState(.ended, of: id)
+    #expect(LiveUpdatesBridge.endedBeforeDismissal(id))
   }
 }
 

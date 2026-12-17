@@ -245,6 +245,21 @@ public class LiveUpdatesPushOrderTest {
   }
 
   @Test
+  public void millisecondsAreNotTakenForSeconds() throws Exception {
+    // Sent by mistake in milliseconds: applied as a payload without a
+    // timestamp, so the later payloads in seconds still apply.
+    push("start", "p-ms", titled("A"), 1000);
+    push("update", "p-ms", titled("B"), 1_700_000_000_000L);
+    assertEquals("B", titleOf("p-ms"));
+    push("update", "p-ms", titled("C"), "1700000000000");
+    assertEquals("C", titleOf("p-ms"));
+    push("update", "p-ms", titled("D"), 1001);
+    assertEquals("D", titleOf("p-ms"));
+    push("update", "p-ms", titled("Late"), 1000);
+    assertEquals("D", titleOf("p-ms"));
+  }
+
+  @Test
   public void anUpdateThatChangedNothingDoesNotCount() throws Exception {
     // Delivered before the start: nothing to update, so the start still shows.
     push("update", "p-early", titled("B"), 1002);

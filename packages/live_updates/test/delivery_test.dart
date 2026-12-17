@@ -97,6 +97,48 @@ void main() {
       expect(started.map((u) => u.key), ['a', 'b']);
     });
 
+    test(
+      'onStarted with first leaves the rest for the next listener',
+      () async {
+        fake.simulateRemoteStart(_content, key: 'a');
+        fake.simulateRemoteStart(_content, key: 'b');
+        expect((await LiveUpdates.onStarted.first).key, 'a');
+        final next = await LiveUpdates.onStarted.first.timeout(
+          const Duration(seconds: 1),
+        );
+        expect(next.key, 'b');
+      },
+    );
+
+    test(
+      'an await-for loop on onStarted that stops leaves the starts that came '
+      'meanwhile',
+      () async {
+        final got = <String?>[];
+        final busy = Completer<void>();
+        final loop = () async {
+          await for (final u in LiveUpdates.onStarted) {
+            got.add(u.key);
+            await busy.future;
+            break;
+          }
+        }();
+        await pumpEventQueue();
+        fake.simulateRemoteStart(_content, key: 'a');
+        await pumpEventQueue();
+        // The loop is busy with the first start when the second comes.
+        fake.simulateRemoteStart(_content, key: 'b');
+        await pumpEventQueue();
+        busy.complete();
+        await loop;
+        expect(got, ['a']);
+        final next = await LiveUpdates.onStarted.first.timeout(
+          const Duration(seconds: 1),
+        );
+        expect(next.key, 'b');
+      },
+    );
+
     test('watchActive gives the list, then each change', () async {
       final a = (await LiveUpdates.startOrUpdate('a', _content))!;
       final lists = <List<String?>>[];
@@ -178,6 +220,32 @@ void main() {
       },
     );
 
+    test('kept starts a listener left behind go to the next one', () async {
+      final events = LifecycleEvents((_) {});
+      events
+        ..add('a', 'started')
+        ..add('b', 'started');
+      // The first listener stops after one start.
+      expect(await events.startedIds.first, 'a');
+      expect(
+        await events.startedIds.first.timeout(const Duration(seconds: 1)),
+        'b',
+      );
+    });
+
+    test('kept starts stay kept while the only listener is paused', () async {
+      final events = LifecycleEvents((_) {});
+      events
+        ..add('a', 'started')
+        ..add('b', 'started');
+      // As LiveUpdates.onStarted: asyncMap pauses while it maps a start.
+      expect(await events.startedIds.asyncMap((id) async => id).first, 'a');
+      expect(
+        await events.startedIds.first.timeout(const Duration(seconds: 1)),
+        'b',
+      );
+    });
+
     test('kept starts are bounded', () async {
       final events = LifecycleEvents((_) {});
       for (var i = 0; i < LifecycleEvents.maxKeptStarts + 5; i++) {
@@ -201,6 +269,34 @@ void main() {
         await next,
         LiveUpdateTap(updateId: u.id, key: 'order-1', route: '/orders/1'),
       );
+    });
+
+    test('an await-for loop on onTap that stops leaves the taps that came '
+        'meanwhile', () async {
+      final a = (await LiveUpdates.startOrUpdate('a', _content))!;
+      final b = (await LiveUpdates.startOrUpdate('b', _content))!;
+      final got = <String?>[];
+      final busy = Completer<void>();
+      final loop = () async {
+        await for (final tap in LiveUpdates.onTap) {
+          got.add(tap.key);
+          await busy.future;
+          break;
+        }
+      }();
+      await pumpEventQueue();
+      fake.simulateTap(a.id);
+      await pumpEventQueue();
+      // The loop is busy with the first tap when the second comes.
+      fake.simulateTap(b.id);
+      await pumpEventQueue();
+      busy.complete();
+      await loop;
+      expect(got, ['a']);
+      final next = await LiveUpdates.onTap.first.timeout(
+        const Duration(seconds: 1),
+      );
+      expect(next.key, 'b');
     });
 
     test('a tap on an update without a route is reported', () async {

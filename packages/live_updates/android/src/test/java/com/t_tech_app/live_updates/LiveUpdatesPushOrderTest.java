@@ -259,12 +259,73 @@ public class LiveUpdatesPushOrderTest {
     assertEquals("D", titleOf("p-ms"));
   }
 
+  /** Moves the time at which the device kept the early update of {@code id} back. */
+  private void ageEarly(String id, long millis) throws Exception {
+    JSONObject all = new JSONObject(prefs().getString("earlyUpdates", "{}"));
+    JSONObject entry = all.getJSONObject(id);
+    entry.put("s", entry.getLong("s") - millis);
+    prefs().edit().putString("earlyUpdates", all.toString()).commit();
+  }
+
   @Test
-  public void anUpdateThatChangedNothingDoesNotCount() throws Exception {
-    // Delivered before the start: nothing to update, so the start still shows.
+  public void anUpdateDeliveredBeforeItsStartAppliesAfterIt() throws Exception {
+    // Nothing to update yet: it does not count as applied, so the start
+    // still shows, and then the update, which was sent after it.
     push("update", "p-early", titled("B"), 1002);
     push("start", "p-early", titled("A"), 1000);
-    assertEquals("A", titleOf("p-early"));
+    assertEquals("B", titleOf("p-early"));
+    assertEquals(Arrays.asList("started:p-early"), eventsOf("p-early"));
+    // Applied: one sent between the two is late now.
+    push("update", "p-early", titled("Late"), 1001);
+    assertEquals("B", titleOf("p-early"));
+  }
+
+  @Test
+  public void aMalformedEarlyUpdateIsDropped() throws Exception {
+    push("update", "p-bad", "oops", 1002);
+    push("update", "p-list", "[]", 1002);
+    // The starts still apply, without an error.
+    push("start", "p-bad", titled("A"), 1000);
+    push("start", "p-list", titled("A"), 1000);
+    assertEquals("A", titleOf("p-bad"));
+    assertEquals("A", titleOf("p-list"));
+  }
+
+  @Test
+  public void anEarlyUpdateNotNewerThanTheStartIsDropped() throws Exception {
+    push("update", "p-older", titled("Old"), 999);
+    push("start", "p-older", titled("A"), 1000);
+    assertEquals("A", titleOf("p-older"));
+    // The same second: in the order they came, so the start's content.
+    push("update", "p-tie", titled("B"), 1000);
+    push("start", "p-tie", titled("A"), 1000);
+    assertEquals("A", titleOf("p-tie"));
+  }
+
+  @Test
+  public void onlyTheLatestEarlyUpdateIsKept() throws Exception {
+    push("update", "p-latest", titled("C"), 1003);
+    push("update", "p-latest", titled("B"), 1002);
+    push("start", "p-latest", titled("A"), 1000);
+    assertEquals("C", titleOf("p-latest"));
+  }
+
+  @Test
+  public void anEarlyUpdateIsKeptOnlyForAWhile() throws Exception {
+    push("update", "p-stale", titled("B"), 1002);
+    ageEarly("p-stale", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
+    push("start", "p-stale", titled("A"), 1000);
+    assertEquals("A", titleOf("p-stale"));
+  }
+
+  @Test
+  public void earlyUpdatesNeedATimestampOnBoth() throws Exception {
+    push("update", "p-plain", titled("B"), null);
+    push("start", "p-plain", titled("A"), 1000);
+    assertEquals("A", titleOf("p-plain"));
+    push("update", "p-untimed", titled("B"), 1002);
+    push("start", "p-untimed", titled("A"), null);
+    assertEquals("A", titleOf("p-untimed"));
   }
 
   @Test

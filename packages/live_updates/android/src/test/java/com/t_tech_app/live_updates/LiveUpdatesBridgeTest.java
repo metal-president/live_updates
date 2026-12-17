@@ -1600,22 +1600,22 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
     LiveUpdatesBridge.handleIntent(tapIntentOf(id), false);
     // The same launch tap on every read; the later tap waits for a listener.
-    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
-    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap(1)));
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap(1)));
     List<String> taps = new ArrayList<>();
     LiveUpdatesBridge.observeTaps(taps::add, 1);
     assertEquals(Arrays.asList("order-l|order-l|/l"), tapsOf(taps));
     // Another plugin's headless engine leaves the launch tap as it is.
     LiveUpdatesBridge.engineAttached(app, 3, false);
-    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap(1)));
     LiveUpdatesBridge.engineDetached(3);
     // The same engine attached again (a configuration change) keeps it too.
     LiveUpdatesBridge.activityAttached(1);
-    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap()));
+    assertEquals("order-l|order-l|/l", tapOf(LiveUpdatesBridge.launchTap(1)));
     // A new engine in the activity runs a new program, which has no launch
     // tap yet.
     LiveUpdatesBridge.activityAttached(4);
-    assertNull(LiveUpdatesBridge.launchTap());
+    assertNull(LiveUpdatesBridge.launchTap(4));
   }
 
   @Test
@@ -1639,9 +1639,9 @@ public class LiveUpdatesBridgeTest {
   public void aTapAfterTheLaunchTapWasReadGoesToListeners() throws Exception {
     String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
     // Read before the tap came: the tap must not be lost.
-    assertNull(LiveUpdatesBridge.launchTap());
+    assertNull(LiveUpdatesBridge.launchTap(1));
     LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
-    assertNull(LiveUpdatesBridge.launchTap());
+    assertNull(LiveUpdatesBridge.launchTap(1));
     List<String> taps = new ArrayList<>();
     LiveUpdatesBridge.observeTaps(taps::add, 1);
     // A tap on an update without a route is reported too.
@@ -1655,7 +1655,7 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.observeTaps(taps::add, 1);
     LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
     assertEquals(1, taps.size());
-    assertNull(LiveUpdatesBridge.launchTap());
+    assertNull(LiveUpdatesBridge.launchTap(1));
   }
 
   @Test
@@ -1846,6 +1846,23 @@ public class LiveUpdatesBridgeTest {
     LiveUpdatesBridge.requeueActions(new String[] {press("u", "first")});
     assertEquals(
         Arrays.asList("u:first", "u:second"), summaries(LiveUpdatesBridge.takeQueuedActions()));
+  }
+
+  @Test
+  public void pressesHandedBackOneAtATimeKeepTheirOrder() {
+    // A busy listener hands back each press as it comes.
+    LiveUpdatesBridge.emitAction(app, "u", "later");
+    LiveUpdatesBridge.requeueActions(new String[] {pressAt("u", "second", 2)});
+    LiveUpdatesBridge.requeueActions(new String[] {pressAt("u", "third", 3)});
+    LiveUpdatesBridge.requeueActions(new String[] {pressAt("u", "first", 1)});
+    assertEquals(
+        Arrays.asList("u:first", "u:second", "u:third", "u:later"),
+        summaries(LiveUpdatesBridge.takeQueuedActions()));
+  }
+
+  private static String pressAt(String update, String action, long at) {
+    return "{\"id\":\"" + update + action + "\",\"update\":\"" + update + "\",\"action\":\""
+        + action + "\",\"at\":" + at + ",\"openApp\":false}";
   }
 
   @Test
@@ -2095,5 +2112,208 @@ public class LiveUpdatesBridgeTest {
     assertEquals(1, warnings);
     // Still posted.
     assertNotNull(shown("untitled"));
+  }
+
+  /** {@code "<update>:<action>"} of the presses the background handler took and not finished. */
+  private List<String> inFlight() throws Exception {
+    org.json.JSONArray all =
+        new org.json.JSONArray(LiveUpdatesStore.prefs(app).getString("actionsInFlight", "[]"));
+    List<String> out = new ArrayList<>();
+    for (int i = 0; i < all.length(); i++) out.add(summary(all.getJSONObject(i).toString()));
+    return out;
+  }
+
+  private static String idOf(String press) {
+    return json(press).optString("id");
+  }
+
+  @Test
+  public void theBackgroundHandlerTakesOnePressAtATime() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "first");
+    LiveUpdatesBridge.emitAction(app, "u", "second");
+    int before = LiveUpdatesBridge.takeCount;
+    String first = LiveUpdatesBridge.takeQueuedAction();
+    assertEquals("u:first", summary(first));
+    assertEquals(before + 1, LiveUpdatesBridge.takeCount);
+    // Kept until the handler finished it.
+    assertEquals(Arrays.asList("u:first"), inFlight());
+    LiveUpdatesBridge.queuedActionHandled(idOf(first));
+    assertTrue(inFlight().isEmpty());
+    String second = LiveUpdatesBridge.takeQueuedAction();
+    assertEquals("u:second", summary(second));
+    LiveUpdatesBridge.queuedActionHandled(idOf(second));
+    assertNull(LiveUpdatesBridge.takeQueuedAction());
+    assertEquals(before + 3, LiveUpdatesBridge.takeCount);
+  }
+
+  @Test
+  public void pressesARunDidNotFinishAreQueuedAgain() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "slow");
+    String slow = LiveUpdatesBridge.takeQueuedAction();
+    LiveUpdatesBridge.emitAction(app, "u", "next");
+    // The run timed out before the handler finished: queued again with the
+    // same id, so the app can tell it came before, after the presses queued
+    // since, so that a handler that keeps running too long does not hold
+    // them up.
+    LiveUpdatesBridge.requeueActionsInFlight();
+    assertTrue(inFlight().isEmpty());
+    String next = LiveUpdatesBridge.takeQueuedAction();
+    assertEquals("u:next", summary(next));
+    LiveUpdatesBridge.queuedActionHandled(idOf(next));
+    assertEquals(idOf(slow), idOf(LiveUpdatesBridge.takeQueuedAction()));
+    // At most MAX_PRESS_ATTEMPTS runs; then it is dropped.
+    for (int i = 2; i < LiveUpdatesBridge.MAX_PRESS_ATTEMPTS; i++) {
+      LiveUpdatesBridge.requeueActionsInFlight();
+      assertEquals(idOf(slow), idOf(LiveUpdatesBridge.takeQueuedAction()));
+    }
+    LiveUpdatesBridge.requeueActionsInFlight();
+    assertNull(LiveUpdatesBridge.takeQueuedAction());
+  }
+
+  @Test
+  public void aTimedOutRunStartsAnotherOnlyForPressesItNeverTook() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "slow");
+    LiveUpdatesBridge.takeQueuedAction();
+    LiveUpdatesBridge.requeueActionsInFlight();
+    // Queued again, but taken once: it waits for the next run.
+    assertTrue(LiveUpdatesBridge.hasQueuedBackgroundActions());
+    assertFalse(LiveUpdatesBridge.hasUntakenBackgroundActions());
+    LiveUpdatesBridge.emitAction(app, "u", "new");
+    assertTrue(LiveUpdatesBridge.hasUntakenBackgroundActions());
+  }
+
+  @Test
+  public void aPressARunDidNotFinishGoesToTheAppListener() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "slow");
+    String slow = LiveUpdatesBridge.takeQueuedAction();
+    // The app came to the foreground and listens while the run times out.
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(got::add, 1, null);
+    assertTrue(got.isEmpty());
+    LiveUpdatesBridge.requeueActionsInFlight();
+    assertEquals(1, got.size());
+    assertEquals(idOf(slow), idOf(got.get(0)));
+    assertFalse(LiveUpdatesBridge.hasQueuedBackgroundActions());
+  }
+
+  @Test
+  public void aPressHandledAfterItsRunStoppedDoesNotComeAgain() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "late");
+    String late = LiveUpdatesBridge.takeQueuedAction();
+    LiveUpdatesBridge.requeueActionsInFlight();
+    // The handler still finished it.
+    LiveUpdatesBridge.queuedActionHandled(idOf(late));
+    assertNull(LiveUpdatesBridge.takeQueuedAction());
+  }
+
+  @Test
+  public void pressesAnEndedProcessDidNotFinishAreQueuedAgain() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "cut");
+    String cut = LiveUpdatesBridge.takeQueuedAction();
+    LiveUpdatesBridge.emitAction(app, "u", "later");
+    // The process ends while the handler runs; the next process finds the
+    // press it took still unfinished and queues it again, after the others.
+    LiveUpdatesBridge.forgetInFlightRecoveryForTests();
+    String later = LiveUpdatesBridge.takeQueuedAction();
+    assertEquals("u:later", summary(later));
+    LiveUpdatesBridge.queuedActionHandled(idOf(later));
+    String again = LiveUpdatesBridge.takeQueuedAction();
+    assertEquals(idOf(cut), idOf(again));
+    LiveUpdatesBridge.queuedActionHandled(idOf(again));
+    assertNull(LiveUpdatesBridge.takeQueuedAction());
+  }
+
+  @Test
+  public void aRestoredActivityDoesNotDeliverItsLaunchTapAgain() throws Exception {
+    String id = LiveUpdatesBridge.startOrUpdate("order-r", "{\"title\":\"A\",\"route\":\"/r\"}");
+    Intent launch = tapIntentOf(id);
+    // The process ended in the background; the system creates the activity
+    // again with the intent that first started it, and its saved state.
+    LiveUpdatesBridge.activityAttached(1);
+    LiveUpdatesBridge.launchIntent(launch);
+    LiveUpdatesBridge.launchIntentDecided(true);
+    assertNull(LiveUpdatesBridge.launchTap(1));
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    assertTrue(taps.isEmpty());
+    // Its data URI still does not reach Flutter as a deep link.
+    assertNull(launch.getData());
+  }
+
+  @Test
+  public void aRestoredActivityDoesNotQueueItsOpenAppPressAgain() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"actions\":[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
+    Intent press = new Intent(shadowOf(shown(id).actions[0].actionIntent).getSavedIntent());
+    LiveUpdatesBridge.activityAttached(1);
+    LiveUpdatesBridge.launchIntent(press);
+    LiveUpdatesBridge.launchIntentDecided(true);
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(got::add, 1, null);
+    assertTrue(got.isEmpty());
+  }
+
+  @Test
+  public void aNewActivityDeliversItsLaunchIntentOnce() throws Exception {
+    String id = LiveUpdatesBridge.startOrUpdate("order-n", "{\"title\":\"A\",\"route\":\"/n\"}");
+    LiveUpdatesBridge.activityAttached(1);
+    LiveUpdatesBridge.launchIntent(tapIntentOf(id));
+    LiveUpdatesBridge.launchIntentDecided(false);
+    // A second decision (the fallback, when no saved state came) changes
+    // nothing.
+    LiveUpdatesBridge.launchIntentDecided(false);
+    assertEquals("order-n|order-n|/n", tapOf(LiveUpdatesBridge.launchTap(1)));
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    assertTrue(taps.isEmpty());
+  }
+
+  @Test
+  public void aLaunchTapReadBeforeTheFirstActivityGoesToListeners() throws Exception {
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    // An engine started before the activity (as when adding Flutter to an
+    // existing app) read the launch tap already.
+    assertNull(LiveUpdatesBridge.launchTap(1));
+    LiveUpdatesBridge.activityAttached(1);
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
+    assertNull(LiveUpdatesBridge.launchTap(1));
+    List<String> taps = new ArrayList<>();
+    LiveUpdatesBridge.observeTaps(taps::add, 1);
+    assertEquals(Arrays.asList(id + "|-|-"), tapsOf(taps));
+  }
+
+  @Test
+  public void aLaunchTapReadByAnotherEngineBeforeTheActivityStaysTheLaunchTap() throws Exception {
+    String id = LiveUpdatesBridge.startOrUpdate("order-o", "{\"title\":\"A\",\"route\":\"/o\"}");
+    // The background action handler's engine and another engine read it
+    // before the activity existed; the activity's engine did not.
+    LiveUpdatesBridge.engineAttached(app, 5, true);
+    assertNull(LiveUpdatesBridge.launchTap(5));
+    assertNull(LiveUpdatesBridge.launchTap(2));
+    LiveUpdatesBridge.activityAttached(1);
+    LiveUpdatesBridge.handleIntent(tapIntentOf(id), true);
+    assertEquals("order-o|order-o|/o", tapOf(LiveUpdatesBridge.launchTap(1)));
+  }
+
+  @Test
+  public void aRemoteAndroidAlertFalseStaysSilent() throws Exception {
+    // How servers kept Android quiet before 0.8.0.
+    String alert = "\"alert\":{\"title\":\"t\",\"body\":\"b\"}";
+    assertTrue(remote("start", "quiet", "{\"title\":\"A\"," + alert + ",\"androidAlert\":false}"));
+    assertTrue((shown("quiet").flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
+    assertTrue(remote("start", "later", "{\"title\":\"A\"}"));
+    assertTrue(remote("update", "later", "{\"title\":\"B\"," + alert + ",\"androidAlert\":false}"));
+    assertTrue((shown("later").flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
+    // Any value that is not true kept it quiet then, too.
+    assertTrue(
+        remote("start", "quiet-text", "{\"title\":\"A\"," + alert + ",\"androidAlert\":\"false\"}"));
+    assertTrue((shown("quiet-text").flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
+    assertTrue(
+        remote("start", "quiet-null", "{\"title\":\"A\"," + alert + ",\"androidAlert\":null}"));
+    assertTrue((shown("quiet-null").flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
+    // Without it, or with true, the alert sounds.
+    assertTrue(remote("start", "loud", "{\"title\":\"A\"," + alert + ",\"androidAlert\":true}"));
+    assertEquals(0, shown("loud").flags & Notification.FLAG_ONLY_ALERT_ONCE);
   }
 }

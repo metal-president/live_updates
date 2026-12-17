@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/src/background.dart';
 import 'package:live_updates/src/platform/live_updates_platform.dart';
 
+/// A native queue for the background handler: [arrivals] come one batch at
+/// each take, as presses made while the handler ran.
 class QueuePlatform extends NoopLiveUpdatesPlatform {
-  QueuePlatform(this.batches, {this.handle = 1});
+  QueuePlatform(this.arrivals, {this.handle = 1});
 
-  final List<List<LiveUpdateActionEvent>> batches;
+  final List<List<LiveUpdateActionEvent>> arrivals;
+  final queue = <LiveUpdateActionEvent>[];
+  final handled = <String>[];
   final int? handle;
   var takes = 0;
   var done = 0;
@@ -15,9 +21,21 @@ class QueuePlatform extends NoopLiveUpdatesPlatform {
   Future<int?> backgroundActionHandler() async => handle;
 
   @override
-  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
+  Future<LiveUpdateActionEvent?> takeQueuedAction() async {
     takes++;
-    return batches.isEmpty ? [] : batches.removeAt(0);
+    if (arrivals.isNotEmpty) queue.addAll(arrivals.removeAt(0));
+    return queue.isEmpty ? null : queue.removeAt(0);
+  }
+
+  @override
+  Future<void> queuedActionHandled(String id) async => handled.add(id);
+
+  @override
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
+    final all = [...queue, for (final batch in arrivals) ...batch];
+    queue.clear();
+    arrivals.clear();
+    return all;
   }
 
   @override
@@ -42,15 +60,37 @@ Future<void> _handler(LiveUpdateActionEvent e) async {
 void main() {
   setUp(_handled.clear);
 
-  test('drains until the queue is empty, then reports done', () async {
+  test('takes one press at a time until none is left, then reports '
+      'done', () async {
     final p = QueuePlatform([
       [_press('a', 'x')],
       [_press('b', 'y'), _press('c', 'z')], // arrived while the first ran
     ]);
     await runBackgroundActions(p, (_) => _handler);
     expect(_handled, ['a:x', 'b:y', 'c:z']);
-    expect(p.takes, 3);
+    expect(p.handled, ['a-x', 'b-y', 'c-z']);
+    expect(p.takes, 4);
     expect(p.done, 1);
+  });
+
+  test('a press is reported handled once its handler finished', () async {
+    final gate = Completer<void>();
+    final p = QueuePlatform([
+      [_press('a', 'x'), _press('b', 'y')],
+    ]);
+    final run = runBackgroundActions(
+      p,
+      (_) => (LiveUpdateActionEvent e) async {
+        if (e.actionId == 'y') await gate.future;
+      },
+    );
+    await pumpEventQueue();
+    // The run may stop while the second handler runs: that press is not
+    // handled, so the platform queues it again.
+    expect(p.handled, ['a-x']);
+    gate.complete();
+    await run;
+    expect(p.handled, ['a-x', 'b-y']);
   });
 
   test('a failing press does not stop the others', () async {
@@ -59,6 +99,8 @@ void main() {
     ]);
     await runBackgroundActions(p, (_) => _handler);
     expect(_handled, ['b:y']);
+    // The handler finished it (with an error): it does not come again.
+    expect(p.handled, ['a-boom', 'b-y']);
     expect(p.done, 1);
   });
 
@@ -67,7 +109,8 @@ void main() {
       [_press('a', 'x')],
     ]);
     await runBackgroundActions(p, (_) => null);
-    expect(p.batches, isEmpty); // taken out of the native queue
+    expect(p.arrivals, isEmpty); // taken out of the native queue
+    expect(p.handled, isEmpty);
     expect(p.done, 1);
   });
 
@@ -80,9 +123,19 @@ void main() {
       (_) =>
           (int x) => x,
     );
-    expect(p.batches, isEmpty);
+    expect(p.arrivals, isEmpty);
     expect(p.done, 1);
   });
+
+  test(
+    'a platform that only takes presses all at once still runs each',
+    () async {
+      final p = _BatchPlatform([_press('a', 'x'), _press('b', 'y')]);
+      await runBackgroundActions(p, (_) => _handler);
+      expect(_handled, ['a:x', 'b:y']);
+      expect(p.done, 1);
+    },
+  );
 
   test('done is reported even when the platform fails', () async {
     final p = _FailingPlatform();
@@ -96,4 +149,25 @@ class _FailingPlatform extends QueuePlatform {
 
   @override
   Future<int?> backgroundActionHandler() async => throw StateError('gone');
+}
+
+/// A platform written before presses were taken one at a time.
+class _BatchPlatform extends NoopLiveUpdatesPlatform {
+  _BatchPlatform(this.queue);
+
+  final List<LiveUpdateActionEvent> queue;
+  var done = 0;
+
+  @override
+  Future<int?> backgroundActionHandler() async => 1;
+
+  @override
+  Future<List<LiveUpdateActionEvent>> takeQueuedActions() async {
+    final all = List.of(queue);
+    queue.clear();
+    return all;
+  }
+
+  @override
+  Future<void> backgroundActionsDone() async => done++;
 }

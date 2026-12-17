@@ -325,6 +325,8 @@ private func press(
 struct PressRoutingTests {
   init() {
     LiveUpdatesBridge.pendingActions = []
+    LiveUpdatesBridge.actionsInFlight = []
+    LiveUpdatesBridge.inFlightRecovered = true
     // No background handler: queued presses stay in the queue for checking.
     LiveUpdatesBridge.store(LiveUpdatesBridge.dispatcherName, nil)
     LiveUpdatesBridge.engineDetached(1001)
@@ -367,12 +369,26 @@ struct PressRoutingTests {
     #expect(got == [b])
   }
 
-  @Test func requeuedPressesGoFirst() async throws {
-    let first = press("u", "first")
+  @Test func requeuedPressesGoBeforeLaterOnes() async throws {
+    let first = press("u", "first", at: Date().addingTimeInterval(-1))
     let second = press("u", "second")
     LiveUpdatesBridge.pendingActions = [second]
     LiveUpdatesBridge.requeueActions([first])
     #expect(queued == [first, second])
+  }
+
+  @Test func pressesHandedBackOneAtATimeKeepTheirOrder() async throws {
+    let now = Date()
+    let first = press("u", "first", at: now.addingTimeInterval(-3))
+    let second = press("u", "second", at: now.addingTimeInterval(-2))
+    let third = press("u", "third", at: now.addingTimeInterval(-1))
+    let later = press("u", "later", at: now)
+    LiveUpdatesBridge.pendingActions = [later]
+    // A busy listener hands back each press as it comes.
+    LiveUpdatesBridge.requeueActions([second])
+    LiveUpdatesBridge.requeueActions([third])
+    LiveUpdatesBridge.requeueActions([first])
+    #expect(queued == [first, second, third, later])
   }
 
   @Test func theQueueIsKeptOutOfBackups() throws {
@@ -454,6 +470,96 @@ struct PressRoutingTests {
     let facts = try? JSONSerialization.jsonObject(
       with: Data(LiveUpdatesBridge.diagnosticsJson().utf8)) as? [String: Any]
     #expect(facts?["waitingOpenAppPresses"] as? Int == 1)
+  }
+
+  private func idOf(_ press: String?) -> String? {
+    guard let press,
+      let fields = try? JSONSerialization.jsonObject(with: Data(press.utf8)) as? [String: Any]
+    else { return nil }
+    return fields["id"] as? String
+  }
+
+  @Test func theBackgroundHandlerTakesOnePressAtATime() throws {
+    let first = press("u", "first")
+    let second = press("u", "second")
+    LiveUpdatesBridge.pendingActions = [first, second]
+    let before = LiveUpdatesBridge.takeCount
+    let taken = LiveUpdatesBridge.takeQueuedAction()
+    #expect(idOf(taken) == idOf(first))
+    #expect(LiveUpdatesBridge.takeCount == before + 1)
+    // Kept until the handler finished it.
+    #expect(LiveUpdatesBridge.actionsInFlight.map { idOf($0) } == [idOf(first)])
+    #expect(queued == [second])
+    LiveUpdatesBridge.queuedActionHandled(try #require(idOf(first)))
+    #expect(LiveUpdatesBridge.actionsInFlight.isEmpty)
+    let next = LiveUpdatesBridge.takeQueuedAction()
+    #expect(idOf(next) == idOf(second))
+    LiveUpdatesBridge.queuedActionHandled(try #require(idOf(second)))
+    #expect(LiveUpdatesBridge.takeQueuedAction() == nil)
+    #expect(LiveUpdatesBridge.takeCount == before + 3)
+  }
+
+  @Test func pressesARunDidNotFinishAreQueuedAgain() throws {
+    let slow = press("u", "slow")
+    let next = press("u", "next")
+    LiveUpdatesBridge.pendingActions = [slow]
+    _ = LiveUpdatesBridge.takeQueuedAction()
+    LiveUpdatesBridge.pendingActions = LiveUpdatesBridge.pendingActions + [next]
+    // The run timed out before the handler finished: queued again with the
+    // same id, so the app can tell it came before, after the presses queued
+    // since, so that a handler that keeps running too long does not hold
+    // them up.
+    LiveUpdatesBridge.requeueActionsInFlight()
+    #expect(LiveUpdatesBridge.actionsInFlight.isEmpty)
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(next))
+    LiveUpdatesBridge.queuedActionHandled(try #require(idOf(next)))
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(slow))
+    // At most `maxPressAttempts` runs; then it is dropped.
+    for _ in 2..<LiveUpdatesBridge.maxPressAttempts {
+      LiveUpdatesBridge.requeueActionsInFlight()
+      #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(slow))
+    }
+    LiveUpdatesBridge.requeueActionsInFlight()
+    #expect(LiveUpdatesBridge.takeQueuedAction() == nil)
+  }
+
+  @Test func aPressARunDidNotFinishGoesToTheAppListener() async throws {
+    try #require(appActive)
+    let slow = press("u", "slow")
+    LiveUpdatesBridge.pendingActions = [slow]
+    _ = LiveUpdatesBridge.takeQueuedAction()
+    // The app came to the foreground and listens while the run times out.
+    var got: [String] = []
+    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
+    #expect(got.isEmpty)
+    LiveUpdatesBridge.requeueActionsInFlight()
+    #expect(got.map { idOf($0) } == [idOf(slow)])
+    #expect(queued.isEmpty)
+  }
+
+  @Test func aPressHandledAfterItsRunStoppedDoesNotComeAgain() throws {
+    let late = press("u", "late")
+    LiveUpdatesBridge.pendingActions = [late]
+    _ = LiveUpdatesBridge.takeQueuedAction()
+    LiveUpdatesBridge.requeueActionsInFlight()
+    // The handler still finished it.
+    LiveUpdatesBridge.queuedActionHandled(try #require(idOf(late)))
+    #expect(LiveUpdatesBridge.takeQueuedAction() == nil)
+  }
+
+  @Test func pressesAnEarlierProcessDidNotFinishAreQueuedAgain() throws {
+    let cut = press("u", "cut")
+    let later = press("u", "later")
+    LiveUpdatesBridge.pendingActions = [later]
+    // Left by a process that ended while the handler ran: queued again,
+    // after the others.
+    LiveUpdatesBridge.actionsInFlight = [cut]
+    LiveUpdatesBridge.inFlightRecovered = false
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(later))
+    LiveUpdatesBridge.queuedActionHandled(try #require(idOf(later)))
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(cut))
+    LiveUpdatesBridge.queuedActionHandled(try #require(idOf(cut)))
+    #expect(LiveUpdatesBridge.takeQueuedAction() == nil)
   }
 
   @Test func pressesOfOlderVersionsAreUpgraded() throws {
@@ -910,6 +1016,47 @@ struct DismissalTests {
     for id in more { LiveUpdatesBridge.coverDismissal(of: key, id: id) }
     #expect(covered() == more)
     #expect(LiveUpdatesBridge.isDismissedKey(key))
+  }
+}
+
+/// Native calls for one update run one after another, in the order they
+/// came, also from different engines (the app's and the background
+/// handler's).
+@Suite(.serialized)
+struct CallOrderTests {
+  actor Log {
+    var items: [String] = []
+    func add(_ item: String) { items.append(item) }
+  }
+
+  @Test func callsForOneUpdateRunInTheOrderTheyCame() async {
+    let log = Log()
+    let (gate, open) = AsyncStream.makeStream(of: Void.self)
+    LiveUpdatesBridge.inOrder("lu-test-order") {
+      for await _ in gate { break }
+      await log.add("first")
+    }
+    let second = LiveUpdatesBridge.inOrder("lu-test-order") { await log.add("second") }
+    // Another update does not wait.
+    await LiveUpdatesBridge.inOrder("lu-test-order-other") { await log.add("other") }.value
+    #expect(await log.items == ["other"])
+    open.finish()
+    await second.value
+    #expect(await log.items == ["other", "first", "second"])
+  }
+
+  @Test func aCallThatDoesNotFinishHoldsTheNextOnlyForAWhile() async {
+    let log = Log()
+    let (gate, open) = AsyncStream.makeStream(of: Void.self)
+    let stuck = LiveUpdatesBridge.inOrder("lu-test-stuck") {
+      for await _ in gate { break }
+    }
+    await LiveUpdatesBridge.inOrder("lu-test-stuck", waitingAtMost: 0.2) {
+      await log.add("next")
+    }.value
+    #expect(await log.items == ["next"])
+    open.finish()
+    await stuck.value
   }
 }
 

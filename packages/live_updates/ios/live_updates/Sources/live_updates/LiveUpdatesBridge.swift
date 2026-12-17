@@ -410,11 +410,11 @@ public final class LiveUpdatesBridge: NSObject {
       // moves to the end as the newest.
       let earlier = all.remove(at: index)
       let ids = (earlier["ids"] as? [String] ?? []).filter { $0 != id } + [id]
-      let covered = Set(earlier["known"] as? [String] ?? []).union(known)
-      entry = ["key": key, "ids": ids, "known": covered.filter { !ids.contains($0) }.sorted()]
+      let covered = (earlier["known"] as? [String] ?? []) + known
+      entry = ["key": key, "ids": ids, "known": knownIds(covered.filter { !ids.contains($0) })]
     } else if let key {
       entry["key"] = key
-      entry["known"] = known.filter { $0 != id }
+      entry["known"] = knownIds(known.filter { $0 != id })
     }
     all.removeAll { ($0["ids"] as? [String] ?? []).contains(id) }
     all.append(entry)
@@ -439,8 +439,28 @@ public final class LiveUpdatesBridge: NSObject {
     dismissed = dismissed.map {
       guard $0["key"] as? String == key else { return $0 }
       var entry = $0
-      entry["known"] = (entry["known"] as? [String] ?? []) + [id]
+      entry["known"] = knownIds((entry["known"] as? [String] ?? []) + [id])
       return entry
+    }
+  }
+
+  /// The activities that a key's dismissal covers are kept up to this many,
+  /// beyond it only while the system lists them: an unlisted one cannot
+  /// show the key again.
+  static let maxKnownIds = 64
+
+  /// `ids` (oldest first) with each once, at its newest place. Past
+  /// `maxKnownIds`, the oldest that the system no longer lists go first.
+  private static func knownIds(_ ids: [String]) -> [String] {
+    var seen = Set<String>()
+    let unique = Array(ids.reversed().filter { seen.insert($0).inserted }.reversed())
+    guard unique.count > maxKnownIds, #available(iOS 16.2, *) else { return unique }
+    let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
+    var excess = unique.count - maxKnownIds
+    return unique.filter { id in
+      guard excess > 0, !listed.contains(id) else { return true }
+      excess -= 1
+      return false
     }
   }
 

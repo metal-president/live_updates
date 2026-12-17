@@ -1768,33 +1768,46 @@ public final class LiveUpdatesBridge {
     return seconds < last || (seconds == last && entry.optBoolean("l"));
   }
 
+  /**
+   * Guards each read and write of the push times: payloads are applied on a messaging thread, and
+   * changes on the device come from the app and the system on others.
+   */
+  private static final Object pushTimesLock = new Object();
+
   /** Records that a payload for {@code id} sent at {@code seconds} was applied. */
   private static void pushApplied(Context c, String id, long seconds) {
-    JSONObject all = readPushTimes(c);
-    try {
-      // Last, as the newest change.
-      all.remove(id);
-      all.put(
-          id,
-          new JSONObject().put("t", seconds).put("l", false).put("s", System.currentTimeMillis()));
-    } catch (JSONException e) {
-      return;
+    synchronized (pushTimesLock) {
+      JSONObject all = readPushTimes(c);
+      try {
+        // Last, as the newest change.
+        all.remove(id);
+        all.put(
+            id,
+            new JSONObject()
+                .put("t", seconds)
+                .put("l", false)
+                .put("s", System.currentTimeMillis()));
+      } catch (JSONException e) {
+        return;
+      }
+      writePushTimes(c, all);
     }
-    writePushTimes(c, all);
   }
 
   /** A change of {@code id} on the device, after the payload applied last (see pushOutdated). */
   private static void changedOnDevice(Context c, String id) {
-    JSONObject all = readPushTimes(c);
-    JSONObject entry = all.optJSONObject(id);
-    if (entry == null || entry.optBoolean("l")) return;
-    try {
-      all.remove(id);
-      all.put(id, entry.put("l", true).put("s", System.currentTimeMillis()));
-    } catch (JSONException e) {
-      return;
+    synchronized (pushTimesLock) {
+      JSONObject all = readPushTimes(c);
+      JSONObject entry = all.optJSONObject(id);
+      if (entry == null || entry.optBoolean("l")) return;
+      try {
+        all.remove(id);
+        all.put(id, entry.put("l", true).put("s", System.currentTimeMillis()));
+      } catch (JSONException e) {
+        return;
+      }
+      writePushTimes(c, all);
     }
-    writePushTimes(c, all);
   }
 
   private static JSONObject readPushTimes(Context c) {
@@ -1825,7 +1838,9 @@ public final class LiveUpdatesBridge {
       if (all.length() <= MAX_PUSH_TIMES) break;
       all.remove(id);
     }
-    prefs(c).edit().putString(PREF_PUSH_TIMES, all.toString()).apply();
+    // Written before returning: the process may end right after a remote
+    // payload, and a redelivered one must still find the time.
+    prefs(c).edit().putString(PREF_PUSH_TIMES, all.toString()).commit();
   }
 
   /** Ids the system lists, running or ended. */

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'background.dart';
 import 'diagnostics.dart';
 import 'models.dart';
@@ -532,8 +534,14 @@ abstract final class LiveUpdates {
   static Future<String?> _keyOrNull(String id) async {
     try {
       return await _platform.keyForId(id);
-    } on Object {
-      return null; // A missing key must not drop the update from the stream.
+    } on Object catch (error) {
+      // A missing key must not drop the update from the stream.
+      debugPrint(
+        'live_updates: the key of $id could not be read ($error); calls '
+        'through this LiveUpdate are not ordered with calls made with its '
+        'key.',
+      );
+      return null;
     }
   }
 

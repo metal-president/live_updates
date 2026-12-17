@@ -263,10 +263,11 @@ Interface Guidelines for Live Activities and Android's
   `endAll(forgetDismissed: true)`, or a remote `start` (on iOS a
   push-to-start) shows the key again: send one only for a new activity. On
   Android remote `update` payloads for it are ignored.
-- On iOS the plugin keeps the key when the app is told of the dismissal:
-  while it runs, and, in tests on iOS 26.5, while it was suspended in the
-  background (the system woke it). A dismissal made while the app was
-  terminated is not reported, so `startOrUpdate` shows the key again then. A
+- On iOS the plugin keeps the key when the app is told of the dismissal,
+  which iOS does while the app runs. A dismissal made while the app was
+  terminated is not reported, and one made while it was suspended in the
+  background may not be if it is terminated before it runs again (this is
+  not documented): then `startOrUpdate` shows the key again. A
   push-to-start shows the key again once the app sees the new activity:
   while it runs, or when it starts or comes to the foreground while the
   activity is still shown. Removing an activity that ended (by the app, a

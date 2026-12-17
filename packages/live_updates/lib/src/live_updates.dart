@@ -344,15 +344,15 @@ abstract final class LiveUpdates {
   /// update), or once a remote `start` (on iOS a push-to-start) shows the
   /// key again. Use a new key for a new activity.
   ///
-  /// iOS tells the app of a dismissal while it runs (in tests also while it
-  /// was suspended in the background); one made while the app was
-  /// terminated is not reported, so the key shows again then. An activity
-  /// that ended without the app (for example by a push `end`) and then left
-  /// the screen counts as dismissed when the app was told only of its
-  /// removal, as the plugin cannot tell the two apart. A push-to-start shows
-  /// the key again once the app sees the new activity: while it runs, or
-  /// when it starts or comes to the foreground while the activity is still
-  /// shown.
+  /// iOS tells the app of a dismissal while it runs. One made while the app
+  /// was terminated is not reported, and one made while it was suspended in
+  /// the background may not be if it is terminated before it runs again:
+  /// then the key shows again. An activity that ended without the app (for
+  /// example by a push `end`) and then left the screen counts as dismissed
+  /// when the app was told only of its removal, as the plugin cannot tell
+  /// the two apart. A push-to-start shows the key again once the app sees
+  /// the new activity: while it runs, or when it starts or comes to the
+  /// foreground while the activity is still shown.
   ///
   /// Throws a [LiveUpdateException] when a new live update cannot be shown,
   /// as [start] does; on Android also when updating a running one while

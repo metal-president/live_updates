@@ -30,11 +30,11 @@
   when the user dismissed the live update with that key, which is not
   shown again (before, it returned the dismissed update). iOS drops a
   dismissed activity from its list at once, so the plugin now keeps the
-  key when the app is told of the dismissal (while it runs, and in tests
-  while it was suspended); before, `startOrUpdate` showed a new activity
-  then. A
-  dismissal made while the app was terminated is not reported, so that
-  key shows again.
+  key when the app is told of the dismissal, which iOS does while the app
+  runs; before, `startOrUpdate` showed a new activity then. A dismissal
+  made while the app was terminated is not reported, and one made while it
+  was suspended may not be if it is terminated before it runs again; then
+  that key shows again.
 - **Breaking:** `LiveUpdates.endAll()` keeps the keys the user dismissed,
   so `startOrUpdate` still shows nothing for them.
   `endAll(forgetDismissed: true)` forgets them too, for example at logout.

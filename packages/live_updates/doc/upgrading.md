@@ -74,7 +74,9 @@ upward, oldest first.
   dismissed keys kept around `endAll` (as suggested for 0.7.0) is no longer
   needed. On iOS the plugin keeps a key when the app is told of the
   dismissal (see the `startOrUpdate` documentation); a dismissal made while
-  the app was terminated is not reported, so that key shows again.
+  the app was terminated is not reported, and one made while it was
+  suspended may not be if it is terminated before it runs again, so that
+  key shows again.
 - **`LiveUpdate.update`** of an update that ended, that the user dismissed
   or that the system no longer lists throws a `LiveUpdateException` with
   the new reason `LiveUpdateFailure.ended` instead of `other`. A `switch`

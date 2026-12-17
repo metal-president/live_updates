@@ -382,9 +382,10 @@ public final class LiveUpdatesBridge: NSObject {
   /// `"known"`, the ids of the other activities with the key that the
   /// dismissal covers (listed and not running when it was noted, or ended
   /// because of it). iOS drops a dismissed activity from its list at once,
-  /// so the plugin keeps it from the `dismissed` state it receives: while
-  /// the app runs, and while it is suspended (the system wakes it for that).
-  /// A dismissal while the app was terminated is not reported. An entry
+  /// so the plugin keeps it from the `dismissed` state it receives while the
+  /// app runs. A dismissal while the app was terminated is not reported, and
+  /// one while it was suspended may not be if it is terminated before it
+  /// runs again (not documented). An entry
   /// stays until the app ends one of its updates, calls
   /// `endAll(forgetDismissed: true)`, or, for a key, another activity with
   /// the key appears (such as by a push-to-start, see

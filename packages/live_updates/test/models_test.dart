@@ -489,4 +489,41 @@ void main() {
     expect(options, isNot(const AndroidLiveUpdateOptions(maxDuration: null)));
     expect(options, isNot(const AndroidLiveUpdateOptions(removeAtEnd: true)));
   });
+
+  test('events name the update by a short stand-in, not its id', () {
+    // On Android the id of an update started with a key is the key.
+    const id = 'order-42';
+    final press = LiveUpdateActionEvent(
+      id: 'p1',
+      updateId: id,
+      actionId: 'cancel',
+      key: id,
+      pressedAt: DateTime(2026),
+    );
+    const tap = LiveUpdateTap(updateId: id, key: id, route: '/orders/42');
+    const token = LiveUpdateToken(
+      type: LiveUpdateTokenType.activity,
+      value: 'secret',
+      updateId: id,
+      key: id,
+    );
+    final hash = RegExp('#[0-9a-f]{8}');
+    for (final text in ['$press', '$tap', '$token']) {
+      expect(text, isNot(contains(id)));
+      expect(text, contains(hash));
+    }
+    final stand = hash.firstMatch('$press')![0];
+    expect('$press', 'LiveUpdateActionEvent($stand, cancel)');
+    expect('$tap', 'LiveUpdateTap($stand)');
+    expect('$token', 'LiveUpdateToken(activity, $stand)');
+    // Another id gives another stand-in.
+    expect(
+      '${const LiveUpdateTap(updateId: 'order-43')}',
+      isNot('LiveUpdateTap($stand)'),
+    );
+    expect(
+      '${const LiveUpdateToken(type: LiveUpdateTokenType.pushToStart, value: 'x')}',
+      'LiveUpdateToken(pushToStart)',
+    );
+  });
 }

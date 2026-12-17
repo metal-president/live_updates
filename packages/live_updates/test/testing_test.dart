@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/live_updates_platform_interface.dart';
@@ -219,6 +221,91 @@ void main() {
       (u.id, 'pause'),
     ]);
     expect(fake.queuedActions, isEmpty);
+  });
+
+  test('a live update names itself by a short stand-in of its id', () async {
+    final u = (await LiveUpdates.startOrUpdate('order-42', _content))!;
+    expect('$u', matches(RegExp(r'^LiveUpdate\(#[0-9a-f]{8}\)$')));
+    expect('$u', isNot(contains(u.id)));
+  });
+
+  test(
+    'a press simulated right after first comes after the waiting ones',
+    () async {
+      final u = await LiveUpdates.start(_buttons);
+      fake
+        ..simulateAction(u.id, 'pause')
+        ..simulateAction(u.id, 'cancel');
+      // `first` resumes while the fake hands out the presses that waited.
+      expect((await LiveUpdates.onAction.first).actionId, 'pause');
+      fake.simulateAction(u.id, 'pause');
+      await pumpEventQueue();
+      expect((await LiveUpdates.onAction.first).actionId, 'cancel');
+      expect((await LiveUpdates.onAction.first).actionId, 'pause');
+    },
+  );
+
+  test('a press made by a listener is taken after the one it got', () async {
+    final u = await LiveUpdates.start(_buttons);
+    final got = <String>[];
+    bool? taken;
+    final sub = LiveUpdates.onAction.listen((e) {
+      got.add(e.actionId);
+      if (e.actionId == 'pause') taken = fake.simulateAction(u.id, 'cancel');
+    });
+    expect(fake.simulateAction(u.id, 'pause'), isTrue);
+    await pumpEventQueue();
+    expect(taken, isTrue);
+    expect(got, ['pause', 'cancel']);
+    await sub.cancel();
+  });
+
+  test('presses wait for a paused listener, not for the background '
+      'handler', () async {
+    await LiveUpdates.setBackgroundActionHandler(_onAction);
+    final u = await LiveUpdates.start(_buttons);
+    final got = <String>[];
+    final sub = LiveUpdates.onAction.listen((e) => got.add(e.actionId));
+    sub.pause();
+    expect(fake.simulateAction(u.id, 'pause'), isFalse);
+    expect(fake.backgroundActions, isEmpty);
+    expect(fake.queuedActions.single.actionId, 'pause');
+    sub.resume();
+    await pumpEventQueue();
+    expect(got, ['pause']);
+    expect(fake.queuedActions, isEmpty);
+    // Once the listener stops, the presses that waited for it go to the
+    // background handler.
+    sub.pause();
+    fake.simulateAction(u.id, 'cancel');
+    await sub.cancel();
+    await pumpEventQueue();
+    expect(fake.backgroundActions.map((e) => e.actionId), ['cancel']);
+    expect(fake.queuedActions, isEmpty);
+  });
+
+  test('an await-for loop busy with a press gets the next one', () async {
+    await LiveUpdates.setBackgroundActionHandler(_onAction);
+    final u = await LiveUpdates.start(_buttons);
+    final busy = Completer<void>();
+    final got = <String>[];
+    final loop = () async {
+      await for (final e in LiveUpdates.onAction) {
+        got.add(e.actionId);
+        if (got.length == 2) break;
+        await busy.future;
+      }
+    }();
+    await pumpEventQueue();
+    fake.simulateAction(u.id, 'pause');
+    await pumpEventQueue();
+    // The loop is busy with the first press.
+    fake.simulateAction(u.id, 'cancel');
+    expect(fake.backgroundActions, isEmpty);
+    busy.complete();
+    await loop;
+    expect(got, ['pause', 'cancel']);
+    expect(fake.backgroundActions, isEmpty);
   });
 
   test('only buttons of a running update can be pressed', () async {

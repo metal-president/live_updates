@@ -307,14 +307,17 @@ struct ContentStateDecodingTests {
   }
 }
 
-/// A press as the bridge queues it.
+/// A press as the bridge queues it (`attempts`: runs that took it).
 private func press(
-  _ update: String, _ action: String, openApp: Bool = false, at: Date = Date()
+  _ update: String, _ action: String, openApp: Bool = false, at: Date = Date(),
+  attempts: Int = 0
 ) -> String {
-  LiveUpdatesBridge.jsonString([
+  var fields: [String: Any] = [
     "id": UUID().uuidString, "update": update, "action": action,
     "at": Int64(at.timeIntervalSince1970 * 1000), "openApp": openApp,
-  ])!
+  ]
+  if attempts > 0 { fields["attempts"] = attempts }
+  return LiveUpdatesBridge.jsonString(fields)!
 }
 
 /// Button press routing between the app's Dart listeners and the background
@@ -327,6 +330,7 @@ struct PressRoutingTests {
     LiveUpdatesBridge.pendingActions = []
     LiveUpdatesBridge.actionsInFlight = []
     LiveUpdatesBridge.inFlightRecovered = true
+    LiveUpdatesBridge.waitingIntents = [:]
     // No background handler: queued presses stay in the queue for checking.
     LiveUpdatesBridge.store(LiveUpdatesBridge.dispatcherName, nil)
     LiveUpdatesBridge.engineDetached(1001)
@@ -345,7 +349,8 @@ struct PressRoutingTests {
     let a = press("a", "x")
     let b = press("b", "y")
     var got: [String] = []
-    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: ["a"], engineId: 1001)
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: ["a"], heldIds: [], engineId: 1001)
     LiveUpdatesBridge.requeueActions([a, b])
     #expect(got == [a])
     #expect(queued == [b])
@@ -359,13 +364,14 @@ struct PressRoutingTests {
     try #require(appActive)
     let b = press("b", "y")
     var got: [String] = []
-    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: ["a"], engineId: 1001)
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: ["a"], heldIds: [], engineId: 1001)
     LiveUpdatesBridge.requeueActions([b])
     #expect(got.isEmpty)
     // Another engine cannot change this engine's filter.
-    LiveUpdatesBridge.setActionFilter(nil, engineId: 1002)
+    LiveUpdatesBridge.setActionFilter(nil, heldIds: [], engineId: 1002)
     #expect(got.isEmpty)
-    LiveUpdatesBridge.setActionFilter(nil, engineId: 1001)
+    LiveUpdatesBridge.setActionFilter(nil, heldIds: [], engineId: 1001)
     #expect(got == [b])
   }
 
@@ -409,7 +415,8 @@ struct PressRoutingTests {
     let x = press("a", "x")
     let y = press("a", "y")
     var got: [String] = []
-    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: nil, heldIds: [], engineId: 1001)
     LiveUpdatesBridge.engineDetached(1002)  // another engine: still listening
     LiveUpdatesBridge.requeueActions([x])
     #expect(got == [x])
@@ -424,7 +431,8 @@ struct PressRoutingTests {
     let x = press("a", "x")
     let y = press("a", "y")
     var got: [String] = []
-    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: nil, heldIds: [], engineId: 1001)
     LiveUpdatesBridge.unobserveActions(1002)  // not the owner: ignored
     LiveUpdatesBridge.requeueActions([x])
     LiveUpdatesBridge.unobserveActions(1001)
@@ -444,7 +452,8 @@ struct PressRoutingTests {
     #expect(!LiveUpdatesBridge.hasQueuedBackgroundActions)
     // However late the app listens, it gets it.
     var got: [String] = []
-    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: nil, heldIds: [], engineId: 1001)
     #expect(got == [open])
     #expect(queued.isEmpty)
   }
@@ -530,7 +539,8 @@ struct PressRoutingTests {
     _ = LiveUpdatesBridge.takeQueuedAction()
     // The app came to the foreground and listens while the run times out.
     var got: [String] = []
-    LiveUpdatesBridge.observeActions({ got.append($0) }, activityIds: nil, engineId: 1001)
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: nil, heldIds: [], engineId: 1001)
     #expect(got.isEmpty)
     LiveUpdatesBridge.requeueActionsInFlight()
     #expect(got.map { idOf($0) } == [idOf(slow)])
@@ -560,6 +570,127 @@ struct PressRoutingTests {
     #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(cut))
     LiveUpdatesBridge.queuedActionHandled(try #require(idOf(cut)))
     #expect(LiveUpdatesBridge.takeQueuedAction() == nil)
+  }
+
+  @Test func pressesOfAPausedListenerWaitForItAndNotForTheBackgroundHandler() async throws {
+    try #require(appActive)
+    let a = press("a", "x")
+    var got: [String] = []
+    // Paused: it takes nothing and holds every press.
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: [], heldIds: nil, engineId: 1001)
+    LiveUpdatesBridge.requeueActions([a])
+    #expect(got.isEmpty)
+    #expect(queued == [a])
+    #expect(!LiveUpdatesBridge.hasQueuedBackgroundActions)
+    #expect(LiveUpdatesBridge.takeQueuedAction() == nil)
+    // Resumed: it gets the press.
+    LiveUpdatesBridge.setActionFilter(nil, heldIds: [], engineId: 1001)
+    #expect(got == [a])
+    #expect(queued.isEmpty)
+  }
+
+  @Test func aPausedPerUpdateListenerHoldsOnlyItsUpdate() async throws {
+    try #require(appActive)
+    let a = press("a", "x")
+    let b = press("b", "y")
+    var got: [String] = []
+    LiveUpdatesBridge.observeActions(
+      { got.append($0) }, activityIds: [], heldIds: ["a"], engineId: 1001)
+    LiveUpdatesBridge.requeueActions([a, b])
+    #expect(got.isEmpty)
+    #expect(LiveUpdatesBridge.takeQueuedActions() == [b])
+    #expect(queued == [a])
+  }
+
+  @Test func heldPressesGoToTheBackgroundHandlerOnceTheListenerStops() async throws {
+    try #require(appActive)
+    let a = press("a", "x")
+    LiveUpdatesBridge.observeActions({ _ in }, activityIds: [], heldIds: nil, engineId: 1001)
+    LiveUpdatesBridge.requeueActions([a])
+    #expect(!LiveUpdatesBridge.hasQueuedBackgroundActions)
+    LiveUpdatesBridge.unobserveActions(1001)
+    #expect(LiveUpdatesBridge.hasQueuedBackgroundActions)
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(a))
+  }
+
+  @Test func pressesNoRunTookComeBeforePressesARunDidNotFinish() throws {
+    let retry = press("u", "retry", at: Date().addingTimeInterval(-5), attempts: 1)
+    let fresh = press("u", "fresh")
+    LiveUpdatesBridge.pendingActions = [retry, fresh]
+    #expect(LiveUpdatesBridge.hasUntakenBackgroundActions)
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(fresh))
+    #expect(!LiveUpdatesBridge.hasUntakenBackgroundActions)
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(retry))
+  }
+
+  @Test func aRunThatTimedOutStartsAgainOnlyForPressesNoRunTook() throws {
+    let stuck = press("u", "stuck")
+    let next = press("u", "next")
+    LiveUpdatesBridge.pendingActions = [stuck]
+    _ = LiveUpdatesBridge.takeQueuedAction()
+    // Pressed while the handler ran the first press; then the run timed out.
+    LiveUpdatesBridge.pendingActions = LiveUpdatesBridge.pendingActions + [next]
+    LiveUpdatesBridge.requeueActionsInFlight()
+    #expect(LiveUpdatesBridge.runsAgain(timedOut: true))
+    // With only the stuck press left, it waits for a later run.
+    LiveUpdatesBridge.pendingActions = LiveUpdatesBridge.pendingActions.filter {
+      idOf($0) != idOf(next)
+    }
+    #expect(!LiveUpdatesBridge.runsAgain(timedOut: true))
+    // After the handler finished, a run starts again for any press left.
+    #expect(LiveUpdatesBridge.runsAgain(timedOut: false))
+  }
+
+  @Test func intentsWaitForTheRunThatTakesTheirPress() throws {
+    let stuck = press("u", "stuck")
+    let other = press("u", "other")
+    let next = press("u", "next")
+    let stuckId = try #require(idOf(stuck))
+    let otherId = try #require(idOf(other))
+    let nextId = try #require(idOf(next))
+    LiveUpdatesBridge.pendingActions = [stuck, other]
+    let stuckTakes = LiveUpdatesBridge.noteWaitingIntent(stuckId)
+    #expect(stuckTakes == LiveUpdatesBridge.takeCount + 1)
+    // Runs take the presses in order: the second one waits for one more.
+    let otherTakes = LiveUpdatesBridge.noteWaitingIntent(otherId)
+    #expect(otherTakes == LiveUpdatesBridge.takeCount + 2)
+    LiveUpdatesBridge.pendingActions = [stuck]
+    LiveUpdatesBridge.waitingIntents.removeValue(forKey: otherId)
+    _ = LiveUpdatesBridge.takeQueuedAction()
+    // Pressed 20 s ago, while the handler ran the stuck press.
+    LiveUpdatesBridge.pendingActions = LiveUpdatesBridge.pendingActions + [next]
+    let now = Date()
+    let nextTakes = LiveUpdatesBridge.noteWaitingIntent(nextId, now: now.addingTimeInterval(-20))
+    #expect(nextTakes == LiveUpdatesBridge.takeCount + 1)
+    // The run timed out: the wait of the stuck press's intent ends, the
+    // other one waits for the new run...
+    LiveUpdatesBridge.requeueActionsInFlight()
+    let takes = LiveUpdatesBridge.takesBeforeNextRun()
+    #expect(takes >= stuckTakes)
+    #expect(takes < nextTakes)
+    // ... which ends before that intent runs out of time (25 s after its
+    // press), but runs at least the minimum.
+    let runTime = LiveUpdatesBridge.runTime(limit: 25, minimum: 2, now: now)
+    #expect(abs(runTime - 5) < 0.01)
+    #expect(
+      LiveUpdatesBridge.runTime(limit: 25, minimum: 2, now: now.addingTimeInterval(4)) == 2)
+    // It takes that press first, then the stuck one again.
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(next))
+    #expect(LiveUpdatesBridge.takeCount >= nextTakes)
+    #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(stuck))
+    // Without intents waiting, a run takes the full time.
+    #expect(LiveUpdatesBridge.runTime(limit: 25, minimum: 2) == 25)
+  }
+
+  @Test func intentsOfPressesTheAppHoldsDoNotWait() async throws {
+    try #require(appActive)
+    let held = press("a", "x")
+    let heldId = try #require(idOf(held))
+    LiveUpdatesBridge.observeActions({ _ in }, activityIds: [], heldIds: nil, engineId: 1001)
+    LiveUpdatesBridge.requeueActions([held])
+    #expect(LiveUpdatesBridge.noteWaitingIntent(heldId) == 0)
+    #expect(LiveUpdatesBridge.waitingIntents.isEmpty)
   }
 
   @Test func pressesOfOlderVersionsAreUpgraded() throws {
@@ -1043,6 +1174,24 @@ struct CallOrderTests {
     open.finish()
     await second.value
     #expect(await log.items == ["other", "first", "second"])
+  }
+
+  @Test func aCallForEveryUpdateRunsBetweenTheCallsBeforeAndAfterIt() async {
+    let log = Log()
+    let (gate, open) = AsyncStream.makeStream(of: Void.self)
+    LiveUpdatesBridge.inOrder("lu-test-all-a") {
+      for await _ in gate { break }
+      await log.add("a")
+    }
+    // It knows the calls it waits for (endAll also ends what they show).
+    LiveUpdatesBridge.afterAll { keysBefore in
+      await log.add(keysBefore.contains("lu-test-all-a") ? "all after a" : "all")
+    }
+    // Another update waits for it too.
+    let after = LiveUpdatesBridge.inOrder("lu-test-all-b") { await log.add("b") }
+    open.finish()
+    await after.value
+    #expect(await log.items == ["a", "all after a", "b"])
   }
 
   @Test func aCallThatDoesNotFinishHoldsTheNextOnlyForAWhile() async {

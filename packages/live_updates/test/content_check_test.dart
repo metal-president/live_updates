@@ -109,14 +109,13 @@ void main() {
     expect(issues, hasLength(3));
     expect(issues.every((i) => i.platforms.length == 1), isTrue);
     expect(issues[0].message, contains('"seat"'));
-    // Present data is fine, also from the deprecated iOS extra.
+    // Present data is fine.
     expect(
       const LiveUpdateContent(
         title: 'T',
         body: 'B',
+        extra: {'seat': '12A'},
         ios: IosLiveUpdateOptions(
-          // ignore: deprecated_member_use
-          extra: {'seat': '12A'},
           compactLeading: IosIslandContent.extra('seat'),
           compactTrailing: IosIslandContent.body,
           minimal: IosIslandContent.icon,
@@ -124,6 +123,19 @@ void main() {
       ).check(),
       isEmpty,
     );
+    // A countdown with a start fills the progress over its time.
+    final end = DateTime(2030, 1, 1, 10);
+    LiveUpdateContent timed(DateTime start) => LiveUpdateContent(
+      title: 'T',
+      timer: LiveUpdateTimer.countdown(end, start: start),
+      ios: const IosLiveUpdateOptions(
+        compactTrailing: IosIslandContent.progress,
+      ),
+    );
+    expect(timed(DateTime(2030, 1, 1, 9)).check(), isEmpty);
+    expect(timed(end).check().map((i) => i.code), [
+      LiveUpdateIssueCode.islandContentMissing,
+    ]);
   });
 
   test('new small areas: missing data, caption and unused choices', () {
@@ -721,23 +733,6 @@ void main() {
       ).check().map((i) => (i.code, i.platforms)),
       [(LiveUpdateIssueCode.invalidIconName, ios)],
     );
-  });
-
-  test('deprecated iOS pictures are iOS only', () {
-    final issues = const LiveUpdateContent(
-      title: 'T',
-      ios: IosLiveUpdateOptions(
-        // ignore: deprecated_member_use
-        extraImages: {'map': LiveUpdateImage.asset('m.png')},
-      ),
-      android: AndroidLiveUpdateOptions(
-        mode: AndroidLiveUpdateMode.ongoing,
-        customLayout: AndroidCustomLayout('live_update_x'),
-      ),
-    ).check(remote: true);
-    expect(issues.map((i) => (i.code, i.platforms)), [
-      (LiveUpdateIssueCode.remoteImages, ios),
-    ]);
   });
 
   group('iOS size', () {

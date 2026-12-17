@@ -48,6 +48,33 @@
   wait.
   `endAll` and `cancelAllScheduled` wait for the calls made before them,
   and calls made after them wait for them.
+- **Breaking:** one alert for both platforms: `LiveUpdateContent.alert`.
+  `IosLiveUpdateOptions.alert`, `IosAlert` and `AndroidLiveUpdateOptions.alert`
+  are removed; `LiveUpdateAlert(iosSound: 'name.caf')` plays a sound file
+  of the app bundle on iOS. Android alerts when the content has an
+  `alert`; remote payloads no longer use `androidAlert` (send `"alert": {}`
+  to alert on Android, leave it out to stay silent).
+- **Breaking:** the deprecated `IosLiveUpdateOptions.extra` and
+  `extraImages` are removed: use `LiveUpdateContent.extra` and
+  `extraImages`, which Android reads too.
+- New `LiveUpdateContent.color`: the accent color on both platforms.
+  `IosLiveUpdateOptions.color` and `AndroidLiveUpdateOptions.color` take
+  precedence on their platform.
+- New `LiveUpdateContent.copyWithout`: a copy without the fields given,
+  such as `copyWithout(timer: true, progress: true)` once a delivery has
+  arrived (`copyWith` keeps a value when given `null`).
+- New `LiveUpdateTimer.paused(time)`: a stopped countdown or stopwatch
+  (Android shows its time as text, as a notification's chronometer cannot
+  stop). `LiveUpdateTimer.countdown(end, start: start)` also shows a
+  progress bar for the time from `start` to `end` when the content has no
+  `progress`: iOS fills it as time passes, Android shows how far the time
+  was at each post. Remote payloads send them as `timerPaused` (seconds
+  shown) and `timerStart` with `timerEnd`.
+- New `AndroidLiveUpdateOptions.defaultChannelId` (`'live_updates'`), the
+  default of `channelId` and of `diagnose(androidChannelId:)`.
+- New typed getters of `LiveUpdateMetric.value`: `intValue`, `doubleValue`,
+  `stringValue`, `dateTimeValue` and `durationValue` (`null` for other
+  kinds).
 - Android: remote payloads can carry `live_updates_timestamp`, when the
   server sent them in seconds (a number or its text). A payload sent before
   the one applied last for the same id is dropped, and so is one sent in
@@ -99,7 +126,8 @@
   updates with a route keep working, with the id and key of the update that
   shows that route (when several show the same route, possibly another of
   them than the one tapped). Run `dart run live_updates:create ios` again
-  after updating (the generated widget files changed).
+  after updating (the generated widget files changed; they also show
+  paused timers and the progress bar of a countdown with a start).
 - `LiveUpdatesPlatform` (for implementers of the platform interface):
   `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
   a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are

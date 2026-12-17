@@ -45,9 +45,10 @@ import org.json.JSONObject;
  * journey, publicContent, extra, extraImages}) plus Android options: {@code channelId, channelName,
  * shortCriticalText, colorArgb, whenEpochMillis, showChronometer, androidMode,
  * bodySemanticStyle, progressSemanticStyle, progressSegments, progressPoints,
- * progressTrackerIcon, timeoutAfterMillis, androidAlert, androidLockScreenVisibility,
+ * progressTrackerIcon, timeoutAfterMillis, alert, androidLockScreenVisibility,
  * androidLayout, androidExpandedLayout} and the timer
- * ({@code timerStart} or {@code timerEnd}, seconds since 1970). On Android 16+ progress uses
+ * ({@code timerStart} and/or {@code timerEnd}, seconds since 1970, or {@code timerPaused}, the
+ * seconds a paused timer shows). On Android 16+ progress uses
  * {@link Notification.ProgressStyle} and promotion to a Live Update is
  * requested (shown on builds that support promoted notifications, Android 16
  * QPR1 and later); Android 17 shows {@code metrics} with {@code MetricStyle}
@@ -1452,7 +1453,7 @@ public final class LiveUpdatesBridge {
   /** Keys of the content that an ended update does not keep. */
   private static final String[] RUNNING_ONLY_KEYS = {
     "timerStart", "timerEnd", "showChronometer", "actions", "endAt", "endedContent",
-    "removeAtEnd", "maxDurationMillis", "timeoutAfterMillis", "androidAlert", "alert",
+    "removeAtEnd", "maxDurationMillis", "timeoutAfterMillis", "alert",
     "removeAtCountdownEnd",
   };
 
@@ -1539,12 +1540,19 @@ public final class LiveUpdatesBridge {
     // Time metrics (Android 17) would keep running: no metric style.
     String template = copy.extras.getString(Notification.EXTRA_TEMPLATE);
     if (template != null && template.endsWith("MetricStyle")) b.setStyle(null);
+    // A bar made from the time of a countdown with a start would stop where
+    // it is: none, as in the ended content.
+    if (copy.extras.getBoolean(EXTRA_TIMER_PROGRESS, false)) {
+      if (template != null && template.endsWith("ProgressStyle")) b.setStyle(null);
+      b.setProgress(0, 0, false);
+    }
     requestPromotedOngoing(b, false);
     // Custom layouts: the progress and timer views (the system template's
-    // are handled above).
-    LiveUpdatesCustomLayout.hideRunning(c, copy.contentView);
+    // are handled above). A paused timer stays, as in the ended content.
+    boolean pausedTimer = copy.extras.getBoolean(EXTRA_TIMER_PAUSED, false);
+    LiveUpdatesCustomLayout.hideRunning(c, copy.contentView, pausedTimer);
     if (copy.bigContentView != copy.contentView) {
-      LiveUpdatesCustomLayout.hideRunning(c, copy.bigContentView);
+      LiveUpdatesCustomLayout.hideRunning(c, copy.bigContentView, pausedTimer);
     }
     android.os.Bundle extras = b.getExtras();
     extras.remove(EXTRA_STALE);
@@ -2348,7 +2356,7 @@ public final class LiveUpdatesBridge {
         stale
             ? builder(c, content, remote, true, tap).setAutoCancel(false)
             : builder(c, content, remote, false, tap);
-    if (wantsAlert(content, remote) && !mayAlert(id)) b.setOnlyAlertOnce(true);
+    if (wantsAlert(content) && !mayAlert(id)) b.setOnlyAlertOnce(true);
     // The system sends the delete intent for timeouts too; the deadline lets
     // the receiver tell them from a swipe.
     long timeout = content.optLong("timeoutAfterMillis", 0);
@@ -2359,7 +2367,10 @@ public final class LiveUpdatesBridge {
     // removeAtCountdownEnd is false, or endedContent replaces it by then
     // (without the timer) on time, which needs exact alarms.
     double countdownEnd = content.optDouble("timerEnd", Double.NaN);
-    if (!stale && isTime(countdownEnd) && content.optBoolean("removeAtCountdownEnd", true)) {
+    if (!stale
+        && pausedTimerMillis(content) < 0
+        && isTime(countdownEnd)
+        && content.optBoolean("removeAtCountdownEnd", true)) {
       long end = (long) (countdownEnd * 1000);
       boolean replacedFirst =
           staleAtEnd
@@ -2412,6 +2423,18 @@ public final class LiveUpdatesBridge {
    * listed by {@link #activeIds}.
    */
   static final String EXTRA_STALE = "com.ttechapp.live_updates.STALE";
+
+  /**
+   * Notification extra marking custom views whose {@code live_update_timer} shows a paused timer,
+   * which stays when the update ends.
+   */
+  static final String EXTRA_TIMER_PAUSED = "com.ttechapp.live_updates.TIMER_PAUSED";
+
+  /**
+   * Notification extra marking a progress bar made from the time of a countdown with a start,
+   * which goes when the update ends (the ended content has no running timer).
+   */
+  static final String EXTRA_TIMER_PROGRESS = "com.ttechapp.live_updates.TIMER_PROGRESS";
 
   /** Updates reported stale in this process, so each change is reported once. */
   private static final Set<String> staleIds = new java.util.HashSet<>();
@@ -2593,7 +2616,7 @@ public final class LiveUpdatesBridge {
     b.setContentTitle(content.optString("title"))
         .setOngoing(true)
         // Only the first post alerts, unless this post asks to.
-        .setOnlyAlertOnce(!wantsAlert(content, remote))
+        .setOnlyAlertOnce(!wantsAlert(content))
         .setSmallIcon(smallIcon(c, content));
     String body = optString(content, "body");
     CharSequence bodyText =
@@ -2620,7 +2643,15 @@ public final class LiveUpdatesBridge {
       b.setWhen(content.optLong("whenEpochMillis")).setShowWhen(true);
     }
     if (content.optBoolean("showChronometer", false)) b.setUsesChronometer(true);
-    // LiveUpdateContent.timer: a chronometer counted by the system.
+    // LiveUpdateContent.timer: a chronometer counted by the system. A paused
+    // timer has none: its time is text (the chip and the detail text).
+    long paused = pausedTimerMillis(content);
+    if (custom != null && paused >= 0) {
+      // So that the ended look rebuilt from the shown notification keeps it.
+      android.os.Bundle extras = new android.os.Bundle();
+      extras.putBoolean(EXTRA_TIMER_PAUSED, true);
+      b.addExtras(extras);
+    }
     double timerEnd = content.optDouble("timerEnd", Double.NaN);
     double timerStart = content.optDouble("timerStart", Double.NaN);
     boolean countdown = isTime(timerEnd);
@@ -2628,7 +2659,7 @@ public final class LiveUpdatesBridge {
     boolean over = countdown && timerEnd * 1000 <= System.currentTimeMillis();
     // A custom layout shows the timer in its own view (live_update_timer),
     // not a second time in the header.
-    if (custom == null && !over && (countdown || isTime(timerStart))) {
+    if (custom == null && paused < 0 && !over && (countdown || isTime(timerStart))) {
       b.setWhen((long) ((countdown ? timerEnd : timerStart) * 1000))
           .setShowWhen(true)
           .setUsesChronometer(true)
@@ -2639,8 +2670,21 @@ public final class LiveUpdatesBridge {
     // The tap is made by the caller, which knows the id: tapIntent().
     if (tap != null) b.setContentIntent(tap);
 
-    boolean hasProgress = content.has("progress") && !content.isNull("progress");
-    int progress = hasProgress ? (int) Math.round(content.optDouble("progress") * 100) : 0;
+    // Without a progress, a countdown with a start shows how far its time is
+    // now: Android cannot fill a bar over time by itself.
+    boolean ownProgress = content.has("progress") && !content.isNull("progress");
+    double fraction =
+        ownProgress
+            ? content.optDouble("progress")
+            : timerProgress(content, System.currentTimeMillis());
+    boolean hasProgress = ownProgress || !Double.isNaN(fraction);
+    int progress = hasProgress ? (int) Math.round(fraction * 100) : 0;
+    if (custom == null && hasProgress && !ownProgress) {
+      // So that the ended look rebuilt from the shown notification drops it.
+      android.os.Bundle extras = new android.os.Bundle();
+      extras.putBoolean(EXTRA_TIMER_PROGRESS, true);
+      b.addExtras(extras);
+    }
     JSONObject steps = content.optJSONObject("steps");
     int stepCount = steps == null ? 0 : stepLabels(steps).size();
     int currentStep =
@@ -2657,12 +2701,15 @@ public final class LiveUpdatesBridge {
       metrics =
           LiveUpdatesApi37.setMetricStyle(
               b, content.optJSONArray("metrics"), content.optInt("criticalMetric", -1));
+      // The chip shows a running timer by itself; a paused one as text (a
+      // critical metric of MetricStyle comes first, as before a timer).
+      if (chip == null && !metrics && paused >= 0) {
+        b.setShortCriticalText(pausedTimerText(paused));
+      }
       if (!metrics && (hasProgress || stepCount >= 2)) {
-        double fraction =
-            hasProgress
-                ? content.optDouble("progress")
-                : (double) currentStep / (stepCount - 1);
-        b.setStyle(progressStyle(c, content, fraction));
+        b.setStyle(
+            progressStyle(
+                c, content, hasProgress ? fraction : (double) currentStep / (stepCount - 1)));
       }
       // Android 16+ (liveUpdate, ongoing) keeps the sub text in the header
       // (Android 17: in the title line), with or without a style.
@@ -2755,20 +2802,24 @@ public final class LiveUpdatesBridge {
   };
 
   private static final String[] PUBLIC_TIMER_KEYS = {
-    "timerStart", "timerEnd", "whenEpochMillis", "showChronometer",
+    "timerStart", "timerEnd", "timerPaused", "whenEpochMillis", "showChronometer",
   };
 
   /**
    * The content of the public version: {@code publicContent}'s title and body, the icon, color,
    * channel, mode and tap route of {@code content}, and its progress and timer unless {@code
-   * keepProgress} or {@code keepTimer} is false. Images, actions, metrics, steps, the journey, the
-   * progress tracker icon and {@code shortCriticalText} are left out.
+   * keepProgress} or {@code keepTimer} is false (the progress of a countdown with a start needs
+   * both). Images, actions, metrics, steps, the journey, the progress tracker icon and {@code
+   * shortCriticalText} are left out.
    */
   static JSONObject publicContent(JSONObject content, JSONObject pub) throws JSONException {
     JSONObject out = new JSONObject();
     copy(content, out, PUBLIC_KEYS);
-    if (keep(pub, "keepProgress")) copy(content, out, PUBLIC_PROGRESS_KEYS);
+    boolean keepProgress = keep(pub, "keepProgress");
+    if (keepProgress) copy(content, out, PUBLIC_PROGRESS_KEYS);
     if (keep(pub, "keepTimer")) copy(content, out, PUBLIC_TIMER_KEYS);
+    // A countdown's start only gives its progress.
+    if (!keepProgress && isTime(out.optDouble("timerEnd", Double.NaN))) out.remove("timerStart");
     out.put("title", optString(pub, "title"));
     String body = optString(pub, "body");
     if (body != null) out.put("body", body);
@@ -2807,13 +2858,15 @@ public final class LiveUpdatesBridge {
   private static final int STEP_SEGMENT_LENGTH = 100;
 
   /**
-   * "2/4 Preparing", "From → To" and, with {@code withMetrics}, "Label: value
-   * unit" for numbers and text (timers are left to the chronometer), joined
-   * with " · ". Null when there is nothing to show.
+   * The time of a paused timer ("12:34", which has no chronometer), "2/4 Preparing", "From → To"
+   * and, with {@code withMetrics}, "Label: value unit" for numbers and text (timers are left to
+   * the chronometer), joined with " · ". Null when there is nothing to show.
    */
   @Nullable
   static String detailText(JSONObject content, boolean withMetrics) {
     List<String> parts = new ArrayList<>();
+    long paused = pausedTimerMillis(content);
+    if (paused >= 0) parts.add(pausedTimerText(paused));
     JSONObject steps = content.optJSONObject("steps");
     if (steps != null) {
       List<String> labels = stepLabels(steps);
@@ -2899,12 +2952,11 @@ public final class LiveUpdatesBridge {
   private static final long MIN_ALERT_INTERVAL_MS = 10_000;
 
   /**
-   * Whether this post should alert: {@code androidAlert} when given, else in a remote payload the
-   * iOS {@code alert} object, so one content alerts on both platforms.
+   * Whether this post should alert: when the content has an {@code alert} object, the same one
+   * that iOS shows, so one content alerts on both platforms.
    */
-  static boolean wantsAlert(JSONObject content, boolean remote) {
-    if (content.has("androidAlert")) return content.optBoolean("androidAlert", false);
-    return remote && content.optJSONObject("alert") != null;
+  static boolean wantsAlert(JSONObject content) {
+    return content.optJSONObject("alert") != null;
   }
 
   private static final Map<String, Long> lastAlert = new HashMap<>();
@@ -2921,6 +2973,36 @@ public final class LiveUpdatesBridge {
 
   private static boolean isTime(double seconds) {
     return !Double.isNaN(seconds) && !Double.isInfinite(seconds) && Math.abs(seconds) < 1e11;
+  }
+
+  /**
+   * The milliseconds a paused timer shows ({@code timerPaused}, in seconds; at least 0), or -1
+   * when the timer runs or there is none. A paused timer wins over {@code timerStart} and {@code
+   * timerEnd}.
+   */
+  static long pausedTimerMillis(JSONObject content) {
+    if (!present(content, "timerPaused")) return -1;
+    double seconds = content.optDouble("timerPaused", Double.NaN);
+    if (Double.isNaN(seconds) || Double.isInfinite(seconds) || seconds >= 1e9) return -1;
+    return (long) (Math.max(0, seconds) * 1000);
+  }
+
+  /** {@code millis} as a chronometer shows it: "MM:SS" or "H:MM:SS". */
+  static String pausedTimerText(long millis) {
+    return android.text.format.DateUtils.formatElapsedTime(millis / 1000);
+  }
+
+  /**
+   * How far the time of a countdown with a start ({@code timerStart} before {@code timerEnd}) is at
+   * {@code nowMillis}, from 0 to 1; NaN for any other timer or none.
+   */
+  static double timerProgress(JSONObject content, long nowMillis) {
+    if (pausedTimerMillis(content) >= 0) return Double.NaN;
+    double start = content.optDouble("timerStart", Double.NaN);
+    double end = content.optDouble("timerEnd", Double.NaN);
+    if (!isTime(start) || !isTime(end) || start >= end) return Double.NaN;
+    double fraction = (nowMillis / 1000.0 - start) / (end - start);
+    return Math.max(0, Math.min(fraction, 1));
   }
 
   private static final long MIN_TIMEOUT_MS = 60_000;

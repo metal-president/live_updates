@@ -38,14 +38,16 @@ Build the content once. Keys are those of `LiveUpdateContent` (see the
 package README): `title`, `body`, `caption`, `progress`, `route`,
 `imageShape` (`"circle"` cuts the image to a circle, and on iOS picture
 icons too; see "Images" in the package README), `timerEnd` /
-`timerStart` (seconds since 1970), `metrics`, `steps`, `journey`, `actions`,
+`timerStart` (seconds since 1970; both for a countdown whose progress bar
+covers that time), `timerPaused` (the seconds a paused timer shows),
+`metrics`, `steps`, `journey`, `actions`,
 `extra`, `publicContent` (what a locked device shows while it hides
 sensitive content: `{"title": ..., "body": ..., "keepProgress": true,
 "keepTimer": true}`), `endAt` (seconds since 1970) with `endedContent`
 (`{"title": ..., "body": ..., "icon": {...}}`, shown from `endAt` on; its
 `image` is a file name like `image`), Android options such as `channelId`,
-`shortCriticalText`, `progressSegments`, `"androidLockScreenVisibility":
-"secret"` or `androidLayout` / `androidExpandedLayout` (a custom layout of
+`shortCriticalText`, `colorArgb` (the accent color), `progressSegments`,
+`"androidLockScreenVisibility": "secret"` or `androidLayout` / `androidExpandedLayout` (a custom layout of
 the app, which shows `extra` values; see "Customizing the Android
 notification" in the package README), and the iOS options `layout` /
 `compactLeading` / `compactTrailing` / `minimal` / `expandedLeading` /
@@ -206,7 +208,7 @@ activity token for that key (or the push-to-start token to start one).
 | Content | `data.live_updates_content` (string) | `apns.payload.aps.content-state` (object) |
 | Event | `data.live_updates_event` + `data.live_updates_timestamp` | `aps.event` + `aps.timestamp` |
 | Final display time | `live_updates_dismiss_after` (seconds from now) | `aps.dismissal-date` (time) |
-| Alert with an update | `"alert": {"title", "body"}` in the content | `aps.alert` |
+| Alert with an update | `"alert": {"title", "body"}` in the content (`{}` is enough) | `aps.alert` |
 | Many devices at once | FCM topics | broadcast channels (iOS 18, APNs only) |
 
 `tool/send_push.dart` builds both envelopes (`fcm` and `fcm-ios` commands);

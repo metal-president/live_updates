@@ -125,6 +125,12 @@ class _ExamplePageState extends State<ExamplePage> {
     ),
     // Counted by the system: no update needed every second.
     timer: LiveUpdateTimer.countdown(_eta),
+    // Sound once more when the order is delivered.
+    alert: _progress >= 1 ? const LiveUpdateAlert() : null,
+    // Accent for progress, buttons and the timer on both platforms:
+    // readable on the dark Dynamic Island and on light and dark Lock Screen
+    // cards.
+    color: const Color(0xFF3D5AFE),
     // Data for the metrics, stepper and journey layouts, sent only with the
     // layout that shows it so each one can be compared. Android shows the
     // same data its own way: metrics (Android 17), stages as progress
@@ -194,9 +200,6 @@ class _ExamplePageState extends State<ExamplePage> {
           : _layout,
       // The compact Dynamic Island shows the countdown instead of the progress.
       compactTrailing: IosIslandContent.timer,
-      // Accent for progress, buttons and the timer: readable on the dark
-      // Dynamic Island and on light and dark Lock Screen cards.
-      color: const Color(0xFF3D5AFE),
       // A simple shape in the Dynamic Island instead of the photo.
       islandIcon: const LiveUpdateIcon.symbol('shippingbox.fill'),
     ),
@@ -236,8 +239,6 @@ class _ExamplePageState extends State<ExamplePage> {
       shortCriticalText: 'ETA',
       // Gone after 2 hours even if the app never ends it.
       timeoutAfter: const Duration(hours: 2),
-      // Sound once more when the order is delivered.
-      alert: _progress >= 1,
     ),
   );
 

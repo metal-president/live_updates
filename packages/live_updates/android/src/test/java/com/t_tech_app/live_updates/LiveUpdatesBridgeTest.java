@@ -955,16 +955,14 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
-  public void theIosAlertOfARemotePayloadAlertsOnAndroidToo() throws Exception {
+  public void theAlertObjectAlertsOnAndroidToo() throws Exception {
     JSONObject withAlert = new JSONObject("{\"title\":\"A\",\"alert\":{\"title\":\"t\",\"body\":\"b\"}}");
-    assertTrue(LiveUpdatesBridge.wantsAlert(withAlert, true));
-    // Local content says androidAlert itself (the iOS option alone does not alert).
-    assertFalse(LiveUpdatesBridge.wantsAlert(withAlert, false));
-    assertTrue(LiveUpdatesBridge.wantsAlert(new JSONObject("{\"androidAlert\":true}"), false));
-    assertFalse(LiveUpdatesBridge.wantsAlert(new JSONObject("{\"alert\":true}"), true));
-    // An explicit androidAlert wins.
-    withAlert.put("androidAlert", false);
-    assertFalse(LiveUpdatesBridge.wantsAlert(withAlert, true));
+    assertTrue(LiveUpdatesBridge.wantsAlert(withAlert));
+    assertTrue(LiveUpdatesBridge.wantsAlert(new JSONObject("{\"alert\":{}}")));
+    assertFalse(LiveUpdatesBridge.wantsAlert(new JSONObject("{\"title\":\"A\"}")));
+    assertFalse(LiveUpdatesBridge.wantsAlert(new JSONObject("{\"alert\":true}")));
+    // The key of 0.7 is not read any more.
+    assertFalse(LiveUpdatesBridge.wantsAlert(new JSONObject("{\"androidAlert\":true}")));
     // What stays after the end does not alert.
     assertFalse(LiveUpdatesBridge.endedContent(withAlert).has("alert"));
   }
@@ -1219,6 +1217,112 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
+  public void aPausedTimerIsTextNotAChronometer() throws Exception {
+    long end = System.currentTimeMillis() + 600_000;
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Run\",\"timerPaused\":754.5,\"timerEnd\":" + (end / 1000.0) + "}");
+    Notification n = shown(id);
+    // It wins over the countdown: no chronometer, no removal at its end.
+    assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER));
+    assertTrue(n.getTimeoutAfter() > 3_600_000);
+    assertEquals("12:34", n.getShortCriticalText());
+    assertEquals("12:34", text(n, Notification.EXTRA_TEXT));
+    // With a body the time is the sub text; the app's chip text wins.
+    LiveUpdatesBridge.update(
+        id, "{\"title\":\"Run\",\"body\":\"Paused\",\"timerPaused\":60,\"shortCriticalText\":\"Rest\"}");
+    n = shown(id);
+    assertEquals("Paused", text(n, Notification.EXTRA_TEXT));
+    assertEquals("01:00", text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals("Rest", n.getShortCriticalText());
+    // Not a time to show: no timer.
+    assertEquals(-1, LiveUpdatesBridge.pausedTimerMillis(new JSONObject("{\"timerPaused\":\"x\"}")));
+    assertEquals(-1, LiveUpdatesBridge.pausedTimerMillis(new JSONObject("{\"timerPaused\":1e12}")));
+    assertEquals(0, LiveUpdatesBridge.pausedTimerMillis(new JSONObject("{\"timerPaused\":-3}")));
+  }
+
+  @Test
+  public void aCountdownWithAStartShowsItsProgressWhenPosted() throws Exception {
+    long now = System.currentTimeMillis();
+    String times =
+        "\"timerStart\":" + (now / 1000.0 - 900) + ",\"timerEnd\":" + (now / 1000.0 + 2700);
+    String id = LiveUpdatesBridge.start("{\"title\":\"Parking\"," + times + "}");
+    Notification n = shown(id);
+    assertTrue(n.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN));
+    Notification.ProgressStyle style =
+        (Notification.ProgressStyle) Notification.Builder.recoverBuilder(app, n).getStyle();
+    assertEquals(25, style.getProgress());
+    // Its own progress wins.
+    LiveUpdatesBridge.update(id, "{\"title\":\"Parking\",\"progress\":0.9," + times + "}");
+    style = (Notification.ProgressStyle) Notification.Builder.recoverBuilder(app, shown(id)).getStyle();
+    assertEquals(90, style.getProgress());
+    // The plain progress bar too.
+    LiveUpdatesBridge.update(
+        id, "{\"title\":\"Parking\",\"androidMode\":\"classic\"," + times + "}");
+    assertEquals(25, shown(id).extras.getInt(Notification.EXTRA_PROGRESS));
+    // A start after the end, a stopwatch or a paused timer: no bar.
+    JSONObject reversed =
+        new JSONObject("{\"timerStart\":" + (now / 1000.0 + 10) + ",\"timerEnd\":" + (now / 1000.0) + "}");
+    assertTrue(Double.isNaN(LiveUpdatesBridge.timerProgress(reversed, now)));
+    JSONObject stopwatch = new JSONObject("{\"timerStart\":" + (now / 1000.0) + "}");
+    assertTrue(Double.isNaN(LiveUpdatesBridge.timerProgress(stopwatch, now)));
+    JSONObject paused = new JSONObject("{\"title\":\"P\"," + times + ",\"timerPaused\":5}");
+    assertTrue(Double.isNaN(LiveUpdatesBridge.timerProgress(paused, now)));
+    // Clamped once the time is over.
+    assertEquals(
+        1.0,
+        LiveUpdatesBridge.timerProgress(new JSONObject("{" + times + "}"), now + 3_600_000),
+        0);
+  }
+
+  @Test
+  public void afterARestartTheEndedLookDropsTheTimeBarButKeepsItsOwnProgress() throws Exception {
+    long now = System.currentTimeMillis();
+    String times =
+        "\"timerStart\":" + (now / 1000.0 - 900) + ",\"timerEnd\":" + (now / 1000.0 + 2700);
+    String id = LiveUpdatesBridge.start("{\"title\":\"Parking\"," + times + "}");
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.end(id, null, -1);
+    Notification n = shown(id);
+    assertFalse((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
+    assertFalse(
+        Notification.Builder.recoverBuilder(app, n).getStyle() instanceof Notification.ProgressStyle);
+    assertEquals(0, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX));
+    // A bar of its own stays, as in the ended content.
+    id = LiveUpdatesBridge.start("{\"title\":\"Parking\",\"progress\":0.5," + times + "}");
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.end(id, null, -1);
+    Notification.ProgressStyle style =
+        (Notification.ProgressStyle) Notification.Builder.recoverBuilder(app, shown(id)).getStyle();
+    assertEquals(50, style.getProgress());
+  }
+
+  @Test
+  public void thePublicVersionNeedsBothKeepFlagsForTheTimeBar() throws Exception {
+    JSONObject content =
+        new JSONObject("{\"title\":\"T\",\"timerStart\":1000,\"timerEnd\":4600,\"timerPaused\":null}");
+    JSONObject noProgress =
+        LiveUpdatesBridge.publicContent(
+            content, new JSONObject("{\"title\":\"P\",\"keepProgress\":false}"));
+    assertFalse(noProgress.has("timerStart"));
+    assertEquals(4600, noProgress.getDouble("timerEnd"), 0);
+    JSONObject both =
+        LiveUpdatesBridge.publicContent(content, new JSONObject("{\"title\":\"P\"}"));
+    assertEquals(1000, both.getDouble("timerStart"), 0);
+    // A stopwatch keeps its start.
+    JSONObject stopwatch =
+        LiveUpdatesBridge.publicContent(
+            new JSONObject("{\"title\":\"T\",\"timerStart\":1000}"),
+            new JSONObject("{\"title\":\"P\",\"keepProgress\":false}"));
+    assertEquals(1000, stopwatch.getDouble("timerStart"), 0);
+    JSONObject paused =
+        LiveUpdatesBridge.publicContent(
+            new JSONObject("{\"title\":\"T\",\"timerPaused\":60}"),
+            new JSONObject("{\"title\":\"P\"}"));
+    assertEquals(60, paused.getDouble("timerPaused"), 0);
+  }
+
+  @Test
   public void invalidTimersAreIgnored() throws Exception {
     String id = LiveUpdatesBridge.start("{\"title\":\"A\",\"timerEnd\":\"soon\"}");
     assertFalse(shown(id).extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER));
@@ -1231,10 +1335,10 @@ public class LiveUpdatesBridgeTest {
     Notification n = shown(id);
     assertEquals(3_600_000, n.getTimeoutAfter());
     assertTrue((n.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
-    LiveUpdatesBridge.update(id, "{\"title\":\"B\",\"androidAlert\":true}");
+    LiveUpdatesBridge.update(id, "{\"title\":\"B\",\"alert\":{}}");
     assertEquals(0, shown(id).flags & Notification.FLAG_ONLY_ALERT_ONCE);
     // A second alert within 10 seconds is muted.
-    LiveUpdatesBridge.update(id, "{\"title\":\"C\",\"androidAlert\":true}");
+    LiveUpdatesBridge.update(id, "{\"title\":\"C\",\"alert\":{}}");
     assertTrue((shown(id).flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
   }
 

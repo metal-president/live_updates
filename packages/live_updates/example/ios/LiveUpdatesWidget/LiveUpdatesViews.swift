@@ -135,8 +135,8 @@ struct LiveUpdatesStandardRow: View {
           Text(caption).font(.caption).lineLimit(1)
             .foregroundStyle(palette.secondaryText)
         }
-        if let progress = state.progress, state.liveUpdatesSecondaryRow != "journey" {
-          ProgressView(value: progress)
+        if state.liveUpdatesHasProgress, state.liveUpdatesSecondaryRow != "journey" {
+          LiveUpdatesProgressBar(state: state)
         }
       }
     }
@@ -347,7 +347,7 @@ struct LiveUpdatesJourneyRow: View {
     if let journey = state.journey {
       HStack(alignment: .center, spacing: 10) {
         end(journey.from, journey.fromDetail, alignment: .leading)
-        ProgressView(value: state.progress ?? 0)
+        LiveUpdatesProgressBar(state: state)
           .frame(minWidth: 40)
         end(journey.to, journey.toDetail, alignment: .trailing)
       }
@@ -549,8 +549,8 @@ struct LiveUpdatesExpandedBottom: View {
               }
             }
           }
-          if let progress = state.progress, !sides.contains("progress") {
-            ProgressView(value: progress)
+          if state.liveUpdatesHasProgress, !sides.contains("progress") {
+            LiveUpdatesProgressBar(state: state)
           }
         }
       }
@@ -714,8 +714,8 @@ struct LiveUpdatesIslandItem: View {
   var body: some View {
     switch content {
     case "progress":
-      if let progress = state.progress {
-        ProgressView(value: progress).progressViewStyle(.circular)
+      if state.liveUpdatesHasProgress {
+        LiveUpdatesProgressBar(state: state, circular: true)
       }
     case "timer":
       LiveUpdatesTimerText(state: state).frame(maxWidth: 52)
@@ -767,14 +767,18 @@ struct LiveUpdatesNarrowText: View {
 #endif
 
 /// `LiveUpdateContent.timer`, counted by the system: it keeps running without
-/// updates. A countdown stops at zero.
+/// updates. A countdown stops at zero; a paused timer shows its time.
 struct LiveUpdatesTimerText: View {
   let state: LiveUpdatesAttributes.ContentState
   var alignment: TextAlignment = .trailing
 
   var body: some View {
     Group {
-      if let end = state.liveUpdatesTimerEnd {
+      if let paused = state.liveUpdatesTimerPaused {
+        Text(
+          Duration.seconds(paused.rounded(.down)),
+          format: .time(pattern: paused >= 3600 ? .hourMinuteSecond : .minuteSecond))
+      } else if let end = state.liveUpdatesTimerEnd {
         let now = Date()
         Text(timerInterval: min(now, end)...end, countsDown: true)
       } else if let start = state.liveUpdatesTimerStart {
@@ -783,6 +787,34 @@ struct LiveUpdatesTimerText: View {
     }
     .monospacedDigit()
     .multilineTextAlignment(alignment)
+  }
+}
+
+/// The progress bar: `progress`, else one that fills over the time of a
+/// countdown with a start (`liveUpdatesProgressInterval`), counted by the
+/// system, else an empty bar. `circular` draws a ring.
+struct LiveUpdatesProgressBar: View {
+  let state: LiveUpdatesAttributes.ContentState
+  var circular = false
+
+  var body: some View {
+    if circular {
+      bar.progressViewStyle(.circular)
+    } else {
+      bar
+    }
+  }
+
+  @ViewBuilder private var bar: some View {
+    if let progress = state.progress {
+      ProgressView(value: progress)
+    } else if let interval = state.liveUpdatesProgressInterval {
+      ProgressView(
+        timerInterval: interval, countsDown: false, label: { EmptyView() },
+        currentValueLabel: { EmptyView() })
+    } else {
+      ProgressView(value: 0.0)
+    }
   }
 }
 

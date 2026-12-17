@@ -166,6 +166,115 @@ void main() {
     });
   });
 
+  group('timers', () {
+    final start = _now.subtract(const Duration(minutes: 5));
+    final countdown = LiveUpdateContent(
+      title: 'Parking',
+      timer: LiveUpdateTimer.countdown(_in15, start: start),
+    );
+    const paused = LiveUpdateContent(
+      title: 'Workout',
+      timer: LiveUpdateTimer.paused(Duration(minutes: 12, seconds: 34)),
+    );
+
+    test('iOS: a countdown with a start fills the bar over time', () {
+      final s = IosPreviewState.of(countdown);
+      expect(s.progress, isNull);
+      expect(s.hasProgress, isTrue);
+      expect(s.progressAt(_now), .25);
+      expect(s.pick(null, const ['progress', 'timer']), 'progress');
+      expect(s.timerText(_now), '15:00');
+      // Its own progress wins.
+      final own = IosPreviewState.of(countdown.copyWith(progress: .9));
+      expect(own.progressAt(_now), .9);
+      // Without the start, or with the start after the end, no bar.
+      expect(
+        IosPreviewState.of(
+          LiveUpdateContent(
+            title: 't',
+            timer: LiveUpdateTimer.countdown(_in15),
+          ),
+        ).hasProgress,
+        isFalse,
+      );
+      expect(
+        IosPreviewState.of(
+          LiveUpdateContent(
+            title: 't',
+            timer: LiveUpdateTimer.countdown(start, start: _in15),
+          ),
+        ).hasProgress,
+        isFalse,
+      );
+    });
+
+    test('iOS: a paused timer shows its time', () {
+      final s = IosPreviewState.of(paused);
+      expect(s.hasTimer, isTrue);
+      expect(s.hasProgress, isFalse);
+      expect(s.timerText(_now), '12:34');
+      expect(s.timerText(_now.add(const Duration(hours: 1))), '12:34');
+    });
+
+    test('the public state needs both keep flags for the bar', () {
+      LiveUpdateContent withPublic({
+        required bool progress,
+        required bool timer,
+      }) => countdown.copyWith(
+        publicContent: LiveUpdatePublicContent(
+          title: 'P',
+          keepProgress: progress,
+          keepTimer: timer,
+        ),
+      );
+      final both = IosPreviewState.public(
+        withPublic(progress: true, timer: true),
+      );
+      expect(both.hasProgress, isTrue);
+      final noProgress = IosPreviewState.public(
+        withPublic(progress: false, timer: true),
+      );
+      expect(noProgress.hasProgress, isFalse);
+      expect(noProgress.timerText(_now), '15:00');
+      final android = AndroidPreviewState.of(
+        withPublic(progress: false, timer: true),
+        version: 16,
+        hidden: true,
+      );
+      expect(android.progressAt(_now), isNull);
+      expect(android.chronometer(_now), '15:00');
+      expect(
+        AndroidPreviewState.of(
+          withPublic(progress: true, timer: true),
+          version: 16,
+          hidden: true,
+        ).progressAt(_now),
+        .25,
+      );
+      final pausedPublic = IosPreviewState.public(
+        paused.copyWith(
+          publicContent: const LiveUpdatePublicContent(title: 'P'),
+        ),
+      );
+      expect(pausedPublic.timerText(_now), '12:34');
+    });
+
+    test('Android: the progress when posted, a paused timer as text', () {
+      final s = AndroidPreviewState.of(countdown, version: 16);
+      expect(s.progressAt(_now), .25);
+      expect(s.chronometer(_now), '15:00');
+      final p = AndroidPreviewState.of(paused, version: 16);
+      expect(p.chronometer(_now), isNull);
+      expect(p.pausedTimer, '12:34');
+      expect(p.contentText, '12:34');
+      final withBody = AndroidPreviewState.of(
+        paused.copyWith(body: 'Paused'),
+        version: 16,
+      );
+      expect(withBody.subText, '12:34');
+    });
+  });
+
   group('Android state', () {
     test('text lines become the content text and the sub text', () {
       const content = LiveUpdateContent(
@@ -179,7 +288,7 @@ void main() {
       final s = AndroidPreviewState.of(content, version: 16);
       expect(s.contentText, 'b · c');
       expect(s.subText, '2/3 B');
-      expect(s.progress, .5);
+      expect(s.progressAt(DateTime(2030)), .5);
       // Without a body, the caption is the content text.
       final noBody = AndroidPreviewState.of(
         const LiveUpdateContent(
@@ -223,11 +332,11 @@ void main() {
       );
       final s16 = AndroidPreviewState.of(content, version: 16);
       expect(s16.contentText, 'Distance: 2.5 km · Stops: 2');
-      expect(s16.progress, .3);
+      expect(s16.progressAt(DateTime(2030)), .3);
       final s17 = AndroidPreviewState.of(content, version: 17);
       expect(s17.metricStyle, isTrue);
       expect(s17.contentText, isNull);
-      expect(s17.progress, isNull);
+      expect(s17.progressAt(DateTime(2030)), isNull);
       // MetricStyle shows no body either.
       final withBody = AndroidPreviewState.of(
         LiveUpdateContent(

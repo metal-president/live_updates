@@ -82,6 +82,18 @@ upward, oldest first.
 - **Calls to one live update** run in the order they are made (see
   [Calls in order](../README.md#calls-in-order)): a call waits until the
   earlier calls to that update, and an `endAll` made before it, are done.
+- **Alerts:** replace `IosLiveUpdateOptions(alert: IosAlert(title: t,
+  body: b, sound: s))` with `LiveUpdateContent(alert: LiveUpdateAlert(title:
+  t, body: b, iosSound: s))`, and `AndroidLiveUpdateOptions(alert: true)`
+  with `LiveUpdateContent(alert: LiveUpdateAlert())`. The shared alert
+  alerts on both platforms; to alert on one only, set it on the content you
+  post on that platform.
+- **Android remote messages with an alert:** `androidAlert` is no longer
+  read. The content alerts when it has an `alert` object (`"alert": {}` is
+  enough); leave it out to stay silent.
+- **`IosLiveUpdateOptions.extra` and `extraImages`** are removed: move them
+  to `LiveUpdateContent.extra` and `extraImages` (Android reads them too,
+  for custom layouts).
 - **Android remote messages (optional):** send `live_updates_timestamp`
   (seconds) with each message so that late ones are dropped (see
   [Remote updates](../README.md#remote-updates)).

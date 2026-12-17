@@ -42,7 +42,8 @@ final class LiveUpdate {
   /// stays visible for [dismissAfter], at most four hours, which is also the
   /// default when [dismissAfter] is `null`; `Duration.zero` removes it
   /// immediately. It shows no buttons or running timers (nor timer or
-  /// stopwatch metrics). On iOS it stays on the Lock Screen (the system may
+  /// stopwatch metrics, nor the bar of a countdown with a start); a paused
+  /// timer stays. On iOS it stays on the Lock Screen (the system may
   /// remove it earlier). On Android it becomes a regular notification that
   /// is no longer ongoing or promoted; the user can swipe it away, and its
   /// removal is not reported as [LiveUpdateState.dismissed]. Below Android
@@ -605,9 +606,8 @@ abstract final class LiveUpdates {
   /// do.
   ///
   /// iOS (26 and later): the system starts the Live Activity and presents
-  /// an alert: [IosLiveUpdateOptions.alert], else [LiveUpdateContent.alert],
-  /// else the public text ([LiveUpdateContent.publicContent]) or the title
-  /// and body.
+  /// an alert: [LiveUpdateContent.alert], else the public text
+  /// ([LiveUpdateContent.publicContent]) or the title and body.
   /// Call this while the app is in the foreground; it throws
   /// [LiveUpdateException] in the background
   /// ([LiveUpdateFailure.notInForeground]), before iOS 26
@@ -749,7 +749,7 @@ abstract final class LiveUpdates {
   /// the system shows every update (for example, iOS limits how many Live
   /// Activities run, and Android decides on promotion).
   static Future<LiveUpdateDiagnostics> diagnose({
-    String androidChannelId = 'live_updates',
+    String androidChannelId = AndroidLiveUpdateOptions.defaultChannelId,
   }) => _platform.diagnose(androidChannelId: androidChannelId);
 
   /// Copies Flutter assets used as [LiveUpdateIcon.asset] icons into the

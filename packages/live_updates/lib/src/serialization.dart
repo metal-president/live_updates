@@ -24,6 +24,13 @@ extension LiveUpdateContentJson on LiveUpdateContent {
     if (timer?.start case final s?)
       'timerStart': s.millisecondsSinceEpoch / 1000,
     if (timer?.end case final e?) 'timerEnd': e.millisecondsSinceEpoch / 1000,
+    // Seconds shown; never negative.
+    if (timer?.pausedTime case final d?)
+      'timerPaused': d.isNegative ? 0 : d.inMilliseconds / 1000,
+    // Each platform's own color wins. Not one key: 'colorArgb' holds the
+    // Android color, 'tintArgb' the iOS one.
+    'tintArgb': ?(ios?.color ?? color)?.toARGB32(),
+    'colorArgb': ?(android?.color ?? color)?.toARGB32(),
     if (metrics.isNotEmpty) 'metrics': [for (final m in metrics) m.toJson()],
     'criticalMetric': ?criticalMetric,
     if (steps case final s?)
@@ -67,31 +74,25 @@ extension LiveUpdateContentJson on LiveUpdateContent {
             'androidIcon': ?a.androidIcon?.toJson(),
           },
       ],
-    // The iOS alert option wins over the shared one.
-    if (ios?.alert case final a?)
-      'alert': {'title': a.title, 'body': a.body, 'sound': ?a.sound}
-    // Without its own text, the shared alert shows the public text when the
-    // content has one: it can appear on a locked device.
-    else if (alert case final a?)
+    // Without its own text, the alert shows the public text when the
+    // content has one: it can appear on a locked device. Android alerts when
+    // the key is there.
+    if (alert case final a?)
       'alert': {
         'title': a.title ?? publicContent?.title ?? title,
         'body':
             a.body ??
             (publicContent != null ? publicContent!.body : body) ??
             '',
+        'sound': ?a.iosSound,
       },
-    // Not 'alert': that key holds the iOS alert.
-    if ((android?.alert ?? false) || alert != null) 'androidAlert': true,
-    // Shared values, then the deprecated iOS ones (which win for a key).
-    if (mergedExtra case final e when e.isNotEmpty) 'extra': e,
+    if (extra.isNotEmpty) 'extra': extra,
     if (ios case final ios?) ...{
       'relevanceScore': ?ios.relevanceScore,
       'compactLeading': ?ios.compactLeading?.value,
       'compactTrailing': ?ios.compactTrailing?.value,
       'minimal': ?ios.minimal?.value,
       'layout': ?ios.layout?.value,
-      // Not 'colorArgb': that key holds the Android color.
-      'tintArgb': ?ios.color?.toARGB32(),
       'backgroundArgb': ?ios.backgroundColor?.toARGB32(),
       'foregroundArgb': ?ios.foregroundColor?.toARGB32(),
       'buttonBackgroundArgb': ?ios.buttonBackgroundColor?.toARGB32(),
@@ -116,7 +117,6 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       'channelName': a.channelName,
       'androidSmallIcon': ?a.smallIcon?.toJson(),
       'shortCriticalText': ?a.shortCriticalText,
-      'colorArgb': ?a.color?.toARGB32(),
       'whenEpochMillis': ?a.when?.millisecondsSinceEpoch,
       'showChronometer': a.showChronometer,
       if (a.mode != AndroidLiveUpdateMode.liveUpdate)
@@ -158,22 +158,6 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       'androidLayout': ?a.customLayout?.collapsed,
       'androidExpandedLayout': ?a.customLayout?.expanded,
     },
-  };
-
-  /// [LiveUpdateContent.extra] with the deprecated
-  /// [IosLiveUpdateOptions.extra] values on top.
-  Map<String, String> get mergedExtra => {
-    ...extra,
-    // ignore: deprecated_member_use_from_same_package
-    ...?ios?.extra,
-  };
-
-  /// [LiveUpdateContent.extraImages] with the deprecated
-  /// [IosLiveUpdateOptions.extraImages] on top.
-  Map<String, LiveUpdateImage> get mergedExtraImages => {
-    ...extraImages,
-    // ignore: deprecated_member_use_from_same_package
-    ...?ios?.extraImages,
   };
 }
 

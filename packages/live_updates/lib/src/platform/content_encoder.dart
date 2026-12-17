@@ -62,17 +62,10 @@ mixin ContentEncoder {
     // the same directory; Android from the image directory).
     // A picture that cannot be stored is left out (with a warning), not the
     // whole content.
-    // The deprecated iOS fields stay iOS only; Android stores pictures only
-    // for a custom layout, the only one that shows them.
-    if (!storesIconAssets) {
-      if (content.extra.isEmpty) {
-        json.remove('extra');
-      } else {
-        json['extra'] = content.extra;
-      }
-    }
+    // Android stores pictures only for a custom layout, the only one that
+    // shows them.
     final images = storesIconAssets
-        ? content.mergedExtraImages
+        ? content.extraImages
         : content.android?.customLayout == null
         ? const <String, LiveUpdateImage>{}
         : content.extraImages;

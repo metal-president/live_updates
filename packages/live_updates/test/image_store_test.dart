@@ -130,51 +130,14 @@ void main() {
     });
   });
 
-  testWidgets('the deprecated iOS extra images are merged in', (tester) async {
-    await tester.runAsync(() async {
-      const content = LiveUpdateContent(
-        title: 'Order',
-        extraImages: {
-          'map': LiveUpdateImage.file('example/assets/parcel.png'),
-          'shared': LiveUpdateImage.file('example/assets/parcel.png'),
-        },
-        ios: IosLiveUpdateOptions(
-          // ignore: deprecated_member_use_from_same_package
-          extraImages: {
-            'map': LiveUpdateImage.file(
-              'example/assets/parcel.png',
-              maxDimension: 32,
-            ),
-            'ios': LiveUpdateImage.file('example/assets/parcel.png'),
-          },
-        ),
-      );
-      final json = jsonDecode(
-        await _Encoder(dir, ios: true).encodeContent(content),
-      ) as Map<String, Object?>;
-      final images = json['extraImages']! as Map;
-      expect(images.keys, unorderedEquals(['map', 'shared', 'ios']));
-      // The iOS picture wins for its key: a smaller file than the shared one.
-      expect(images['map'], isNot(images['shared']));
-      expect(images['ios'], images['shared']);
-    });
-  });
-
-  testWidgets('Android leaves out the deprecated iOS values and pictures '
-      'without a custom layout', (tester) async {
+  testWidgets('Android stores extra pictures only for a custom layout', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       const content = LiveUpdateContent(
         title: 'Order',
         extra: {'a': 'shared'},
         extraImages: {'map': LiveUpdateImage.file('example/assets/parcel.png')},
-        ios: IosLiveUpdateOptions(
-          // ignore: deprecated_member_use_from_same_package
-          extra: {'a': 'ios', 'b': 'ios'},
-          // ignore: deprecated_member_use_from_same_package
-          extraImages: {
-            'ios': LiveUpdateImage.file('example/assets/parcel.png'),
-          },
-        ),
       );
       final android = jsonDecode(
         await _Encoder(dir).encodeContent(content),
@@ -191,24 +154,11 @@ void main() {
         ),
       ) as Map<String, Object?>;
       expect((withLayout['extraImages']! as Map).keys, ['map']);
-      const iosOnly = LiveUpdateContent(
-        title: 'Order',
-        // ignore: deprecated_member_use_from_same_package
-        ios: IosLiveUpdateOptions(extra: {'b': 'ios'}),
-      );
-      expect(
-        (jsonDecode(await _Encoder(dir).encodeContent(iosOnly)) as Map)
-            .containsKey('extra'),
-        isFalse,
-      );
       final ios = jsonDecode(
         await _Encoder(dir, ios: true).encodeContent(content),
       ) as Map<String, Object?>;
-      expect(ios['extra'], {'a': 'ios', 'b': 'ios'});
-      expect(
-        (ios['extraImages']! as Map).keys,
-        unorderedEquals(['map', 'ios']),
-      );
+      expect(ios['extra'], {'a': 'shared'});
+      expect((ios['extraImages']! as Map).keys, ['map']);
     });
   });
 

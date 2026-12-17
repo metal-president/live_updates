@@ -28,7 +28,7 @@ class OldIosLiveUpdatesPlatform extends NoopLiveUpdatesPlatform {
 
   @override
   Future<LiveUpdateDiagnostics> diagnose({
-    String androidChannelId = 'live_updates',
+    String androidChannelId = AndroidLiveUpdateOptions.defaultChannelId,
   }) async => diagnoseIos();
 
   @override

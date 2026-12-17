@@ -243,6 +243,62 @@ struct ContentStateDecodingTests {
     #expect(try JSONDecoder().decode(LiveUpdatesAttributes.ContentState.self, from: data) == state)
   }
 
+  @Test func aPausedTimerWinsAndStaysWhenEnded() throws {
+    let state = try decode(
+      #"{"title":"Run","timerPaused":754.5,"timerStart":1,"timerEnd":1893456000}"#)
+    #expect(state.liveUpdatesTimerPaused == 754.5)
+    #expect(state.liveUpdatesTimerStart == nil)
+    #expect(state.liveUpdatesTimerEnd == nil)
+    #expect(state.liveUpdatesHasTimer)
+    #expect(state.liveUpdatesProgressInterval == nil)
+    #expect(state.liveUpdatesEnded.timerPaused == 754.5)
+    // Not a time to show: no timer.
+    #expect(try decode(#"{"title":"T","timerPaused":"soon"}"#).liveUpdatesHasTimer == false)
+    #expect(try decode(#"{"title":"T","timerPaused":1e12}"#).liveUpdatesHasTimer == false)
+    #expect(try decode(#"{"title":"T","timerPaused":-3}"#).liveUpdatesTimerPaused == 0)
+  }
+
+  @Test func aCountdownWithAStartFillsTheBarWithoutAProgress() throws {
+    let state = try decode(#"{"title":"Parking","timerStart":1000,"timerEnd":4600}"#)
+    #expect(
+      state.liveUpdatesProgressInterval
+        == Date(timeIntervalSince1970: 1000)...Date(timeIntervalSince1970: 4600))
+    #expect(state.liveUpdatesHasProgress)
+    #expect(state.liveUpdatesPick(nil, fallback: ["progress", "timer"]) == "progress")
+    // Its own progress wins; a start after the end or a stopwatch fills nothing.
+    let own = try decode(#"{"title":"P","progress":0.5,"timerStart":1000,"timerEnd":4600}"#)
+    #expect(own.liveUpdatesProgressInterval == nil)
+    #expect(own.liveUpdatesHasProgress)
+    #expect(
+      try decode(#"{"title":"P","timerStart":4600,"timerEnd":1000}"#)
+        .liveUpdatesHasProgress == false)
+    #expect(try decode(#"{"title":"P","timerStart":1000}"#).liveUpdatesHasProgress == false)
+    // An ended activity has no running timer, so no bar either.
+    #expect(state.liveUpdatesEnded.liveUpdatesHasProgress == false)
+  }
+
+  @Test func thePublicStateNeedsBothKeepFlagsForTheTimeBar() throws {
+    func state(keepProgress: Bool, keepTimer: Bool) throws -> LiveUpdatesAttributes.ContentState {
+      try decode(
+        #"{"title":"T","timerStart":1000,"timerEnd":4600,"timerPaused":null,"#
+          + #""publicContent":{"title":"P","keepProgress":\#(keepProgress),"#
+          + #""keepTimer":\#(keepTimer)}}"#
+      ).liveUpdatesPublicState
+    }
+    #expect(try state(keepProgress: true, keepTimer: true).liveUpdatesHasProgress)
+    let noProgress = try state(keepProgress: false, keepTimer: true)
+    #expect(!noProgress.liveUpdatesHasProgress)
+    #expect(noProgress.liveUpdatesTimerEnd != nil)
+    let noTimer = try state(keepProgress: true, keepTimer: false)
+    #expect(!noTimer.liveUpdatesHasTimer)
+    let paused = try decode(
+      #"{"title":"T","timerPaused":60,"publicContent":{"title":"P","keepTimer":false}}"#)
+    #expect(paused.liveUpdatesPublicState.timerPaused == nil)
+    #expect(
+      try decode(#"{"title":"T","timerPaused":60,"publicContent":{"title":"P"}}"#)
+        .liveUpdatesPublicState.timerPaused == 60)
+  }
+
   @Test func assetIconFileNameMatchesDart() {
     // Same value as IconStore.fileName('assets/parcel.png') in Dart.
     let url = LiveUpdatesImages.iconURL(asset: "assets/parcel.png")

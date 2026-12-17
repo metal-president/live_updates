@@ -603,6 +603,41 @@ keep the Android notification after the countdown, pass
 `AndroidLiveUpdateOptions(removeAtCountdownEnd: false)` (it then counts below
 zero until you update it).
 
+A countdown with a `start` also shows a progress bar for the time from
+`start` to its end, such as a parking session, when the content has no
+`progress` of its own:
+
+```dart
+LiveUpdateContent(
+  title: 'Parking',
+  timer: LiveUpdateTimer.countdown(eta, start: startedAt),
+);
+```
+
+iOS fills the bar as time passes, also while the app is not running
+([source][ios-progress-timer]). Android cannot fill a notification's
+progress bar by itself: it shows how far the time was when the content was
+posted, so update the content to move the bar (see
+[Platform limits](#platform-limits)). When the update ends, the bar goes
+with the timer; to keep one, give the final content a `progress`.
+
+`LiveUpdateTimer.paused(remaining)` shows a stopped time, such as a paused
+workout. To resume, post a new `LiveUpdateTimer.countdown` that ends
+`remaining` from now, or a `LiveUpdateTimer.stopwatch` that started that
+long ago. Android shows a paused timer as text, in the status bar chip of
+a promoted Live Update (unless `shortCriticalText` is set) and in the
+notification text, because a notification's chronometer cannot be stopped
+([source][android-chronometer]). A paused timer stays when the update ends.
+
+To remove the timer, or any other value, from content you keep, use
+`copyWithout`:
+
+```dart
+final arrived = content
+    .copyWithout(timer: true, progress: true)
+    .copyWith(body: 'At your door');
+```
+
 ### Images
 
 Pass a picture with the content. It becomes the thumbnail in the iOS widget
@@ -720,8 +755,9 @@ Each place shows the first icon that is set:
 
 - **Small icon:** Android draws it in one color: the shape is stenciled in
   white over the accent color, and it appears in monochrome in the status
-  bar. From Android 12 the system derives its color from
-  `AndroidLiveUpdateOptions.color` (else the system theme). Use a single-color image with transparency; a
+  bar. From Android 12 the system derives its color from the accent color
+  (`color`, see [Colors and the Dynamic Island](#colors-and-the-dynamic-island);
+  else the system theme). Use a single-color image with transparency; a
   full-color picture such as the app icon becomes a solid shape.
   ([source][android-notification-color], [source][android-notification-header],
   [source][android-icon-color])
@@ -761,7 +797,7 @@ Each place shows the first icon that is set:
   icon. `islandIcon` keeps a photo `image` on the Lock Screen
   while the island shows a simple shape. ([source][ios-hig-layouts],
   [source][ios-hig-best-practices])
-- **Color:** symbols take `IosLiveUpdateOptions.color` (else the text
+- **Color:** symbols take the accent color (`color`, else the text
   color); images keep their colors, except asset catalog images set to
   render as template, which take the text color. Check the contrast as
   described in [Colors and the Dynamic Island](#colors-and-the-dynamic-island).
@@ -903,15 +939,15 @@ await LiveUpdates.startOrUpdate(
   content's title and body unless the alert sets its own; the system shows
   them on devices without the Dynamic Island and on Apple Watch (with a
   `publicContent`, its title and body are the default). Starting
-  a Live Activity from the app is always silent. `IosLiveUpdateOptions.alert`
-  (with a custom sound) takes precedence.
+  a Live Activity from the app is always silent. `iosSound` plays a sound
+  file of the app bundle instead of the default sound.
 - **Android:** the post plays the sound and vibration of the notification
-  channel (`AndroidLiveUpdateOptions.alert` does the same). The first post of
+  channel. The first post of
   an update alerts anyway (see [Platform limits](#platform-limits)), and Android allows
   one requested alert per update every 10 seconds.
 - **Remote:** an `"alert": {"title": ..., "body": ...}` object in the
-  Android content alerts too (unless it says `"androidAlert": false`), so
-  one content works for both; on iOS the alert goes in `aps.alert`, next to
+  Android content alerts too (`{}` is enough there), so one content works
+  for both; on iOS the alert goes in `aps.alert`, next to
   `content-state`.
 - `copyWith` does not carry `alert` over: it belongs to one post.
 - `end` never alerts (iOS ends a Live Activity silently): to announce
@@ -1035,8 +1071,8 @@ final pending = await LiveUpdates.scheduled();
   `publicContent`, see [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)).
 - **iOS 26 and later:** the system starts the Live Activity at that time
   ([source][ios-request-start]) and presents an alert:
-  `IosLiveUpdateOptions.alert`, else `LiveUpdateContent.alert`, else the
-  public text (`publicContent`) or the title and body. Call `schedule`
+  `LiveUpdateContent.alert`, else the public text (`publicContent`) or the
+  title and body. Call `schedule`
   and `reschedule` while the app is in the foreground; they throw a
   `LiveUpdateException` in the background and before iOS 26 (check
   `canSchedule`). ActivityKit drops content updates made before the start,
@@ -1142,11 +1178,14 @@ Usage. Everything above works without them.
 
 ### Colors and the Dynamic Island
 
-`IosLiveUpdateOptions(color: ..., backgroundColor: ..., foregroundColor: ...)`
-sets the accent (progress, buttons, timer, Dynamic Island keyline), the Lock
-Screen background and its text color, like `AndroidLiveUpdateOptions.color`
-on Android. `buttonBackgroundColor`, `buttonForegroundColor` and
-`buttonBorderColor` style the buttons (see below).
+`LiveUpdateContent.color` sets the accent on both platforms: on iOS the
+progress, buttons, timer and Dynamic Island keyline, on Android the accent
+color of the notification. `IosLiveUpdateOptions.color` and
+`AndroidLiveUpdateOptions.color` take precedence on their platform, as the
+platform icons do. `IosLiveUpdateOptions(backgroundColor: ...,
+foregroundColor: ...)` sets the Lock Screen background and its text color.
+`buttonBackgroundColor`, `buttonForegroundColor` and `buttonBorderColor`
+style the buttons (see below).
 
 - **Choose an accent that reads well on dark and on light backgrounds:**
   the same activity can appear on both. The Dynamic Island is always black,
@@ -1472,7 +1511,8 @@ blocks, which you can replace in the same file.
 | --- | --- |
 | `state.title`, `state.body` | `title`, `body` |
 | `state.progress` | `progress` (0 to 1) |
-| `LiveUpdatesTimerText(state: state)` | `timer`, counting down or up |
+| `LiveUpdatesProgressBar(state: state)` | `progress`, else the time of a countdown with a start |
+| `LiveUpdatesTimerText(state: state)` | `timer`, counting down or up, or paused |
 | `LiveUpdatesImages.url(state.image)` | `image` |
 | `LiveUpdatesPhoto(name: state.image, circle: state.liveUpdatesCircleImage)` | `image` in its `imageShape` (`nil` without an image) |
 | `state.extra["<key>"]` | `extra['<key>']` |
@@ -1560,8 +1600,8 @@ The plugin fills the views by id; a layout can leave out any of them:
 | `live_update_title` | `TextView` | `title` |
 | `live_update_body` | `TextView` | `body` (hidden without one) |
 | `live_update_caption` | `TextView` | `caption` (hidden without one) |
-| `live_update_progress` | `ProgressBar` | `progress` (hidden without one) |
-| `live_update_timer` | `Chronometer` | `timer`, counting down or up (hidden without one or once a countdown is over) |
+| `live_update_progress` | `ProgressBar` | `progress`, else how far the time of a countdown with a start is (hidden without either) |
+| `live_update_timer` | `Chronometer` | `timer`, counting down or up, or stopped at the time of a paused timer (hidden without one or once a countdown is over) |
 | `live_update_image` | `ImageView` | `image` (hidden without one) |
 | `live_update_extra_<key>` | `TextView` | `extra['<key>']`, made visible |
 | `live_update_extra_image_<key>` | `ImageView` | `extraImages['<key>']`, made visible |
@@ -1596,7 +1636,8 @@ layouts do.
 - **Lock screen:** the public version made from `publicContent` keeps the
   system template.
 - **Ended and stale:** after `end`, and from `endAt` on, the layout shows
-  the final or ended content without progress or timer. `endedContent`
+  the final or ended content without progress or running timer (a paused
+  timer stays). `endedContent`
   fills only the title, body and image, so the `live_update_extra_*` views
   fall back to the layout (hidden in the generated layouts). Final content
   uses its own `android` options: pass `customLayout` there too
@@ -2050,8 +2091,15 @@ differently.
   channel, while iOS starts a Live Activity silently. The plugin creates its
   channels with the default importance; to start silently, create your own
   channel with `IMPORTANCE_LOW` before the first post and pass its
-  `channelId` (`alert: true` then plays no sound either). Users can change
+  `channelId` (an `alert` then plays no sound either). Users can change
   a channel's sound in Settings. ([source][android-channels])
+- **Timers:** a notification's chronometer always counts
+  ([source][android-chronometer]), so a paused timer
+  (`LiveUpdateTimer.paused`) is text instead: in the status bar chip and
+  the notification text. A progress bar moves only when the app or a push
+  posts a new value ([source][android-progress-style]), so the bar of a
+  countdown with a `start` shows how far the time was at the latest post;
+  iOS fills it as time passes.
 - **Duration:** a live update is removed 8 hours after it started by
   default, as on iOS, even if the app is not running; later updates do not
   reset it (`AndroidLiveUpdateOptions.maxDuration`; `null` for no limit).
@@ -2089,6 +2137,9 @@ differently.
 [android-14-exact-alarms]: https://developer.android.com/about/versions/14/changes/schedule-exact-alarms
 [android-channels]: https://developer.android.com/develop/ui/views/notifications/channels
 [android-timeout-after]: https://developer.android.com/reference/android/app/Notification.Builder#setTimeoutAfter(long)
+[android-chronometer]: https://developer.android.com/reference/android/app/Notification.Builder#setUsesChronometer(boolean)
+[android-progress-style]: https://developer.android.com/reference/android/app/Notification.ProgressStyle
+[ios-progress-timer]: https://developer.apple.com/documentation/swiftui/progressview/init(timerinterval:countsdown:label:currentvaluelabel:)
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications
@@ -2157,7 +2208,8 @@ Send pushes with `apns-push-type: liveactivity` and topic
 }
 ```
 
-- Times (`timerStart`, `timerEnd`) are seconds since 1970, and colors
+- Times (`timerStart`, `timerEnd`) are seconds since 1970, `timerPaused`
+  is the seconds a paused timer shows, and colors
   (`tintArgb`, `backgroundArgb`, `foregroundArgb`, `buttonBackgroundArgb`,
   `buttonForegroundArgb`, `buttonBorderArgb`) are 32-bit ARGB integers,
   unsigned (`4294901760` for opaque red) or signed as on Android

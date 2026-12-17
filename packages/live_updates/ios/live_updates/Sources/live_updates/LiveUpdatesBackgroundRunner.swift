@@ -52,12 +52,14 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
   /// Shuts the engine down and releases the intents whose presses were taken
   /// (`takes` in the notification; all of them after a timeout). A press
   /// queued after the handler took the last one gets a new run, while its
-  /// intent keeps waiting, unless the run timed out.
+  /// intent keeps waiting, unless the run timed out. Presses the handler did
+  /// not finish are queued again, for the next run.
   private static func stop(mayRestart: Bool) {
     timeoutWork?.cancel()
     timeoutWork = nil
     engine?.destroyContext()
     engine = nil
+    LiveUpdatesBridge.requeueActionsInFlight()
     let restart =
       mayRestart && restarts < maxRestarts && LiveUpdatesBridge.hasQueuedBackgroundActions
     NotificationCenter.default.post(

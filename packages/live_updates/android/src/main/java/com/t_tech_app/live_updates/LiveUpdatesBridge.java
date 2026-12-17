@@ -140,6 +140,9 @@ public final class LiveUpdatesBridge {
 
   private static boolean launchTapRead;
 
+  /** The engine that read the launch tap last. Guarded by actionLock. */
+  @Nullable private static Long launchTapReader;
+
   /** The engine of the app's activity when the launch tap was set up. Guarded by actionLock. */
   @Nullable private static Long launchEngine;
 
@@ -573,17 +576,33 @@ public final class LiveUpdatesBridge {
     Context c = context;
     if (c == null) return;
     synchronized (actionLock) {
-      // In front: they were pressed before anything queued since.
-      List<JSONObject> pending = new ArrayList<>();
+      List<JSONObject> pending = readPendingActions(c);
       for (String press : presses) {
         JSONObject p = parsePress(press);
-        if (p != null) pending.add(p);
+        if (p != null) insertByTime(pending, p);
       }
-      pending.addAll(readPendingActions(c));
       writePendingActions(c, pending);
       drainActions();
     }
     runQueuedInBackground();
+  }
+
+  /**
+   * Puts {@code press} before the first queued press made after it (in front when its time is
+   * unknown): presses handed back one at a time, while a listener is busy, keep the order they
+   * were made in.
+   */
+  private static void insertByTime(List<JSONObject> queue, JSONObject press) {
+    int i = 0;
+    if (press.opt("at") instanceof Number) {
+      long at = press.optLong("at");
+      while (i < queue.size()) {
+        JSONObject other = queue.get(i);
+        if (other.opt("at") instanceof Number && other.optLong("at") > at) break;
+        i++;
+      }
+    }
+    queue.add(i, press);
   }
 
   /** A press as JSON, or {@code null} when it is malformed. */
@@ -835,6 +854,131 @@ public final class LiveUpdatesBridge {
   /** How many times the background handler took queued presses. */
   static int takeCount;
 
+  /** Presses the background handler took and has not finished, oldest first. */
+  private static final String PREF_ACTIONS_IN_FLIGHT = "actionsInFlight";
+
+  /** How many runs of the background handler a press gets before it is dropped. */
+  static final int MAX_PRESS_ATTEMPTS = 3;
+
+  /**
+   * Whether this process queued the presses an earlier one left in flight again. Guarded by
+   * actionLock.
+   */
+  private static boolean inFlightRecovered;
+
+  /**
+   * Takes the oldest queued press for the background handler, as JSON (as {@link ActionListener}
+   * gets presses), or {@code null} when none is left. It is kept until {@link
+   * #queuedActionHandled}: a press whose run stops before that is queued again (see {@link
+   * #requeueActionsInFlight}).
+   */
+  @Nullable
+  public static String takeQueuedAction() {
+    Context c = context;
+    if (c == null) return null;
+    synchronized (actionLock) {
+      takeCount++;
+      List<JSONObject> pending = readPendingActions(c);
+      for (int i = 0; i < pending.size(); i++) {
+        JSONObject p = pending.get(i);
+        if (!forBackground(p)) continue;
+        pending.remove(i);
+        try {
+          // Stored presses have both; one handed back by Dart may lack them.
+          if (optString(p, "id") == null) p.put("id", UUID.randomUUID().toString());
+          if (!(p.opt("at") instanceof Number)) p.put("at", System.currentTimeMillis());
+          p.put("attempts", p.optInt("attempts", 0) + 1);
+        } catch (JSONException e) {
+          throw new IllegalStateException(e); // Only for non-finite numbers.
+        }
+        // In flight first: a process that ends in between leaves it in both
+        // places, which the next one merges (see requeueActionsInFlight).
+        List<JSONObject> inFlight = readPresses(c, PREF_ACTIONS_IN_FLIGHT);
+        inFlight.add(p);
+        writePresses(c, PREF_ACTIONS_IN_FLIGHT, inFlight);
+        writePendingActions(c, pending);
+        return p.toString();
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Called by the background handler when it finished the press {@code id} from {@link
+   * #takeQueuedAction} (also when it threw): it does not run again.
+   */
+  public static void queuedActionHandled(@NonNull String id) {
+    Context c = context;
+    if (c == null) return;
+    synchronized (actionLock) {
+      List<JSONObject> inFlight = readPresses(c, PREF_ACTIONS_IN_FLIGHT);
+      if (removeById(inFlight, id)) writePresses(c, PREF_ACTIONS_IN_FLIGHT, inFlight);
+      // Queued again meanwhile (its run stopped just as the handler finished).
+      List<JSONObject> pending = readPendingActions(c);
+      if (removeById(pending, id)) writePendingActions(c, pending);
+    }
+  }
+
+  private static boolean removeById(List<JSONObject> presses, String id) {
+    boolean removed = false;
+    for (java.util.Iterator<JSONObject> it = presses.iterator(); it.hasNext(); ) {
+      if (id.equals(it.next().optString("id"))) {
+        it.remove();
+        removed = true;
+      }
+    }
+    return removed;
+  }
+
+  /**
+   * Queues the presses a run took and did not finish (it timed out, or its process ended) again,
+   * after the others, so that a press whose handler keeps running too long does not hold up the
+   * presses queued since. One that ran {@link #MAX_PRESS_ATTEMPTS} times is dropped. A Dart
+   * listener of the app gets the ones it takes at once.
+   */
+  static void requeueActionsInFlight() {
+    Context c = context;
+    if (c == null) return;
+    synchronized (actionLock) {
+      requeueActionsInFlight(c);
+      drainActions();
+    }
+  }
+
+  /** Under actionLock. */
+  private static void requeueActionsInFlight(Context c) {
+    List<JSONObject> inFlight = readPresses(c, PREF_ACTIONS_IN_FLIGHT);
+    if (inFlight.isEmpty()) return;
+    List<JSONObject> pending = readPresses(c, PREF_PENDING_ACTIONS);
+    Set<String> queued = new java.util.HashSet<>();
+    for (JSONObject p : pending) queued.add(p.optString("id"));
+    List<JSONObject> again = new ArrayList<>();
+    for (JSONObject p : inFlight) {
+      if (queued.contains(p.optString("id"))) continue;
+      if (p.optInt("attempts", 0) >= MAX_PRESS_ATTEMPTS) {
+        Log.w(
+            LOG_TAG,
+            "A button press was dropped: the background action handler did not finish it in "
+                + MAX_PRESS_ATTEMPTS
+                + " runs");
+        continue;
+      }
+      again.add(p);
+    }
+    pending.addAll(again);
+    // Queued first: a process that ends in between leaves them in both places.
+    writePendingActions(c, pending);
+    writePresses(c, PREF_ACTIONS_IN_FLIGHT, new ArrayList<>());
+  }
+
+  /** Lets the next queue access recover presses in flight, as in a new process (tests). */
+  @androidx.annotation.VisibleForTesting
+  static void forgetInFlightRecoveryForTests() {
+    synchronized (actionLock) {
+      inFlightRecovered = false;
+    }
+  }
+
   /** Whether presses wait for the background handler (no Dart listener takes them). */
   static boolean hasQueuedBackgroundActions() {
     Context c = context;
@@ -845,27 +989,56 @@ public final class LiveUpdatesBridge {
     }
   }
 
+  /** Whether presses the background handler never took wait for it. */
+  static boolean hasUntakenBackgroundActions() {
+    Context c = context;
+    if (c == null) return false;
+    synchronized (actionLock) {
+      for (JSONObject p : readPendingActions(c)) {
+        if (forBackground(p) && p.optInt("attempts", 0) == 0) return true;
+      }
+      return false;
+    }
+  }
+
   /** Called by the background engine when the handler finished. */
   public static void backgroundActionsDone() {
     LiveUpdatesBackgroundRunner.finish();
   }
 
   private static void writePendingActions(Context c, List<JSONObject> presses) {
+    writePresses(c, PREF_PENDING_ACTIONS, presses);
+  }
+
+  private static void writePresses(Context c, String name, List<JSONObject> presses) {
     org.json.JSONArray a = new org.json.JSONArray();
     for (JSONObject p : presses) a.put(p);
     SharedPreferences.Editor e = prefs(c).edit();
-    // commit (not apply): the headless engine reads it right away.
-    if (a.length() == 0) e.remove(PREF_PENDING_ACTIONS).commit();
-    else e.putString(PREF_PENDING_ACTIONS, a.toString()).commit();
+    // commit (not apply): the headless engine reads it right away, and the
+    // process may end right after.
+    if (a.length() == 0) e.remove(name).commit();
+    else e.putString(name, a.toString()).commit();
   }
 
   /**
-   * The queued presses, oldest first: {@code {"id","update","action","key","at","openApp"}}.
-   * Versions before 0.8.0 stored {@code [update id, action id]}: those are read as presses of
-   * buttons that do not open the app, made now.
+   * The queued presses, oldest first: {@code {"id","update","action","key","at","openApp"}}, and
+   * {@code "attempts"} once the background handler took one. The first read in a process queues
+   * the presses an earlier one left in flight again. Under actionLock.
    */
   private static List<JSONObject> readPendingActions(Context c) {
-    org.json.JSONArray pending = readArray(prefs(c), PREF_PENDING_ACTIONS);
+    if (!inFlightRecovered) {
+      inFlightRecovered = true;
+      requeueActionsInFlight(c);
+    }
+    return readPresses(c, PREF_PENDING_ACTIONS);
+  }
+
+  /**
+   * Stored presses, oldest first. Versions before 0.8.0 stored {@code [update id, action id]}:
+   * those are read as presses of buttons that do not open the app, made now.
+   */
+  private static List<JSONObject> readPresses(Context c, String name) {
+    org.json.JSONArray pending = readArray(prefs(c), name);
     List<JSONObject> out = new ArrayList<>();
     for (int i = 0; i < pending.length(); i++) {
       JSONObject p = pending.optJSONObject(i);
@@ -921,9 +1094,15 @@ public final class LiveUpdatesBridge {
   static void activityAttached(long engineId) {
     synchronized (actionLock) {
       if (launchEngine != null && launchEngine == engineId) return;
+      // The first engine there may have run before the activity (as when
+      // Flutter is added to an existing app) and read the launch tap
+      // already: a tap now then goes to observeTaps. Any other engine has
+      // not read it yet.
+      boolean readHere =
+          launchEngine == null && launchTapReader != null && launchTapReader == engineId;
+      launchTapRead = launchTapRead && readHere;
       launchEngine = engineId;
       launchTap = null;
-      launchTapRead = false;
     }
   }
 
@@ -938,6 +1117,7 @@ public final class LiveUpdatesBridge {
   }
 
   static void engineDetached(long engineId) {
+    boolean background;
     // The listeners of this engine's isolate are gone: queue from now on.
     synchronized (actionLock) {
       if (actionEngine == engineId) {
@@ -946,9 +1126,11 @@ public final class LiveUpdatesBridge {
       }
       routeListeners.remove(engineId);
       eventListeners.remove(engineId);
-      backgroundEngines.remove(engineId);
+      background = backgroundEngines.remove(engineId);
     }
-    runQueuedInBackground();
+    // The runner, which stops a background engine, decides whether the presses left get another
+    // run.
+    if (!background) runQueuedInBackground();
   }
 
   /** Forgets the starts, taps and engines kept for Dart (between tests). */
@@ -959,7 +1141,10 @@ public final class LiveUpdatesBridge {
       pendingTaps.clear();
       launchTap = null;
       launchTapRead = false;
+      launchTapReader = null;
       launchEngine = null;
+      launchUndecided = false;
+      undecidedLaunch = null;
       backgroundEngines.clear();
     }
   }
@@ -1663,6 +1848,8 @@ public final class LiveUpdatesBridge {
         {
           clearDismissed(c, id);
           if (sent != null) pushApplied(c, id, sent);
+          // An update sent after this start that came before it.
+          JSONObject early = takeEarlyUpdate(c, id);
           // Nothing could be shown: post nothing, so nothing is reported
           // started (as for local starts and schedules).
           String reason = notShowableReason(c, content);
@@ -1672,15 +1859,25 @@ public final class LiveUpdatesBridge {
           }
           // A swipe of what was shown before, reported late, must not remove this one.
           takeRemovalToken(c, id, null);
-          post(id, warnIfUntitled(new JSONObject(content)), true);
+          post(id, remoteContent(c, content), true);
+          if (sent != null && early != null && early.optLong("t") > sent) {
+            String later = optString(early, "c");
+            if (later != null && notShowableReason(c, later) == null) {
+              post(id, remoteContent(c, later), true);
+              pushApplied(c, id, early.optLong("t"));
+            }
+          }
           return true;
         }
       case "update":
         // Do not bring back an update that ended or that the user dismissed. One that changed
-        // nothing does not count: a start sent before it may still come.
+        // nothing does not count: a start sent before it may still come, and then this one
+        // (see keepEarlyUpdate).
         if (!isDismissed(c, id) && isShown(id)) {
-          post(id, warnIfUntitled(new JSONObject(content)), true);
+          post(id, remoteContent(c, content), true);
           if (sent != null) pushApplied(c, id, sent);
+        } else if (sent != null) {
+          keepEarlyUpdate(c, id, sent, content);
         }
         return true;
       default:
@@ -1702,9 +1899,126 @@ public final class LiveUpdatesBridge {
               !dismissed);
           // Also when nothing was shown: a start sent before it may still come.
           if (sent != null) pushApplied(c, id, sent);
+          dropEarlyUpdate(c, id, sent);
           return true;
         }
     }
+  }
+
+  /**
+   * Remote content as posted: without its alert when it has an {@code "androidAlert"} that is not
+   * true (such as {@code false}), as servers sent before 0.8.0 to keep Android quiet (0.8.0
+   * removed the key), so updating the app does not make their updates alert.
+   */
+  private static JSONObject remoteContent(Context c, String json) throws JSONException {
+    JSONObject content = new JSONObject(json);
+    if (content.has("androidAlert")) {
+      // As before 0.8.0: a value that is not true (false, "false", null) kept it silent.
+      boolean silent = !content.optBoolean("androidAlert", false);
+      content.remove("androidAlert");
+      if (silent
+          && content.remove("alert") != null
+          && (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)
+              != 0) {
+        Log.w(
+            LOG_TAG,
+            "A remote update came with \"androidAlert\": false, which only keeps it silent for"
+                + " servers written before 0.8.0: leave \"alert\" out of what you send to Android"
+                + " instead.");
+      }
+    }
+    return warnIfUntitled(content);
+  }
+
+  /**
+   * Remote updates of an update that is not shown, sent with a timestamp: id -> {"t": seconds
+   * sent, "c": content, "s": ms when kept}. FCM may deliver an update before the start sent before
+   * it; the start applies the latest one, if newer.
+   */
+  private static final String PREF_EARLY_UPDATES = "earlyUpdates";
+
+  /** How long an update that came before its start is kept. */
+  static final long EARLY_UPDATE_KEEP_MS = 60_000;
+
+  /** At most this many updates that came before their start are kept (the oldest go first). */
+  static final int MAX_EARLY_UPDATES = 16;
+
+  /**
+   * Keeps a remote update of {@code id}, which is not shown, unless a newer one is kept. Under
+   * stateLock.
+   */
+  private static void keepEarlyUpdate(Context c, String id, long sent, String content) {
+    try {
+      new JSONObject(content);
+    } catch (JSONException e) {
+      return; // Malformed: dropped, as an update of an update that is not shown was before.
+    }
+    JSONObject all = readEarlyUpdates(c);
+    JSONObject kept = all.optJSONObject(id);
+    if (kept != null && kept.optLong("t") > sent) return;
+    try {
+      all.remove(id);
+      all.put(
+          id,
+          new JSONObject().put("t", sent).put("c", content).put("s", System.currentTimeMillis()));
+    } catch (JSONException e) {
+      return;
+    }
+    writeEarlyUpdates(c, all);
+  }
+
+  /**
+   * Removes and returns the kept update of {@code id} if it is still fresh, else {@code null}.
+   * Under stateLock.
+   */
+  @Nullable
+  private static JSONObject takeEarlyUpdate(Context c, String id) {
+    JSONObject all = readEarlyUpdates(c);
+    if (!all.has(id)) return null;
+    JSONObject kept = all.optJSONObject(id);
+    all.remove(id);
+    writeEarlyUpdates(c, all);
+    if (kept == null) return null;
+    long age = System.currentTimeMillis() - kept.optLong("s");
+    return age >= 0 && age <= EARLY_UPDATE_KEEP_MS ? kept : null;
+  }
+
+  /** Forgets the kept update of {@code id} sent at or before {@code sent} (all without). */
+  private static void dropEarlyUpdate(Context c, String id, @Nullable Long sent) {
+    JSONObject all = readEarlyUpdates(c);
+    JSONObject kept = all.optJSONObject(id);
+    if (kept == null || (sent != null && kept.optLong("t") > sent)) return;
+    all.remove(id);
+    writeEarlyUpdates(c, all);
+  }
+
+  private static JSONObject readEarlyUpdates(Context c) {
+    try {
+      return new JSONObject(prefs(c).getString(PREF_EARLY_UPDATES, "{}"));
+    } catch (JSONException e) {
+      return new JSONObject();
+    }
+  }
+
+  /** Stores {@code all} without the stale ones, and without the oldest beyond the most. */
+  private static void writeEarlyUpdates(Context c, JSONObject all) {
+    long now = System.currentTimeMillis();
+    List<String> ids = new ArrayList<>();
+    for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) ids.add(it.next());
+    for (String id : ids) {
+      JSONObject entry = all.optJSONObject(id);
+      long age = entry == null ? -1 : now - entry.optLong("s");
+      if (age < 0 || age > EARLY_UPDATE_KEEP_MS) all.remove(id);
+    }
+    // Kept longest ago first (insertion order).
+    for (String id : ids) {
+      if (all.length() <= MAX_EARLY_UPDATES) break;
+      all.remove(id);
+    }
+    SharedPreferences.Editor e = prefs(c).edit();
+    // commit (not apply): the process may end right after a remote payload.
+    if (all.length() == 0) e.remove(PREF_EARLY_UPDATES).commit();
+    else e.putString(PREF_EARLY_UPDATES, all.toString()).commit();
   }
 
   /** Stored push times: id -> {"t": seconds sent, "l": changed on the device since, "s": ms}. */
@@ -2172,20 +2486,85 @@ public final class LiveUpdatesBridge {
    * {@code null}. The same value until another app engine attaches.
    */
   @Nullable
-  public static String launchTap() {
+  public static String launchTap(long engineId) {
     synchronized (actionLock) {
-      launchTapRead = true;
+      // The background action handler's engine is not the app's.
+      if (!backgroundEngines.contains(engineId)) {
+        launchTapRead = true;
+        launchTapReader = engineId;
+      }
       return launchTap;
     }
   }
 
+  /** A tap (as JSON) or a press of a button that opens the app, read from an intent. */
+  private static final class IntentEvent {
+    @Nullable final String tap;
+    @Nullable final String pressUpdate;
+    @Nullable final String pressAction;
+
+    IntentEvent(@Nullable String tap, @Nullable String pressUpdate, @Nullable String pressAction) {
+      this.tap = tap;
+      this.pressUpdate = pressUpdate;
+      this.pressAction = pressAction;
+    }
+  }
+
   /**
-   * Called by the plugin with the intent that started the activity ({@code launch}) and with new
-   * intents: taps and presses of buttons that open the app.
+   * The launch intent's tap or press until the plugin knows whether the activity was restored
+   * ({@link #launchIntentDecided}). Guarded by actionLock.
+   */
+  @Nullable private static IntentEvent undecidedLaunch;
+
+  private static boolean launchUndecided;
+
+  /**
+   * Called by the plugin with new intents (and in tests with the intent that started the activity,
+   * {@code launch}): taps and presses of buttons that open the app.
    */
   static void handleIntent(@Nullable Intent intent, boolean launch) {
+    IntentEvent event = readIntent(intent);
+    if (event != null) deliverIntentEvent(event, launch);
+  }
+
+  /**
+   * Called by the plugin with the intent that started the activity. Read (and cleared) now, before
+   * Flutter reads a deep link from it; delivered by {@link #launchIntentDecided} unless the system
+   * created the activity again from its saved state.
+   */
+  static void launchIntent(@Nullable Intent intent) {
+    IntentEvent event = readIntent(intent);
+    synchronized (actionLock) {
+      undecidedLaunch = event;
+      launchUndecided = true;
+    }
+  }
+
+  /**
+   * Delivers the tap or press of the intent that started the activity, unless the activity was
+   * {@code restored}: the system creates an activity again with the intent that first started it
+   * (after the process ended in the background, for example), which was handled then. Only the
+   * first call after {@link #launchIntent} counts.
+   */
+  static void launchIntentDecided(boolean restored) {
+    IntentEvent event;
+    synchronized (actionLock) {
+      if (!launchUndecided) return;
+      launchUndecided = false;
+      event = undecidedLaunch;
+      undecidedLaunch = null;
+    }
+    if (event != null && !restored) deliverIntentEvent(event, true);
+  }
+
+  /**
+   * The tap or press of a button that opens the app in {@code intent}, or {@code null}. Removes
+   * the plugin's extras and data URI from the intent.
+   */
+  @Nullable
+  private static IntentEvent readIntent(@Nullable Intent intent) {
     Context c = context;
-    if (intent == null || c == null) return;
+    if (intent == null || c == null) return null;
     String token, actionId, updateId, route;
     boolean keyed;
     try {
@@ -2195,27 +2574,25 @@ public final class LiveUpdatesBridge {
       route = intent.getStringExtra(EXTRA_ROUTE);
       keyed = intent.getBooleanExtra(EXTRA_TAP_KEYED, false);
     } catch (RuntimeException e) {
-      return; // Malformed extras from another app.
+      return null; // Malformed extras from another app.
     }
-    if (token == null && actionId == null && updateId == null && route == null) return;
+    if (token == null && actionId == null && updateId == null && route == null) return null;
     intent.removeExtra(EXTRA_TOKEN);
     intent.removeExtra(EXTRA_ACTION_ID);
     intent.removeExtra(EXTRA_UPDATE_ID);
     intent.removeExtra(EXTRA_ROUTE);
     intent.removeExtra(EXTRA_TAP_KEYED);
-    if (!intentToken(c).equals(token)) return; // Not from our notifications.
+    if (!intentToken(c).equals(token)) return null; // Not from our notifications.
     // The data URI only keeps the PendingIntents apart; clear it before
     // Flutter reads it as a deep link (plugins see the intent first).
     Uri data = intent.getData();
     if (data != null && INTENT_SCHEME.equals(data.getScheme())) intent.setData(null);
     // Recreated from Recents: the original launch intent comes back; it was
     // handled when it first arrived.
-    if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+    if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
     if (actionId != null) {
-      // A button that opens the app: the press waits for the app's Dart
-      // listener, however long it takes to start.
-      if (updateId != null) emitAction(c, updateId, actionId, null, true);
-      return;
+      // A button that opens the app.
+      return updateId != null ? new IntentEvent(null, updateId, actionId) : null;
     }
     String key;
     if (updateId != null) {
@@ -2224,16 +2601,28 @@ public final class LiveUpdatesBridge {
       // Notifications posted before 0.8.0 send only the route. One that
       // closed on the tap (an ended one) is no longer found.
       if (route != null) updateId = legacyTapUpdate(c, route);
-      if (updateId == null) return;
+      if (updateId == null) return null;
       key = keyFor(c, updateId);
     }
     JSONObject tap = new JSONObject();
     try {
       tap.put("update", updateId).put("key", key).put("route", route);
     } catch (JSONException e) {
-      return; // Only for non-finite numbers.
+      return null; // Only for non-finite numbers.
     }
-    deliverTap(tap.toString(), launch);
+    return new IntentEvent(tap.toString(), null, null);
+  }
+
+  private static void deliverIntentEvent(IntentEvent event, boolean launch) {
+    Context c = context;
+    if (c == null) return;
+    if (event.pressUpdate != null && event.pressAction != null) {
+      // The press waits for the app's Dart listener, however long it takes
+      // to start.
+      emitAction(c, event.pressUpdate, event.pressAction, null, true);
+    } else if (event.tap != null) {
+      deliverTap(event.tap, launch);
+    }
   }
 
   /**

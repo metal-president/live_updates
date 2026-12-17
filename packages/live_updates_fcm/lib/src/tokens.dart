@@ -40,18 +40,21 @@ Stream<LiveUpdateToken> mergeTokens({
       onError: error,
     ),
   );
+  // A refreshed token is newer than what the first getToken call returns
+  // after it: that result is dropped then.
+  var refreshed = false;
+  final registration = fcm(LiveUpdateTokenType.fcmRegistrationToken);
   if (registrationTokenRefresh != null) {
     subscriptions.add(
-      registrationTokenRefresh.listen(
-        fcm(LiveUpdateTokenType.fcmRegistrationToken),
-        onError: error,
-      ),
+      registrationTokenRefresh.listen((token) {
+        refreshed = true;
+        registration(token);
+      }, onError: error),
     );
   }
-  initialRegistrationToken?.call().then(
-    fcm(LiveUpdateTokenType.fcmRegistrationToken),
-    onError: error,
-  );
+  initialRegistrationToken?.call().then((token) {
+    if (!refreshed) registration(token);
+  }, onError: error);
   subscriptions.add(
     LiveUpdates.tokens.listen((token) {
       if (active) listener.add(token);

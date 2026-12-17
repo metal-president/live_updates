@@ -51,7 +51,9 @@ Future<void> liveUpdatesBackgroundMain() async {
 }
 
 /// Runs the handler that [resolve] finds for the stored handle on every
-/// queued press, until the queue is empty, then reports done.
+/// queued press, one at a time, until the queue is empty, then reports done.
+/// Each press is reported handled once its handler returned (or threw): the
+/// platform queues a press again when the run stops before that.
 ///
 /// Without a handler (removed from the app, or not an entry point) the
 /// queued presses are dropped: otherwise the platform would start an engine
@@ -73,19 +75,19 @@ Future<void> runBackgroundActions(
       return;
     }
     // Presses that arrive while the handler runs are queued too: keep
-    // draining until the queue is empty.
+    // taking until the queue is empty. One at a time, so a run that stops
+    // (it took too long) loses none: the platform still has the rest.
     for (
-      var queued = await platform.takeQueuedActions();
-      queued.isNotEmpty;
-      queued = await platform.takeQueuedActions()
+      var event = await platform.takeQueuedAction();
+      event != null;
+      event = await platform.takeQueuedAction()
     ) {
-      for (final event in queued) {
-        try {
-          await handler(event);
-        } on Object catch (error) {
-          debugPrint('live_updates: background action handler failed: $error');
-        }
+      try {
+        await handler(event);
+      } on Object catch (error) {
+        debugPrint('live_updates: background action handler failed: $error');
       }
+      await platform.queuedActionHandled(event.id);
     }
   } on Object catch (error) {
     debugPrint('live_updates: background actions failed: $error');

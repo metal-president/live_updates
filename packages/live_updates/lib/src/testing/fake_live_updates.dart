@@ -660,6 +660,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     return queued;
   }
 
+  @override
+  Future<LiveUpdateActionEvent?> takeQueuedAction() async =>
+      _backgroundActions.isEmpty ? null : _backgroundActions.removeAt(0);
+
   /// Throws a [LiveUpdateException] with [LiveUpdateFailure.ended] when the
   /// update ended, the user dismissed it ([simulateState]) or it is no
   /// longer shown, as both platforms do.

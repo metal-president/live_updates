@@ -2,6 +2,9 @@ package com.t_tech_app.live_updates
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -18,7 +21,8 @@ class LiveUpdatesPlugin :
     FlutterPlugin,
     ActivityAware,
     PluginRegistry.NewIntentListener,
-    PluginRegistry.RequestPermissionsResultListener {
+    PluginRegistry.RequestPermissionsResultListener,
+    ActivityPluginBinding.OnSaveInstanceStateListener {
     private var binding: ActivityPluginBinding? = null
     private var engineId = 0L
 
@@ -40,13 +44,26 @@ class LiveUpdatesPlugin :
         LiveUpdatesBridge.activity = binding.activity
         binding.addOnNewIntentListener(this)
         binding.addRequestPermissionsResultListener(this)
+        binding.addOnSaveStateListener(this)
         // The intent that started the activity: a tap there is the launch tap
-        // of this engine's Dart program.
+        // of this engine's Dart program. Read now; delivered once it is known
+        // that the activity is new (onRestoreInstanceState, which
+        // FlutterActivity calls right after this, before Dart runs).
         LiveUpdatesBridge.activityAttached(engineId)
-        LiveUpdatesBridge.handleIntent(binding.activity.intent, true)
+        LiveUpdatesBridge.launchIntent(binding.activity.intent)
+        // Hosts that do not pass the saved state to plugins: taken as new.
+        Handler(Looper.getMainLooper()).post { LiveUpdatesBridge.launchIntentDecided(false) }
         // Presses queued while the app was in the background.
         LiveUpdatesBridge.deliverQueuedActions()
     }
+
+    override fun onSaveInstanceState(bundle: Bundle) {}
+
+    // A saved state means the system created the activity again with the
+    // intent that first started it (after the process ended in the
+    // background, for example): its tap or press was handled then.
+    override fun onRestoreInstanceState(bundle: Bundle?) =
+        LiveUpdatesBridge.launchIntentDecided(bundle != null)
 
     override fun onDetachedFromActivity() {
         detach()
@@ -57,6 +74,7 @@ class LiveUpdatesPlugin :
     private fun detach() {
         binding?.removeOnNewIntentListener(this)
         binding?.removeRequestPermissionsResultListener(this)
+        binding?.removeOnSaveStateListener(this)
         binding = null
         LiveUpdatesBridge.activity = null
     }

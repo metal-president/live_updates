@@ -79,7 +79,27 @@ abstract class LiveUpdatesPlatform {
   Future<int?> backgroundActionHandler() async => null;
 
   /// Removes and returns the presses queued for the background handler.
+  /// Used to drop them when the handler is gone; the handler takes one at a
+  /// time ([takeQueuedAction]).
   Future<List<LiveUpdateActionEvent>> takeQueuedActions() async => const [];
+
+  /// Takes the oldest press queued for the background handler, or `null`
+  /// when none is left. The platform keeps it until [queuedActionHandled]:
+  /// a press whose handler did not finish (the run timed out, or the app was
+  /// stopped) is queued again, for a few runs at most.
+  ///
+  /// Defaults to taking them all with [takeQueuedActions] and handing them
+  /// out one by one, for platforms that do not keep presses being handled.
+  Future<LiveUpdateActionEvent?> takeQueuedAction() async {
+    if (_takenAhead.isEmpty) _takenAhead.addAll(await takeQueuedActions());
+    return _takenAhead.isEmpty ? null : _takenAhead.removeAt(0);
+  }
+
+  final _takenAhead = <LiveUpdateActionEvent>[];
+
+  /// Reports that the background handler finished the press [id] from
+  /// [takeQueuedAction] (also when it threw), so it does not run again.
+  Future<void> queuedActionHandled(String id) async {}
 
   /// Signals that the background handler finished.
   Future<void> backgroundActionsDone() async {}

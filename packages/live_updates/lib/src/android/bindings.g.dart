@@ -1400,6 +1400,76 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
     ).object<jni$_.JArray<jni$_.JString?>>();
   }
 
+  static final _id_takeQueuedAction = _class.staticMethodId(
+    r'takeQueuedAction',
+    r'()Ljava/lang/String;',
+  );
+
+  static final _takeQueuedAction =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JniResult Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+              )
+            >
+          >('globalEnv_CallStaticObjectMethod')
+          .asFunction<
+            jni$_.JniResult Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+            )
+          >();
+
+  /// from: `static public java.lang.String takeQueuedAction()`
+  /// The returned object must be released after use, by calling the [release] method.
+  ///
+  /// Takes the oldest queued press for the background handler, as JSON (as ActionListener
+  /// gets presses), or {@code null} when none is left. It is kept until \#queuedActionHandled: a press whose run stops before that is queued again (see \#requeueActionsInFlight).
+  static jni$_.JString? takeQueuedAction() {
+    final _$$classRef = _class.reference;
+    return _takeQueuedAction(
+      _$$classRef.pointer,
+      _id_takeQueuedAction.pointer,
+    ).object<jni$_.JString?>();
+  }
+
+  static final _id_queuedActionHandled = _class.staticMethodId(
+    r'queuedActionHandled',
+    r'(Ljava/lang/String;)V',
+  );
+
+  static final _queuedActionHandled =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Pointer<jni$_.Void>,)>,
+              )
+            >
+          >('globalEnv_CallStaticVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              jni$_.Pointer<jni$_.Void>,
+            )
+          >();
+
+  /// from: `static public void queuedActionHandled(java.lang.String id)`
+  ///
+  /// Called by the background handler when it finished the press {@code id} from \#takeQueuedAction (also when it threw): it does not run again.
+  static void queuedActionHandled(jni$_.JString id) {
+    final _$$classRef = _class.reference;
+    final _$id = id.reference;
+    _queuedActionHandled(
+      _$$classRef.pointer,
+      _id_queuedActionHandled.pointer,
+      _$id.pointer,
+    ).check();
+  }
+
   static final _id_backgroundActionsDone = _class.staticMethodId(
     r'backgroundActionsDone',
     r'()V',
@@ -2235,7 +2305,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   static final _id_launchTap = _class.staticMethodId(
     r'launchTap',
-    r'()Ljava/lang/String;',
+    r'(J)Ljava/lang/String;',
   );
 
   static final _launchTap =
@@ -2244,6 +2314,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
               jni$_.JniResult Function(
                 jni$_.Pointer<jni$_.Void>,
                 jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Int64,)>,
               )
             >
           >('globalEnv_CallStaticObjectMethod')
@@ -2251,19 +2322,21 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
             jni$_.JniResult Function(
               jni$_.Pointer<jni$_.Void>,
               jni$_.JMethodIDPtr,
+              core$_.int,
             )
           >();
 
-  /// from: `static public java.lang.String launchTap()`
+  /// from: `static public java.lang.String launchTap(long engineId)`
   /// The returned object must be released after use, by calling the [release] method.
   ///
   /// The tap that started the app's activity, as JSON (as \#observeTaps gives taps), or
   /// {@code null}. The same value until another app engine attaches.
-  static jni$_.JString? launchTap() {
+  static jni$_.JString? launchTap(core$_.int engineId) {
     final _$$classRef = _class.reference;
     return _launchTap(
       _$$classRef.pointer,
       _id_launchTap.pointer,
+      engineId,
     ).object<jni$_.JString?>();
   }
 }

@@ -7,6 +7,12 @@ import 'dart:async';
 /// (update ids) that current listeners want, or all of them while an
 /// unfiltered listener exists. Other presses stay queued natively and the
 /// background action handler runs for them, so nothing waits in memory here.
+/// A press is taken when a listener that is not paused gets it: a paused
+/// listener (such as an `await for` loop whose body runs) counts as not
+/// listening until it resumes, so a press does not wait only in its buffer,
+/// where it would be lost if it stopped. While another listener of the press
+/// is not paused, a paused one gets it in its buffer too, as with any
+/// broadcast stream.
 class ObservedBroadcast<T> {
   /// Creates the stream.
   ObservedBroadcast({
@@ -37,21 +43,23 @@ class ObservedBroadcast<T> {
   bool _attached = false;
 
   /// Events of [key] (all when `null`).
-  Stream<T> stream([String? key]) {
-    late final _Listener<T> listener;
-    // Synchronous: an event added is delivered before a listener can cancel,
-    // so none is dropped in between.
-    final controller = StreamController<T>.broadcast(sync: true);
-    listener = _Listener(controller, key);
+  Stream<T> stream([String? key]) => Stream<T>.multi((controller) {
+    final listener = _Listener(controller, key);
     controller
-      ..onListen = (() => _addListener(listener))
+      ..onPause = (() => _setPaused(listener, true))
+      ..onResume = (() => _holding(() => _setPaused(listener, false)))
       ..onCancel = (() => _removeListener(listener));
-    return controller.stream;
-  }
+    _holding(() => _addListener(listener));
+  }, isBroadcast: true);
 
-  Set<String>? get _keys => _listeners.any((l) => l.key == null)
-      ? null
-      : {for (final l in _listeners) l.key!};
+  /// The keys of the listeners that take presses now (`null`: all). Paused
+  /// listeners take none.
+  Set<String>? get _keys {
+    final active = _listeners.where((l) => !l.paused);
+    return active.any((l) => l.key == null)
+        ? null
+        : {for (final l in active) l.key!};
+  }
 
   void _addListener(_Listener<T> listener) {
     _listeners.add(listener);
@@ -61,6 +69,11 @@ class ObservedBroadcast<T> {
     } else {
       setFilter(_keys);
     }
+  }
+
+  void _setPaused(_Listener<T> listener, bool paused) {
+    listener.paused = paused;
+    if (_attached) setFilter(_keys);
   }
 
   void _removeListener(_Listener<T> listener) {
@@ -79,10 +92,29 @@ class ObservedBroadcast<T> {
   // delivered after it, in order.
   final _pending = <T>[];
   var _delivering = false;
+  var _held = 0;
+
+  /// Runs [work] (inside a listen or resume call) with deliveries held until
+  /// it returned: a press handed to a subscription inside those calls would
+  /// wait in its buffer, where it is lost if the subscription is cancelled
+  /// (as `first` does after one).
+  void _holding(void Function() work) {
+    _held++;
+    try {
+      work();
+    } finally {
+      _held--;
+    }
+    if (_pending.isNotEmpty) scheduleMicrotask(_deliverPending);
+  }
 
   void _deliver(T event) {
     _pending.add(event);
-    if (_delivering) return;
+    if (_held == 0) _deliverPending();
+  }
+
+  void _deliverPending() {
+    if (_delivering || _held > 0) return;
     _delivering = true;
     try {
       while (_pending.isNotEmpty) {
@@ -98,13 +130,16 @@ class ObservedBroadcast<T> {
     final targets = _listeners
         .where((l) => l.key == null || l.key == key)
         .toList();
-    if (targets.isEmpty) {
-      // Its listener left while the press was on its way.
+    if (targets.every((l) => l.paused)) {
+      // Its listeners left or paused while the press was on its way.
       requeue([event]);
       return;
     }
+    // Synchronous: delivered before a listener can cancel or pause, so none
+    // is dropped in between.
     for (final l in targets) {
-      l.controller.add(event);
+      // A listener may stop while an earlier one gets the press.
+      if (_listeners.contains(l)) l.controller.addSync(event);
     }
   }
 }
@@ -112,6 +147,7 @@ class ObservedBroadcast<T> {
 class _Listener<T> {
   _Listener(this.controller, this.key);
 
-  final StreamController<T> controller;
+  final MultiStreamController<T> controller;
   final String? key;
+  bool paused = false;
 }

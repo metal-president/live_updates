@@ -365,7 +365,7 @@ void main() {
       fake.callsTo('schedule').single.arguments['push'],
       LiveUpdatePush.token,
     );
-    // As on iOS, a schedule cannot join a broadcast channel.
+    // As with the plugin, a schedule cannot join a broadcast channel.
     await expectLater(
       LiveUpdates.schedule(
         'channel',

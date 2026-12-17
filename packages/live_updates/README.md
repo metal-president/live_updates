@@ -257,20 +257,24 @@ Interface Guidelines for Live Activities and Android's
   notification.
 - Do not bring back an update the user dismissed, and use a new key for a
   new activity. `update` fails for a dismissed update (with `ended`), and
-  `startOrUpdate` shows nothing for its key and returns `null`. On Android
-  this lasts until the app calls `end` on that update (a `LiveUpdate` it
-  still holds: `find` does not return a dismissed update) or
-  `endAll(forgetDismissed: true)`, or a remote `start` for the key comes;
-  remote `update` payloads for it are ignored. On iOS it lasts while the
-  system lists the dismissed activity, or until
-  `endAll(forgetDismissed: true)`. An activity that ended without the app
-  (for example by a push `end`) and then left the screen is not a
-  dismissal if the app saw it ended: while running, or when it starts or
-  comes to the foreground. One that ended and left the screen while the app
-  did not run cannot be told from a dismissal and counts as one, also for
-  `endAll()`. A remote
-  `start` (or an iOS push-to-start) shows it again: send one only for a new
-  activity.
+  `startOrUpdate` shows nothing for its key and returns `null`. This lasts
+  until the app calls `end` on that update (a `LiveUpdate` it still holds:
+  `find` does not return a dismissed update) or
+  `endAll(forgetDismissed: true)`, or a remote `start` (on iOS a
+  push-to-start) shows the key again: send one only for a new activity. On
+  Android remote `update` payloads for it are ignored.
+- On iOS the plugin keeps the key when the app is told of the dismissal:
+  while it runs, and, in tests on iOS 26.5, while it was suspended in the
+  background (the system woke it). A dismissal made while the app was
+  terminated is not reported, so `startOrUpdate` shows the key again then. A
+  push-to-start shows the key again once the app sees the new activity:
+  while it runs, or when it starts or comes to the foreground while the
+  activity is still shown. Removing an activity that ended (by the app, a
+  push `end` or the system) is not a dismissal, as on Android, when the app
+  saw it end: while it ran, or when it starts or comes to the foreground. If
+  it ended while the app was suspended and the app is told only of its
+  removal, the plugin cannot tell that from a dismissal and keeps the key.
+  Turning off Live Activities for the app in Settings is not a dismissal.
 - Keep `shortCriticalText` under 7 characters (see
   [Platform limits](#platform-limits)).
 

@@ -54,7 +54,7 @@ upward, oldest first.
   instead of `pushUpdates` and `iosChannelId`: replace
   `pushUpdates: true` with `push: LiveUpdatePush.token`, and
   `iosChannelId: id` with `push: LiveUpdatePush.channel(id)`. `schedule`
-  does not accept a channel: it throws `unsupported` on iOS.
+  does not accept a channel: it throws `unsupported` (on every platform).
 - **`startOrUpdate`** returns `LiveUpdate?`: `null` when the user dismissed
   the live update with that key, which stays hidden (before, it returned
   the dismissed update):
@@ -69,13 +69,12 @@ upward, oldest first.
   `endAll(forgetDismissed: true)`.
 
 - **`endAll`** keeps the keys the user dismissed: `startOrUpdate` still
-  shows nothing for them (on iOS also for an activity that ended without
-  the app, for example by a push `end`, and left the screen while the app
-  did not run). Where you
-  relied on `endAll` to show them again, such as at logout, call
-  `endAll(forgetDismissed: true)`. A record of
+  shows nothing for them. Where you relied on `endAll` to show them again,
+  such as at logout, call `endAll(forgetDismissed: true)`. A record of
   dismissed keys kept around `endAll` (as suggested for 0.7.0) is no longer
-  needed.
+  needed. On iOS the plugin keeps a key when the app is told of the
+  dismissal (see the `startOrUpdate` documentation); a dismissal made while
+  the app was terminated is not reported, so that key shows again.
 - **`LiveUpdate.update`** of an update that ended, that the user dismissed
   or that the system no longer lists throws a `LiveUpdateException` with
   the new reason `LiveUpdateFailure.ended` instead of `other`. A `switch`

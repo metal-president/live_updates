@@ -98,9 +98,10 @@ public class LiveUpdatesBridgeTest {
   }
 
   /** A press as Dart hands it back. */
+  /** A press made a minute ago (presses older than a day are dropped). */
   private static String press(String update, String action) {
     return "{\"id\":\"" + update + action + "\",\"update\":\"" + update + "\",\"action\":\""
-        + action + "\",\"at\":1,\"openApp\":false}";
+        + action + "\",\"at\":" + (System.currentTimeMillis() - 60_000) + ",\"openApp\":false}";
   }
 
   /** {@code "<update>|<key>|<route>"} of a tap as JSON. */
@@ -819,8 +820,47 @@ public class LiveUpdatesBridgeTest {
   @Test
   public void notLiveUpdatesPayloadsAreIgnored() throws Exception {
     assertFalse(LiveUpdatesBridge.handleRemotePayload("{\"other\":\"x\"}"));
-    assertFalse(remote("start", "r3", null));
-    assertFalse(remote("explode", "r3", "{\"title\":\"x\"}"));
+    assertFalse(LiveUpdatesBridge.handleRemotePayload("{\"live_updates_id\":\"r3\"}"));
+  }
+
+  @Test
+  public void liveUpdatesPayloadsThatCannotBeAppliedFail() throws Exception {
+    String[] payloads = {
+      // start and update need content.
+      "{\"live_updates_event\":\"start\",\"live_updates_id\":\"r3\"}",
+      "{\"live_updates_event\":\"update\",\"live_updates_id\":\"r3\"}",
+      // Not start, update or end.
+      "{\"live_updates_event\":\"explode\",\"live_updates_id\":\"r3\","
+          + "\"live_updates_content\":\"{\\\"title\\\":\\\"x\\\"}\"}",
+      "{\"live_updates_event\":\"\",\"live_updates_id\":\"r3\"}",
+      "{\"live_updates_event\":null,\"live_updates_id\":\"r3\"}",
+      // No id.
+      "{\"live_updates_event\":\"end\"}",
+      "{\"live_updates_event\":\"end\",\"live_updates_id\":\"\"}",
+      "{\"live_updates_event\":\"end\",\"live_updates_id\":null}",
+    };
+    for (String payload : payloads) {
+      JSONException e =
+          assertThrows(
+              payload, JSONException.class, () -> LiveUpdatesBridge.handleRemotePayload(payload));
+      assertFalse(e.toString(), e.toString().contains("r3"));
+      assertFalse(e.toString(), e.toString().contains("explode"));
+    }
+    assertEquals(null, shown("r3"));
+  }
+
+  @Test
+  public void aRemoteStartToAMissingChannelChecksTheDefaultOne() throws Exception {
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    // The user turned off the default channel, which a remote start to a
+    // channel the app has not created uses.
+    manager.createNotificationChannel(
+        new NotificationChannel("live_updates", "Live updates", NotificationManager.IMPORTANCE_NONE));
+    assertTrue(remote("start", "r-nope", "{\"title\":\"A\",\"channelId\":\"nope\"}"));
+    assertEquals(null, shown("r-nope"));
+    assertTrue(events.isEmpty());
+    assertFalse(Arrays.asList(LiveUpdatesBridge.activeIds()).contains("r-nope"));
   }
 
   @Test
@@ -1154,6 +1194,8 @@ public class LiveUpdatesBridgeTest {
     // As if the system removed it at the deadline.
     manager.cancel(LiveUpdatesBridge.TAG_PREFIX + "order-t", LiveUpdatesBridge.NOTIFICATION_ID);
     delete.putExtra("com.ttechapp.live_updates.DEADLINE", System.currentTimeMillis());
+    delete.putExtra(
+        "com.ttechapp.live_updates.ELAPSED_DEADLINE", android.os.SystemClock.elapsedRealtime());
     new LiveUpdatesDismissReceiver().onReceive(app, delete);
     LiveUpdatesBridge.startOrUpdate("order-t", "{\"title\":\"B\"}");
     assertEquals("B", shown("order-t").extras.getString(Notification.EXTRA_TITLE));
@@ -1865,9 +1907,14 @@ public class LiveUpdatesBridgeTest {
         summaries(LiveUpdatesBridge.takeQueuedActions()));
   }
 
+  /** When the tests started, less a minute. */
+  private static final long PRESS_BASE = System.currentTimeMillis() - 60_000;
+
+  /** A press made {@code at} ms after {@link #PRESS_BASE}. */
   private static String pressAt(String update, String action, long at) {
+    long time = PRESS_BASE + at;
     return "{\"id\":\"" + update + action + "\",\"update\":\"" + update + "\",\"action\":\""
-        + action + "\",\"at\":" + at + ",\"openApp\":false}";
+        + action + "\",\"at\":" + time + ",\"openApp\":false}";
   }
 
   @Test
@@ -2430,6 +2477,93 @@ public class LiveUpdatesBridgeTest {
     assertEquals(Arrays.asList("u1:a", "u1:b"), got);
     assertTrue(background.isEmpty());
     assertEquals(0, LiveUpdatesBridge.takeQueuedActions().length);
+  }
+
+  @Test
+  public void aTimeoutIsToldFromASwipeByTheTimeSincePosting() {
+    long slack = LiveUpdatesDismissReceiver.DEADLINE_SLACK_MS;
+    // Posted with a 60 s timeout at wall time 1,000,000 and elapsed time
+    // 50,000; the device clock is then set back an hour.
+    long wall = 1_060_000;
+    long elapsed = 110_000;
+    assertTrue(
+        LiveUpdatesDismissReceiver.isTimeout(wall, elapsed, wall - 3_600_000, elapsed));
+    // Set forward an hour: a swipe after 10 s is still a swipe.
+    assertFalse(
+        LiveUpdatesDismissReceiver.isTimeout(wall, elapsed, wall + 3_600_000, 60_000));
+    // Within the slack of the deadline.
+    assertTrue(LiveUpdatesDismissReceiver.isTimeout(wall, elapsed, 0, elapsed - slack));
+    assertFalse(LiveUpdatesDismissReceiver.isTimeout(wall, elapsed, 0, elapsed - slack - 1));
+    // Posted by an earlier version (no elapsed time): the wall clock.
+    assertTrue(LiveUpdatesDismissReceiver.isTimeout(wall, 0, wall, 0));
+    assertFalse(LiveUpdatesDismissReceiver.isTimeout(wall, 0, wall - slack - 1, 0));
+    // No timeout.
+    assertFalse(LiveUpdatesDismissReceiver.isTimeout(0, 0, wall, elapsed));
+  }
+
+  @Test
+  public void theDeleteIntentHasTheDeadlineInTimeSinceBoot() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("order-e", "{\"title\":\"A\",\"timeoutAfterMillis\":60000}");
+    Intent delete = shadowOf(shown("order-e").deleteIntent).getSavedIntent();
+    long elapsed = delete.getLongExtra("com.ttechapp.live_updates.ELAPSED_DEADLINE", 0);
+    long left = elapsed - android.os.SystemClock.elapsedRealtime();
+    assertTrue(String.valueOf(left), left > 59_000 && left <= 60_000);
+  }
+
+  @Test
+  public void atMostTheLatestPressesWait() {
+    for (int i = 0; i < LiveUpdatesBridge.MAX_QUEUED_PRESSES + 50; i++) {
+      LiveUpdatesBridge.emitAction(app, "u", "p" + i);
+    }
+    List<String> queued = summaries(LiveUpdatesBridge.takeQueuedActions());
+    assertEquals(LiveUpdatesBridge.MAX_QUEUED_PRESSES, queued.size());
+    assertEquals("u:p50", queued.get(0));
+    assertEquals("u:p" + (LiveUpdatesBridge.MAX_QUEUED_PRESSES + 49), queued.get(queued.size() - 1));
+  }
+
+  @Test
+  public void aPressOlderThanADayIsNotDelivered() throws Exception {
+    LiveUpdatesBridge.emitAction(app, "u", "old");
+    agePendingPresses(24 * HOUR + 1);
+    LiveUpdatesBridge.emitAction(app, "u", "new");
+    agePendingPresses(HOUR);
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null, NO_IDS);
+    assertEquals(Arrays.asList("u:new"), got);
+  }
+
+  @Test
+  public void pressesOlderThanADayDoNotWait() throws Exception {
+    long now = 10 * 24 * HOUR;
+    List<JSONObject> pending = new ArrayList<>();
+    pending.add(new JSONObject().put("id", "old").put("at", now - 24 * HOUR - 1));
+    pending.add(new JSONObject().put("id", "day").put("at", now - 24 * HOUR));
+    pending.add(new JSONObject().put("id", "new").put("at", now));
+    // From before presses had a time: kept.
+    pending.add(new JSONObject().put("id", "untimed"));
+    List<String> kept = new ArrayList<>();
+    for (JSONObject p : LiveUpdatesBridge.recentPresses(pending, now)) kept.add(p.getString("id"));
+    assertEquals(Arrays.asList("day", "new", "untimed"), kept);
+  }
+
+  @Test
+  public void imagesAreKeptOutsideTheCache() throws Exception {
+    java.io.File dir = LiveUpdatesBridge.imageDirectory(app);
+    assertFalse(
+        dir.getPath(), dir.getCanonicalPath().startsWith(app.getCacheDir().getCanonicalPath()));
+    assertEquals(app.getNoBackupFilesDir().getCanonicalPath(), dir.getParentFile().getCanonicalPath());
+    // An image stored by an earlier version, for content scheduled then, is
+    // still found in the cache.
+    java.io.File old = new java.io.File(new java.io.File(app.getCacheDir(), "live_updates"), "lu_old.png");
+    old.getParentFile().mkdirs();
+    assertTrue(old.createNewFile());
+    assertEquals(old, LiveUpdatesBridge.imageFile(app, "lu_old.png"));
+    // A new one wins.
+    java.io.File now = new java.io.File(dir, "lu_old.png");
+    dir.mkdirs();
+    assertTrue(now.createNewFile());
+    assertEquals(now, LiveUpdatesBridge.imageFile(app, "lu_old.png"));
+    assertEquals(new java.io.File(dir, "lu_none.png"), LiveUpdatesBridge.imageFile(app, "lu_none.png"));
   }
 
   @Test

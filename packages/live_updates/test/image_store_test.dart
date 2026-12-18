@@ -46,6 +46,65 @@ void main() {
     });
   });
 
+  testWidgets('an image keeps its file name', (tester) async {
+    await tester.runAsync(() async {
+      // The name is a hash of the size and the bytes: it must not change
+      // between versions, so stored and scheduled content still finds it.
+      expect(
+        await store.store(LiveUpdateImage.memory(png, maxDimension: 64)),
+        'lu_c61b08d70148478c1d4e269cbf983859.png',
+      );
+    });
+  });
+
+  testWidgets('keeps at most maxFiles images, and every scheduled or recent '
+      'one', (tester) async {
+    await tester.runAsync(() async {
+      final now = DateTime.now();
+      final old = [
+        for (var i = 0; i < ImageStore.maxFiles + 5; i++)
+          File('${dir.path}/lu_old$i.png')
+            ..writeAsBytesSync([i])
+            ..setLastModifiedSync(
+              now.subtract(Duration(minutes: 900 - i ~/ 10)),
+            ),
+      ];
+      // Used within 12 hours, such as by a live update shown now or by the
+      // same call.
+      final recent = [
+        for (var i = 0; i < 3; i++)
+          File('${dir.path}/lu_recent$i.png')
+            ..writeAsBytesSync([i])
+            ..setLastModifiedSync(now.subtract(const Duration(hours: 11))),
+      ];
+      final scheduled = [
+        for (var i = 0; i < 3; i++)
+          File('${dir.path}/lu_later$i.png')
+            ..writeAsBytesSync([i])
+            ..setLastModifiedSync(now.add(const Duration(days: 2))),
+      ];
+      final name = await store.store(
+        LiveUpdateImage.memory(png, maxDimension: 64),
+      );
+      final left = dir
+          .listSync()
+          .whereType<File>()
+          .map((f) => f.uri.pathSegments.last)
+          .where((n) => n.startsWith(ImageStore.prefix))
+          .toSet();
+      expect(left, contains(name));
+      // Images of scheduled content and recent ones stay, also beyond the
+      // limit.
+      for (final f in [...scheduled, ...recent]) {
+        expect(left, contains(f.uri.pathSegments.last));
+      }
+      expect(left.length, ImageStore.maxFiles);
+      // The oldest go first.
+      expect(left, isNot(contains('lu_old0.png')));
+      expect(left, contains('lu_old${old.length - 1}.png'));
+    });
+  });
+
   testWidgets('keeps images of scheduled content until it is shown', (
     tester,
   ) async {

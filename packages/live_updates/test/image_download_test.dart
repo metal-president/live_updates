@@ -8,22 +8,34 @@ import 'package:live_updates/src/platform/content_encoder.dart';
 
 /// A canned response for one URL.
 class _Reply {
-  const _Reply(this.status, {this.location, this.body = const [], this.length});
+  const _Reply(
+    this.status, {
+    this.location,
+    this.body = const [],
+    this.length,
+    this.error,
+  });
 
   final int status;
   final String? location;
   final List<int> body;
   final int? length;
+
+  /// Thrown when the request is sent, as by a connection that closed.
+  final Object? error;
 }
 
 class _FakeClient implements HttpClient {
-  _FakeClient(this.replies, {this.delay = Duration.zero});
+  _FakeClient(this.replies, {this.delay = Duration.zero, this.connectError});
 
   final Map<String, _Reply> replies;
   final requested = <Uri>[];
 
   /// How long each request takes to connect.
   final Duration delay;
+
+  /// Thrown instead of connecting, as when the device is offline.
+  final Object? connectError;
 
   @override
   Duration? connectionTimeout;
@@ -32,6 +44,7 @@ class _FakeClient implements HttpClient {
   Future<HttpClientRequest> getUrl(Uri url) async {
     requested.add(url);
     await Future<void>.delayed(delay);
+    if (connectError case final error?) throw error;
     return _FakeRequest(replies[url.toString()] ?? const _Reply(404));
   }
 
@@ -54,7 +67,10 @@ class _FakeRequest implements HttpClientRequest {
   int maxRedirects = 5;
 
   @override
-  Future<HttpClientResponse> close() async => _FakeResponse(reply);
+  Future<HttpClientResponse> close() async {
+    if (reply.error case final error?) throw error;
+    return _FakeResponse(reply);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -185,6 +201,23 @@ void main() {
     });
   });
 
+  testWidgets('rejects a redirect to a URL it cannot reach', (tester) async {
+    await tester.runAsync(() async {
+      for (final location in [
+        'https:///a.png?sig=secret',
+        'https://cdn.test:70000/a.png?sig=secret',
+      ]) {
+        final client = _FakeClient({
+          'https://cdn.test/a.png': _Reply(302, location: location),
+        });
+        final e = await failure(client, 'https://cdn.test/a.png');
+        expect(e, isA<LiveUpdateException>(), reason: location);
+        expect('$e', isNot(contains('secret')), reason: location);
+        expect(client.requested, hasLength(1), reason: location);
+      }
+    });
+  });
+
   testWidgets('rejects more than three redirects', (tester) async {
     await tester.runAsync(() async {
       final client = _FakeClient({
@@ -237,6 +270,42 @@ void main() {
         expect(e, isA<LiveUpdateException>(), reason: url);
         expect('$e', contains('cdn.test/'), reason: url);
         expect('$e', isNot(contains('secret')), reason: url);
+      }
+    });
+  });
+
+  testWidgets('a failed connection is a LiveUpdateException without the '
+      'query', (tester) async {
+    await tester.runAsync(() async {
+      const url = 'https://cdn.test/a.png?signature=secret';
+      // The message of an error of dart:io has the whole URL.
+      final errors = <Object, _FakeClient>{
+        'SocketException': _FakeClient(
+          {},
+          connectError: const SocketException('Connection refused'),
+        ),
+        'HttpException': _FakeClient({
+          url: _Reply(
+            200,
+            error: HttpException(
+              'Connection closed before full header was received',
+              uri: Uri.parse(url),
+            ),
+          ),
+        }),
+        'HandshakeException': _FakeClient(
+          {},
+          connectError: const HandshakeException('Bad certificate'),
+        ),
+      };
+      for (final MapEntry(key: type, value: client) in errors.entries) {
+        final e = await failure(client, url);
+        expect(e, isA<LiveUpdateException>(), reason: '$type');
+        expect('$e', contains('https://cdn.test/a.png'), reason: '$type');
+        expect('$e', contains('$type'), reason: '$type');
+        expect('$e', isNot(contains('secret')), reason: '$type');
+        // The type only, not the message of the error.
+        expect('$e', isNot(contains('Connection')), reason: '$type');
       }
     });
   });

@@ -276,6 +276,7 @@ void fileRules() {
     f.writeAsStringSync('$iosWidgetLayoutMarker 3\n$tap\n');
     expect(layoutFileVersion(f), 1);
     expect(layoutVersionNeeds(3), contains('liveUpdatesTapURL(activityID:'));
+    expect(layoutVersionNeeds(3), contains('every .widgetURL'));
     expect(layoutVersionNeeds(2), contains('LiveUpdatesExpandedLeading'));
   });
 

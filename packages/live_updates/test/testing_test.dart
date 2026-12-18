@@ -679,6 +679,43 @@ void main() {
     expect(fake.callsTo('handleRemotePayload'), hasLength(5));
   });
 
+  test(
+    'handleRemotePayload throws for content that is not a JSON object',
+    () async {
+      for (final event in ['start', 'update', 'end']) {
+        for (final content in ['oops', '[1]', '{"title":', 5, null]) {
+          await expectLater(
+            LiveUpdates.handleRemotePayload({
+              'live_updates_event': event,
+              'live_updates_id': 'order-1',
+              'live_updates_content': content,
+            }),
+            throwsA(isA<LiveUpdateException>()),
+            reason: '$event $content',
+          );
+        }
+      }
+      // Not a live_updates message: nothing is read.
+      expect(
+        await LiveUpdates.handleRemotePayload({
+          'live_updates_event': 'other',
+          'live_updates_id': 'order-1',
+          'live_updates_content': 'oops',
+        }),
+        isFalse,
+      );
+      // A JSON object as a map, as Android reads it.
+      expect(
+        await LiveUpdates.handleRemotePayload({
+          'live_updates_event': 'update',
+          'live_updates_id': 'order-1',
+          'live_updates_content': {'title': 'x'},
+        }),
+        isTrue,
+      );
+    },
+  );
+
   test('diagnose returns the configured diagnostics', () async {
     final d = await LiveUpdates.diagnose(androidChannelId: 'orders');
     expect(d, same(fake.diagnostics));

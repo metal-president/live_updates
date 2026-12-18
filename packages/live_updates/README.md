@@ -879,6 +879,14 @@ Where a press is delivered:
   when one waits for 10 seconds, and `diagnose()` reports waiting presses.
 - `LiveUpdate.actions` receives only that update's presses; presses of other
   updates go to `onAction` or the background handler.
+- Give each button of a content its own `id`, which must not be empty:
+  `check()` reports buttons with the same id.
+- Presses reach the listeners of one Flutter engine. Inside the background
+  handler, `onAction` and `LiveUpdate.actions` get no presses (debug builds
+  say so), so code the handler shares with the app does not take the
+  app's presses. In an app with more than one engine (Flutter added to an
+  existing app), listen in one of them only: the last one that starts
+  listening gets the presses.
 - A press is delivered at least once: in rare cases the same press comes
   again. Use `event.id` to recognize it, for example as an idempotency key
   for your server.
@@ -1610,7 +1618,9 @@ It writes these files to `android/app/src/main/res/`:
 - **Yours to edit:** `layout/live_update_custom.xml` (collapsed) and
   `layout/live_update_custom_expanded.xml` (expanded). `--layout <name>`
   picks another name. Running `create android` again keeps them; `--force`
-  replaces them (keeping a `.bak` copy of a changed file).
+  replaces them, keeping a copy of a changed file in
+  `android/app/live_updates_backup/` (outside `res/`, where the build
+  accepts only resource files).
 - **Keep file:** `raw/live_updates_keep.xml`, which keeps the layouts in
   release builds (see [Release builds](#release-builds)).
 
@@ -1813,7 +1823,8 @@ attributes (`tools:text`, `tools:progress`, `tools:src` and
 notification instead of empty, hidden views. The build removes `tools:`
 attributes from the app ([source][android-tools-attributes]), so they
 change nothing at runtime. For layouts made by an earlier version, add them
-by hand (`create android --force` replaces them, keeping a `.bak` copy),
+by hand (`create android --force` replaces them, keeping a copy in
+`android/app/live_updates_backup/`),
 for example:
 
 ```xml
@@ -2126,6 +2137,16 @@ differently.
   removes it at once. Below Android 8.0 the system cannot remove a
   notification later, so only `finalContent` stays there, until the user
   dismisses it ([source][android-timeout-after]).
+- **Channel name:** the first live update on a channel creates it, named
+  `AndroidLiveUpdateOptions.channelName` ("Live updates" when it is not
+  given). Pass the name in the user's language: when a later `start`,
+  `startOrUpdate`, `update` or `end` passes another name, such as after the
+  user changed the language, the plugin renames the channel. Only the name
+  changes; the user controls the rest ([source][android-channels]). Remote
+  payloads never name a channel, so a remote `start` that comes first
+  creates the default channel as "Live updates", until a local call passes
+  a name. To show your name from the start, post locally once at launch, or
+  create the channel in the app before the first push.
 - **Sound:** the first post of a live update plays the sound of its
   channel, while iOS starts a Live Activity silently. The plugin creates its
   channels with the default importance; to start silently, create your own

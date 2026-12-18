@@ -77,6 +77,21 @@
 - **Breaking:** the deprecated `IosLiveUpdateOptions.extra` and
   `extraImages` are removed: use `LiveUpdateContent.extra` and
   `extraImages`, which Android reads too.
+- **Breaking:** `AndroidLiveUpdateOptions.channelName` is a `String?`,
+  `null` by default (before, `'Live updates'`). A new channel still gets
+  the name ("Live updates" when it is `null`), and now `start`,
+  `startOrUpdate`, `update` and `end` rename an existing channel when they
+  pass another name, such as after the user changed the language; `null`
+  keeps the name. Only the name changes, not the importance or the other
+  settings of the channel, which are the user's. Remote payloads and
+  scheduled updates do not rename a channel.
+- **Breaking:** an empty key fails `startOrUpdate`, `stateOf`, `find`,
+  `remove`, `schedule`, `findScheduled` and `cancelScheduled` with an
+  `ArgumentError`, in the returned future. Before, Android showed the
+  update, but dropped its taps and presses. A `LiveUpdateAction` with an
+  empty id fails an assert, `check()` reports buttons with the same id (new
+  `LiveUpdateIssueCode.duplicateActionId`), and Android leaves out a button
+  of a remote payload without an id, whose presses could not be delivered.
 - New `LiveUpdateContent.color`: the accent color on both platforms.
   `IosLiveUpdateOptions.color` and `AndroidLiveUpdateOptions.color` take
   precedence on their platform.
@@ -116,6 +131,7 @@
   with a `LiveUpdateException` (also with `FakeLiveUpdates`) and changes
   nothing; before, an `end`
   reported `ended` and forgot the dismissal while the notification stayed.
+  The message does not quote the content, which may hold private data.
 - **Behavior change:** preparing the images of one call (the downloads of
   `LiveUpdateImage.network` and resizing) takes at most 8 seconds from when
   the call runs; a slower one fails the call with a `LiveUpdateException`,
@@ -128,12 +144,18 @@
   the file system, the asset bundle, the connection or the decoder came
   through as it was. The message names the image (a URL without its query,
   which can hold a signature) and the type of the error, not the error's
-  own message, which can hold the whole URL.
+  own message, which can hold the whole URL. The final content of
+  `LiveUpdate.end` is the exception: a picture of it that fails is left
+  out (debug builds say which), so the update still ends.
 - **Behavior change:** `toString()` of `LiveUpdate`, `LiveUpdateActionEvent`,
   `LiveUpdateTap` and `LiveUpdateToken` shows a short hash of the update id
   (such as `LiveUpdate(#1a2b3c4d)`) instead of the id: on Android the id of
   an update started with a key is the key, which may be your own id. The
   same id gives the same hash within one Flutter engine while it runs.
+  For the same reason, the messages of failed calls no longer name the
+  update, and on Android a `LiveUpdateException` has the Java exception's
+  class and text without its Java stack trace (debug builds print the
+  stack trace of an unexpected failure).
 - Android: `remove(key)` also ends a live update of that key that the
   system does not list (such as while notifications are turned off), and
   reports it ended; it leaves live updates started without a key alone.
@@ -167,19 +189,40 @@
   them listens any more. Presses made while the app is in the background
   go to the background handler, as before; the run they start also takes
   the presses that were waiting.
+- **Behavior change:** `onAction` and `LiveUpdate.actions` get no presses
+  inside the background action handler, which gets each press as its
+  argument; debug builds say so. Before, listening there (such as in code
+  the handler shares with the app) took the presses away from the app's
+  listener until the app listened again. In an app with more than one
+  Flutter engine, the last engine that starts listening gets the presses.
+- iOS: every URL of the plugin's scheme is handled by the plugin, also one
+  that is malformed. Before, such a URL could reach the app as a deep link,
+  so another app could open a route of the app with it.
+- Android: `AndroidScheduleOptions(window: Duration.zero)` is the shortest
+  window. Before, it asked for an exact alarm, which fails without the
+  permission: the update then did not show until the app opened.
+- Android: taps and buttons that open the app start its activity with
+  `FLAG_ACTIVITY_NEW_TASK`, as Android asks of notifications (before,
+  Android added it).
+- `dart run live_updates:create android --force` keeps the copy of a
+  changed layout in `android/app/live_updates_backup/`. Before, it was put
+  next to the layout in `res/layout`, where it stopped the next build.
 - Android: an activity that the system creates again from its saved state,
   such as after it stopped the app's process in the background, no longer
   reports the tap or the press of a button that opens the app that
   launched it a second time.
 - **Behavior change:** `LiveUpdate.states` first gives the current state,
   then each change, and does not repeat a state. It no longer misses a
-  change made between `start` (or `state()`) and the listen.
+  change made between `start` (or `state()`) and the listen. On Android,
+  where a key that starts again keeps its id, the update reports
+  `active` again and then its next changes.
 - **Behavior change:** `LiveUpdates.onStarted` no longer misses starts made
   before it is listened to, such as a scheduled or remote start while the
   app starts up: they reach the first listener, one at a time, and the ones
   it does not take because it stops or is paused stay kept for the next
-  one. Updates already running when the app started are still not
-  reported.
+  one. A kept start of an update that ended or was dismissed before then is
+  dropped, and on Android a key that starts again is reported again. Updates
+  already running when the app started are still not reported.
 - New `LiveUpdates.watchActive()`: the running live updates, first the
   current list and then the list again whenever one starts or ends,
   without missing a change made while it reads.

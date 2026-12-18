@@ -74,9 +74,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
-  // Handle foreground messages. onError receives live_updates payloads that
-  // could not be applied.
-  LiveUpdatesFcm.listen(onError: (e, _) => debugPrint('$e'));
+  // Handle foreground messages. A live_updates message that cannot be
+  // applied goes to onError, if given; without it, debug builds print it.
+  LiveUpdatesFcm.listen();
   runApp(const App());
 }
 ```

@@ -102,6 +102,14 @@ upward, oldest first.
 - **`IosLiveUpdateOptions.extra` and `extraImages`** are removed: move them
   to `LiveUpdateContent.extra` and `extraImages` (Android reads them too,
   for custom layouts).
+- **`AndroidLiveUpdateOptions.channelName`** is a `String?` that is `null`
+  by default: code that reads it handles `null`. Passing a name now also
+  renames an existing channel, so pass the name you want the user to see,
+  in their language, and again after the language changes.
+- **Empty keys:** `startOrUpdate`, `stateOf`, `find`, `remove`, `schedule`,
+  `findScheduled` and `cancelScheduled` throw an `ArgumentError` for an
+  empty key. Give every update a key that is not empty, such as
+  `'order-$id'`; a `LiveUpdateAction` needs an id that is not empty too.
 - **Android remote messages (optional):** send `live_updates_timestamp`
   (seconds) with each message so that late ones are dropped (see
   [Remote updates](../README.md#remote-updates)).

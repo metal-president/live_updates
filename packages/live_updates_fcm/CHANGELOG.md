@@ -19,9 +19,12 @@
   `updateId` for a live update started without a key) and that an
   installation ID a subscription already got is not repeated by
   `register()`.
-- Docs: `handleMessage()` says that on Android it throws a
-  `LiveUpdateException` for a message whose `live_updates_content` is not a
-  JSON object, which changes nothing.
+- **Behavior change:** on Android, `handleMessage()` and `handleData()`
+  throw a `LiveUpdateException` for a live_updates message that cannot be
+  applied (such as an unknown `live_updates_event`, no `live_updates_id`,
+  or `live_updates_content` that is missing or not a JSON object), which
+  changes nothing; `listen` passes the error to its `onError`. Before, most
+  of these returned `false` (handled by live_updates).
 
 ## 0.7.0
 

@@ -667,16 +667,69 @@ void main() {
       }),
       isTrue,
     );
-    // start and update need content.
-    expect(
-      await LiveUpdates.handleRemotePayload({
-        'live_updates_event': 'start',
+    expect(await LiveUpdates.handleRemotePayload({'other': 1}), isFalse);
+    expect(fake.callsTo('handleRemotePayload'), hasLength(4));
+  });
+
+  test('handleRemotePayload throws for a live_updates message it cannot '
+      'apply', () async {
+    for (final data in <Map<String, Object?>>[
+      // start and update need content.
+      {'live_updates_event': 'start', 'live_updates_id': 'order-1'},
+      {'live_updates_event': 'update', 'live_updates_id': 'order-1'},
+      // An event that is not start, update or end.
+      {
+        'live_updates_event': 'pause',
         'live_updates_id': 'order-1',
-      }),
+        'live_updates_content': '{"title":"x"}',
+      },
+      {'live_updates_event': '', 'live_updates_id': 'order-1'},
+      {'live_updates_event': null, 'live_updates_id': 'order-1'},
+      // No id.
+      {'live_updates_event': 'end'},
+      {'live_updates_event': 'end', 'live_updates_id': ''},
+    ]) {
+      await expectLater(
+        LiveUpdates.handleRemotePayload(data),
+        throwsA(
+          isA<LiveUpdateException>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('order-1')),
+          ),
+        ),
+        reason: '$data',
+      );
+    }
+    // Without live_updates_event it is not a live_updates message.
+    expect(
+      await LiveUpdates.handleRemotePayload({'live_updates_id': 'order-1'}),
       isFalse,
     );
-    expect(await LiveUpdates.handleRemotePayload({'other': 1}), isFalse);
-    expect(fake.callsTo('handleRemotePayload'), hasLength(5));
+  });
+
+  test('at most the latest 100 presses wait, none older than a day', () async {
+    var now = DateTime(2026, 12, 1, 12);
+    final timed = FakeLiveUpdates(clock: () => now)..install();
+    addTearDown(timed.uninstall);
+    final u = await LiveUpdates.start(_buttons);
+    timed.simulateAction(u.id, 'pause');
+    now = now.add(const Duration(days: 1, minutes: 1));
+    for (var i = 0; i < 120; i++) {
+      timed.simulateAction(u.id, 'cancel');
+    }
+    expect(timed.queuedActions, hasLength(100));
+    // The pause press is older than a day, and the first 20 cancel presses
+    // are beyond the limit.
+    expect(timed.queuedActions.every((p) => p.actionId == 'cancel'), isTrue);
+    expect(timed.queuedActions.first.id, 'fake-press-22');
+    // Also without a new press, one older than a day is not delivered.
+    now = now.add(const Duration(days: 1, minutes: 1));
+    final got = <LiveUpdateActionEvent>[];
+    LiveUpdates.onAction.listen(got.add);
+    await pumpEventQueue();
+    expect(got, isEmpty);
+    expect(timed.queuedActions, isEmpty);
   });
 
   test(
@@ -698,7 +751,6 @@ void main() {
       // Not a live_updates message: nothing is read.
       expect(
         await LiveUpdates.handleRemotePayload({
-          'live_updates_event': 'other',
           'live_updates_id': 'order-1',
           'live_updates_content': 'oops',
         }),

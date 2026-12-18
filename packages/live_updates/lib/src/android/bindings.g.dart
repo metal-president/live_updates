@@ -1780,10 +1780,12 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
 
   /// from: `static public boolean handleRemotePayload(java.lang.String json)`
   ///
-  /// Applies a remote payload, e.g. an FCM data message. Keys: {@code
-  /// live_updates_event} (start, update or end), {@code live_updates_id} and
-  /// {@code live_updates_content} (content JSON). Returns {@code false} when the
-  /// payload is not a live_updates message.
+  /// Applies a remote payload, e.g. an FCM data message. Keys: {@code live_updates_event} (start,
+  /// update or end), {@code live_updates_id} and {@code live_updates_content} (content JSON).
+  /// Returns {@code false} when the payload is not a live_updates message (no {@code
+  /// live_updates_event}); throws JSONException for a live_updates message it cannot apply
+  /// (an unknown event, no id, start or update without content, content that is not a JSON
+  /// object), without quoting the payload.
   static core$_.bool handleRemotePayload(jni$_.JString json) {
     final _$$classRef = _class.reference;
     final _$json = json.reference;

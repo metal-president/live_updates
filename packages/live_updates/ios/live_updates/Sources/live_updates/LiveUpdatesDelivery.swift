@@ -522,6 +522,12 @@ extension LiveUpdatesBridge {
   private static var actionEngine: Int64 = 0
   /// The most queued presses of buttons that open the app, per activity.
   private static let maxOpenAppPresses = 5
+  /// The most queued presses, the latest kept (as on Android), so that
+  /// presses nothing takes (no background handler, a paused listener) do not
+  /// pile up.
+  static let maxQueuedPresses = 100
+  /// How long a queued press waits at most (as on Android).
+  private static let maxPressAge: TimeInterval = 24 * 60 * 60
   /// How long a press of a button that opens the app may wait for a Dart
   /// listener before `diagnose()` reports it.
   static let openAppPressWait: TimeInterval = 10
@@ -608,6 +614,23 @@ extension LiveUpdatesBridge {
     else { return nil }
     let at = (fields["at"] as? NSNumber)?.doubleValue ?? 0
     return (activity, fields["openApp"] as? Bool ?? false, at / 1000)
+  }
+
+  /// The latest `maxQueuedPresses` of `presses`, in order: applied as a new
+  /// press comes, not to presses handed back.
+  static func latestPresses(_ presses: [String]) -> [String] {
+    Array(presses.suffix(maxQueuedPresses))
+  }
+
+  /// The presses of `presses` (in order) made at most a day before `now`.
+  /// Presses without a time, with one after `now` (the device clock was set
+  /// back) or not readable stay.
+  static func recentPresses(_ presses: [String], now: Date) -> [String] {
+    let oldest = now.timeIntervalSince1970 - maxPressAge
+    return presses.filter {
+      guard let at = (pressFields($0)?["at"] as? NSNumber)?.doubleValue else { return true }
+      return at / 1000 >= oldest
+    }
   }
 
   /// A press stored by a version before 0.8.0 (`"<activity id>\n<action
@@ -707,7 +730,7 @@ extension LiveUpdatesBridge {
       let dropped = Set(ofActivity.dropLast(maxOpenAppPresses))
       pending.removeAll { dropped.contains($0) }
     }
-    pendingActions = pending
+    pendingActions = latestPresses(pending)
     drainActions()
     if openApp {
       DispatchQueue.main.asyncAfter(deadline: .now() + openAppPressWait) {

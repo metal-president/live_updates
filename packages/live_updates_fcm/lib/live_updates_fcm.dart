@@ -32,8 +32,9 @@ abstract final class LiveUpdatesFcm {
   /// was handled. Safe to call from a background message handler.
   ///
   /// On Android, throws a [LiveUpdateException] for a live_updates message
-  /// whose `live_updates_content` is not a JSON object, which changes
-  /// nothing (see [LiveUpdates.handleRemotePayload]).
+  /// it cannot apply (such as an unknown event, a missing id or content that
+  /// is not a JSON object), which changes nothing (see
+  /// [LiveUpdates.handleRemotePayload]).
   static Future<bool> handleMessage(RemoteMessage message) =>
       handleData(message.data);
 

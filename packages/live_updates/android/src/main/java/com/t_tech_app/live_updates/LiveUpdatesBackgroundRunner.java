@@ -126,6 +126,20 @@ final class LiveUpdatesBackgroundRunner {
     return Math.min(TIMEOUT_MS, pending.earliestDeadline() - now);
   }
 
+  /**
+   * Whether a run that stopped starts again, after {@code restarts} in a row: when the handler
+   * {@code finished}, for presses still {@code queued}; after a timeout, only for presses no run
+   * took ({@code untaken}); not when the engine could not start. A press the run took and did not
+   * finish waits for a later run: one started now would no longer have the receiver of the press
+   * keeping the app running, and a run the system stops still counts as one of the press's runs.
+   */
+  static boolean runsAgain(
+      int restarts, boolean finished, boolean timedOut, boolean queued, boolean untaken) {
+    if (restarts >= MAX_RESTARTS) return false;
+    if (finished) return queued;
+    return timedOut && untaken;
+  }
+
   /** Called from Dart when the handler finished. */
   static void finish() {
     int run = runs.get();
@@ -154,10 +168,12 @@ final class LiveUpdatesBackgroundRunner {
     if (e != null) e.destroy();
     LiveUpdatesBridge.requeueActionsInFlight();
     boolean restart =
-        restarts < MAX_RESTARTS
-            && (finished
-                ? LiveUpdatesBridge.hasQueuedBackgroundActions()
-                : timedOut && LiveUpdatesBridge.hasUntakenBackgroundActions());
+        runsAgain(
+            restarts,
+            finished,
+            timedOut,
+            LiveUpdatesBridge.hasQueuedBackgroundActions(),
+            LiveUpdatesBridge.hasUntakenBackgroundActions());
     if (restart) {
       // The other presses were taken: handled, or queued again for a later run.
       pending.finishExcept(LiveUpdatesBridge.untakenBackgroundActionIds());

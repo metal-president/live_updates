@@ -38,6 +38,13 @@ struct ContentStateDecodingTests {
     #expect(state.steps?.current == 0)
   }
 
+  @Test func progressFromAPushIsKeptBetweenZeroAndOne() throws {
+    #expect(try decode(#"{"title":"T","progress":60}"#).progress == 1)
+    #expect(try decode(#"{"title":"T","progress":-1}"#).progress == 0)
+    #expect(try decode(#"{"title":"T","progress":0.25}"#).progress == 0.25)
+    #expect(try decode(#"{"title":"T"}"#).progress == nil)
+  }
+
   @Test func aMalformedJourneyIsLeftOut() throws {
     let state = try decode(#"{"title":"T","journey":{"from":1}}"#)
     #expect(state.journey == nil)
@@ -666,6 +673,27 @@ struct PressRoutingTests {
     #expect(!LiveUpdatesBridge.runsAgain(timedOut: true))
     // After the handler finished, a run starts again for any press left.
     #expect(LiveUpdatesBridge.runsAgain(timedOut: false))
+    LiveUpdatesBridge.pendingActions = []
+    #expect(!LiveUpdatesBridge.runsAgain(timedOut: false))
+  }
+
+  @Test func atMostTheLatestPressesWaitAndNoneOlderThanADay() throws {
+    let now = Date()
+    let presses = (0..<(LiveUpdatesBridge.maxQueuedPresses + 50)).map {
+      press("u", "p\($0)", at: now)
+    }
+    #expect(
+      LiveUpdatesBridge.latestPresses(presses)
+        == Array(presses.suffix(LiveUpdatesBridge.maxQueuedPresses)))
+    let old = press("u", "old", at: now.addingTimeInterval(-24 * 3600 - 1))
+    let day = press("u", "day", at: now.addingTimeInterval(-24 * 3600 + 1))
+    // Not readable as a press: kept as it is.
+    let other = "u\nx"
+    #expect(LiveUpdatesBridge.recentPresses([old, day, other], now: now) == [day, other])
+    // Older ones are not read from the queue, also without a new press.
+    LiveUpdatesBridge.pendingActions = [old, day]
+    #expect(LiveUpdatesBridge.pendingActions == [day])
+    LiveUpdatesBridge.pendingActions = []
   }
 
   @Test func intentsWaitForTheRunThatTakesTheirPress() throws {

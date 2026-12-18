@@ -279,6 +279,11 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   final _openAppPresses = <String>{};
   // How many of them wait per update, as on both platforms.
   static const _maxOpenAppPresses = 5;
+
+  /// The most presses that wait, and for how long at most (as on both
+  /// platforms).
+  static const _maxQueuedPresses = 100;
+  static const _maxPressAge = Duration(days: 1);
   // Updates with a new open-app press, whose oldest waiting ones go after
   // the next delivery.
   final _trimOpenAppPressesOf = <String>{};
@@ -364,9 +369,10 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// that open the app ([LiveUpdateAction.opensApp]), presses that wait for
   /// a paused listener (such as an `await for` loop busy with the previous
   /// press), and others while no background action handler was registered.
-  /// Each goes to the first listener that takes it.
+  /// Each goes to the first listener that takes it. As on a device, at most
+  /// the latest 100 wait, none longer than a day.
   List<LiveUpdateActionEvent> get queuedActions =>
-      List.unmodifiable(_queuedActions);
+      List.unmodifiable(_queuedActions.where((p) => !_isStale(p)));
 
   /// Button presses that the background action handler would have run,
   /// because no listener took them, oldest first.
@@ -453,6 +459,15 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     );
     // After the presses that wait, in order.
     _queuedActions.add(press);
+    // Not while a delivery loop walks the queue: it drops them after.
+    if (!_deliveringActions) {
+      _dropStalePresses();
+      // The latest ones, as on both platforms when a press comes (not when
+      // presses are handed back).
+      while (_queuedActions.length > _maxQueuedPresses) {
+        _openAppPresses.remove(_queuedActions.removeAt(0).id);
+      }
+    }
     if (action.opensApp) {
       _openAppPresses.add(press.id);
       // Only the latest few of an update wait, as on both platforms: the
@@ -788,33 +803,41 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   @override
   Future<LiveUpdateTap?> launchTap() async => _launchTap;
 
-  /// Recorded, and returns whether [data] is a live_updates message, as
-  /// Android does: a `live_updates_id` and a `live_updates_event` of `end`,
-  /// or of `start` or `update` with a `live_updates_content`. As on Android,
-  /// it throws a [LiveUpdateException] for such a message whose
-  /// `live_updates_content` (also a `null` one) is not a JSON object. It
-  /// does not change the fake's live updates: use [simulateRemoteStart] or
-  /// the [LiveUpdate] methods for that.
+  /// Recorded, and returns whether [data] is a live_updates message (one
+  /// with a `live_updates_event`), as Android does. As on Android, it throws
+  /// a [LiveUpdateException] for such a message that cannot be applied: an
+  /// event other than `start`, `update` or `end`, no `live_updates_id`,
+  /// `start` or `update` without `live_updates_content`, or content (also
+  /// a `null` one) that is not a JSON object. It does not change the fake's
+  /// live updates: use [simulateRemoteStart] or the [LiveUpdate] methods
+  /// for that.
   @override
   Future<bool> handleRemotePayload(Map<String, Object?> data) async {
     _record('handleRemotePayload', {'data': Map.of(data)});
-    // Android reads both as text.
-    final id = '${data['live_updates_id'] ?? ''}';
-    if (id.isEmpty) return false;
-    // Android reads a null value as the text "null".
-    final hasContent = data.containsKey('live_updates_content');
-    final handled = switch ('${data['live_updates_event'] ?? ''}') {
-      'start' || 'update' => hasContent,
-      'end' => true,
-      _ => false,
-    };
-    // As on Android: such content fails the message, which changes nothing.
-    if (handled && hasContent && !_isJsonObject(data['live_updates_content'])) {
+    // Without live_updates_event it is not a live_updates message.
+    if (!data.containsKey('live_updates_event')) return false;
+    // As on Android, a live_updates message that cannot be applied fails,
+    // changes nothing, and the error does not quote it. Android reads the
+    // values as text (a null value as the text "null").
+    final event = '${data['live_updates_event']}';
+    if (event != 'start' && event != 'update' && event != 'end') {
+      throw const LiveUpdateException(
+        'live_updates_event is not start, update or end',
+      );
+    }
+    if ('${data['live_updates_id'] ?? ''}'.isEmpty) {
+      throw const LiveUpdateException('live_updates_id is missing');
+    }
+    if (!data.containsKey('live_updates_content')) {
+      if (event == 'end') return true;
+      throw const LiveUpdateException('live_updates_content is missing');
+    }
+    if (!_isJsonObject(data['live_updates_content'])) {
       throw const LiveUpdateException(
         'live_updates_content is not a JSON object',
       );
     }
-    return handled;
+    return true;
   }
 
   /// Whether remote [content] is a JSON object (a map, or its text).
@@ -978,12 +1001,16 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   /// comes after the rest.
   void _deliverQueuedActions() {
     if (_deliveringActions) return; // The running loop gets to it.
+    _dropStalePresses();
     _deliveringActions = true;
     try {
       var i = 0;
       while (i < _queuedActions.length) {
         final press = _queuedActions[i];
-        if (_takes(press.updateId)) {
+        if (_isStale(press)) {
+          _queuedActions.removeAt(i);
+          _openAppPresses.remove(press.id);
+        } else if (_takes(press.updateId)) {
           _queuedActions.removeAt(i);
           _openAppPresses.remove(press.id);
           _takenPresses.add(press.id);
@@ -1000,8 +1027,22 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     } finally {
       _deliveringActions = false;
       _keepLatestOpenAppPresses();
+      _dropStalePresses();
     }
   }
+
+  /// Drops the waiting presses older than a day, as both platforms do.
+  void _dropStalePresses() {
+    _queuedActions.removeWhere((p) {
+      final stale = _isStale(p);
+      if (stale) _openAppPresses.remove(p.id);
+      return stale;
+    });
+  }
+
+  /// Whether [press] waited longer than a day.
+  bool _isStale(LiveUpdateActionEvent press) =>
+      press.pressedAt.isBefore(_clock().subtract(_maxPressAge));
 
   /// Drops the oldest waiting presses of buttons that open the app beyond
   /// the most, for the updates with a new one (as both platforms do when

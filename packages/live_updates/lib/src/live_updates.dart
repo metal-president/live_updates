@@ -953,8 +953,11 @@ abstract final class LiveUpdates {
   /// once the app or the user changed the update since. Only the server's
   /// times are compared. A dropped message still returns `true`.
   ///
-  /// On Android, throws a [LiveUpdateException] when
-  /// `live_updates_content` is not a JSON object; nothing changes then.
+  /// A payload without `live_updates_event` is not a live_updates message.
+  /// On Android, a live_updates message that cannot be applied throws a
+  /// [LiveUpdateException] and changes nothing: an event other than `start`,
+  /// `update` or `end`, no `live_updates_id`, `start` or `update` without
+  /// `live_updates_content`, or content that is not a JSON object.
   static Future<bool> handleRemotePayload(Map<String, Object?> data) =>
       _platform.handleRemotePayload(data);
 }

@@ -220,6 +220,18 @@ void main() {
       {'label': 'Steps', 'type': 'integer', 'value': 1},
     ]);
     expect(jsonEncode(json), isA<String>());
+    for (final score in [
+      double.nan,
+      double.infinity,
+      double.negativeInfinity,
+    ]) {
+      final scored = LiveUpdateContent(
+        title: 't',
+        ios: IosLiveUpdateOptions(relevanceScore: score),
+      ).toJson();
+      expect(scored.containsKey('relevanceScore'), isFalse);
+      expect(jsonEncode(scored), isA<String>());
+    }
   });
 
   test('timers are sent as seconds since 1970', () {

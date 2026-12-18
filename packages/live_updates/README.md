@@ -418,6 +418,11 @@ pass the events on in your app if several parts need them (a router and
 analytics, for example). `launchTap()`, `active()` and `watchActive()` give
 the same answer wherever they are called.
 
+On iOS, in an app with more than one Flutter engine (Flutter added to an
+existing app), taps and presses of `opensApp` buttons reach the plugin
+through the first engine that registers it: keep that engine while the app
+runs. An engine created after it was destroyed does not bring them back.
+
 ### When the app is closed
 
 Live updates keep showing after the user closes the app, for example by
@@ -664,7 +669,9 @@ const LiveUpdateContent(
 ```
 
 Images are scaled to `maxDimension` pixels (default 256), stored as PNG and
-reused when identical; files unused for a day are cleaned up. The images of
+reused when identical; files unused for a day are cleaned up. Beyond 200
+files, the ones used least recently go first, but not those used within 12
+hours (the longest a live update shows by default) or needed by a schedule. The images of
 one call have 8 seconds, downloads and scaling together (a URL used twice
 is downloaded once): a slower download fails the call, so that calls made
 after it keep their order. Download from a slow source yourself and pass
@@ -877,6 +884,8 @@ Where a press is delivered:
   the latest 5 presses of an update wait; they are dropped when the update
   is no longer shown and by `endAll`. In debug builds a warning is logged
   when one waits for 10 seconds, and `diagnose()` reports waiting presses.
+- At most the latest 100 presses wait in all (for a listener or the
+  background handler), none longer than a day: older ones are dropped.
 - `LiveUpdate.actions` receives only that update's presses; presses of other
   updates go to `onAction` or the background handler.
 - Give each button of a content its own `id`, which must not be empty:

@@ -288,12 +288,15 @@ public final class LiveUpdatesBridge {
     for (ResultListener l : listeners) l.onResult(granted);
   }
 
-  /** Whether the user turned off the channel the content posts to. */
-  private static boolean channelBlocked(Context c, String json) {
+  /**
+   * Whether the user turned off the channel the content posts to ({@code remote}: from a remote
+   * payload, see {@link #channelId}).
+   */
+  private static boolean channelBlocked(Context c, String json, boolean remote) {
     if (Build.VERSION.SDK_INT < 26) return false;
     String channelId = DEFAULT_CHANNEL;
     try {
-      channelId = new JSONObject(json).optString("channelId", DEFAULT_CHANNEL);
+      channelId = channelId(c, new JSONObject(json), remote);
     } catch (JSONException e) {
       // Reported by post().
     }
@@ -372,8 +375,16 @@ public final class LiveUpdatesBridge {
   /** Why nothing posted with {@code json} could be shown, or {@code null}. */
   @Nullable
   private static String notShowableReason(Context c, String json) {
+    return notShowableReason(c, json, false);
+  }
+
+  /** As above; {@code remote}: {@code json} comes from a remote payload. */
+  @Nullable
+  private static String notShowableReason(Context c, String json, boolean remote) {
     if (!manager(c).areNotificationsEnabled()) return "Notifications are turned off for this app";
-    if (channelBlocked(c, json)) return "The notification channel of this live update is turned off";
+    if (channelBlocked(c, json, remote)) {
+      return "The notification channel of this live update is turned off";
+    }
     return null;
   }
 
@@ -542,6 +553,15 @@ public final class LiveUpdatesBridge {
 
   /** The most queued presses of buttons that open the app, per update. */
   private static final int MAX_OPEN_APP_PRESSES = 5;
+
+  /**
+   * The most queued presses, the latest kept (as on iOS), so that presses nothing takes (no
+   * background handler, a paused listener) do not pile up.
+   */
+  static final int MAX_QUEUED_PRESSES = 100;
+
+  /** How long a queued press waits at most (as on iOS). */
+  private static final long MAX_PRESS_AGE_MS = 24L * 60 * 60 * 1000;
 
   /**
    * How long a press of a button that opens the app may wait for a Dart listener before {@code
@@ -777,6 +797,10 @@ public final class LiveUpdatesBridge {
       pending.add(press);
       // Only the latest few of an update: older ones are stale.
       if (openApp) keepLatestOpenAppPresses(pending, updateId);
+      if (pending.size() > MAX_QUEUED_PRESSES) {
+        pending =
+            new ArrayList<>(pending.subList(pending.size() - MAX_QUEUED_PRESSES, pending.size()));
+      }
       writePendingActions(c, pending);
       // Not for one that waits for Dart (it opens the app, or a paused listener holds it).
       dispatcher = forBackground(press) ? prefs(c).getLong(PREF_BG_DISPATCHER, 0) : 0;
@@ -792,6 +816,18 @@ public final class LiveUpdatesBridge {
   private static boolean isOpenAppPress(JSONObject press, @Nullable String updateId) {
     return press.optBoolean("openApp", false)
         && (updateId == null || updateId.equals(press.optString("update")));
+  }
+
+  /**
+   * The presses of {@code pending} made at most a day before {@code now} (epoch ms), in order.
+   * Presses without a time, or with one after {@code now} (the device clock was set back), stay.
+   */
+  static List<JSONObject> recentPresses(List<JSONObject> pending, long now) {
+    List<JSONObject> recent = new ArrayList<>();
+    for (JSONObject p : pending) {
+      if (!p.has("at") || p.optLong("at", now) >= now - MAX_PRESS_AGE_MS) recent.add(p);
+    }
+    return recent;
   }
 
   /** Drops the oldest presses of buttons that open the app of {@code updateId} beyond the most. */
@@ -1082,7 +1118,8 @@ public final class LiveUpdatesBridge {
       inFlightRecovered = true;
       requeueActionsInFlight(c);
     }
-    return readPresses(c, PREF_PENDING_ACTIONS);
+    // Older ones are left out here, so none is delivered or run, and dropped at the next write.
+    return recentPresses(readPresses(c, PREF_PENDING_ACTIONS), System.currentTimeMillis());
   }
 
   /**
@@ -1277,8 +1314,8 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * The timeout (epoch ms, see DismissReceiver) of the update {@code id} as posted last in this
-   * process, while its removal token is stored. Guarded by {@link #actionLock}.
+   * The timeout (time since boot, see DismissReceiver) of the update {@code id} as posted last in
+   * this process, while its removal token is stored. Guarded by {@link #actionLock}.
    */
   private static final Map<String, Long> removalDeadlines = new HashMap<>();
 
@@ -1293,28 +1330,29 @@ public final class LiveUpdatesBridge {
    * swipe cannot be told from the timeout: one reported after such a post is ignored, and the
    * receiver counts one reported from then on as the timeout.
    */
-  private static String removalToken(Context c, String id, long now) {
+  private static String removalToken(Context c, String id, long elapsedNow) {
     synchronized (actionLock) {
       String stored = readObject(prefs(c), PREF_REMOVAL_TOKENS).optString(id, "");
       Long deadline = removalDeadlines.get(id);
       boolean timedOut =
           deadline != null
               && deadline > 0
-              && now >= deadline - LiveUpdatesDismissReceiver.DEADLINE_SLACK_MS;
+              && elapsedNow >= deadline - LiveUpdatesDismissReceiver.DEADLINE_SLACK_MS;
       return stored.isEmpty() || timedOut ? UUID.randomUUID().toString() : stored;
     }
   }
 
   /**
    * Stores the token of the update {@code id} about to be posted, at once (commit), and its
-   * timeout ({@code deadline}, or 0): a removal whose token is not stored is not counted. Tokens
+   * timeout ({@code elapsedDeadline}: time since boot, or 0): a removal whose token is not stored is not counted. Tokens
    * of updates removed without a broadcast (for example after a reboot) are dropped once there are
    * many, the oldest first: not sooner, as a swipe is reported a moment after the update is no
    * longer listed.
    */
-  private static void storeRemovalToken(Context c, String id, String token, long deadline) {
+  private static void storeRemovalToken(
+      Context c, String id, String token, long elapsedDeadline) {
     synchronized (actionLock) {
-      removalDeadlines.put(id, deadline);
+      removalDeadlines.put(id, elapsedDeadline);
       JSONObject tokens = readObject(prefs(c), PREF_REMOVAL_TOKENS);
       if (token.equals(tokens.optString(id, ""))) return;
       tokens.remove(id);
@@ -1832,8 +1870,23 @@ public final class LiveUpdatesBridge {
     return imageDir(c);
   }
 
+  /**
+   * Outside the cache, which the system may clear while a shown or scheduled update still needs an
+   * image, and outside backups (Dart removes the files it no longer needs).
+   */
   private static java.io.File imageDir(Context c) {
-    return new java.io.File(c.getCacheDir(), "live_updates");
+    return new java.io.File(c.getNoBackupFilesDir(), "live_updates");
+  }
+
+  /**
+   * The image file {@code name}: in {@link #imageDir}, else in the cache, where versions before
+   * 0.8.0 stored images (content scheduled by such a version still names them), if it is there.
+   */
+  static java.io.File imageFile(Context c, String name) {
+    java.io.File file = new java.io.File(imageDir(c), name);
+    if (file.exists()) return file;
+    java.io.File old = new java.io.File(new java.io.File(c.getCacheDir(), "live_updates"), name);
+    return old.exists() ? old : file;
   }
 
   /** Ids of live updates currently shown. */
@@ -1890,10 +1943,12 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Applies a remote payload, e.g. an FCM data message. Keys: {@code
-   * live_updates_event} (start, update or end), {@code live_updates_id} and
-   * {@code live_updates_content} (content JSON). Returns {@code false} when the
-   * payload is not a live_updates message.
+   * Applies a remote payload, e.g. an FCM data message. Keys: {@code live_updates_event} (start,
+   * update or end), {@code live_updates_id} and {@code live_updates_content} (content JSON).
+   * Returns {@code false} when the payload is not a live_updates message (no {@code
+   * live_updates_event}); throws {@link JSONException} for a live_updates message it cannot apply
+   * (an unknown event, no id, start or update without content, content that is not a JSON
+   * object), without quoting the payload.
    */
   public static boolean handleRemotePayload(@NonNull String json) throws JSONException {
     synchronized (stateLock) {
@@ -1903,12 +1958,20 @@ public final class LiveUpdatesBridge {
 
   private static boolean handleRemotePayloadLocked(String json) throws JSONException {
     JSONObject data = new JSONObject(json);
+    if (!data.has("live_updates_event")) return false;
+    // A live_updates message that cannot be applied fails, so a server's mistake shows up. The
+    // errors do not quote the payload.
     String event = data.optString("live_updates_event", "");
-    String id = data.optString("live_updates_id", "");
-    if (event.isEmpty() || id.isEmpty()) return false;
+    if (!event.equals("start") && !event.equals("update") && !event.equals("end")) {
+      throw new JSONException("live_updates_event is not start, update or end");
+    }
+    // optString reads a null as the text "null".
+    String id = data.isNull("live_updates_id") ? "" : data.optString("live_updates_id", "");
+    if (id.isEmpty()) throw new JSONException("live_updates_id is missing");
     String content = data.has("live_updates_content") ? data.getString("live_updates_content") : null;
-    if (content == null && (event.equals("start") || event.equals("update"))) return false;
-    if (!event.equals("start") && !event.equals("update") && !event.equals("end")) return false;
+    if (content == null && !event.equals("end")) {
+      throw new JSONException("live_updates_content is missing");
+    }
     // Read before anything changes: content that is not a JSON object fails the payload and
     // changes nothing (no dismissal forgotten, no push time noted, nothing reported). The error
     // does not quote the content, which can hold private data and reaches logs.
@@ -1936,7 +1999,7 @@ public final class LiveUpdatesBridge {
           JSONObject early = takeEarlyUpdate(c, id);
           // Nothing could be shown: post nothing, so nothing is reported
           // started (as for local starts and schedules).
-          String reason = notShowableReason(c, content);
+          String reason = notShowableReason(c, content, true);
           if (reason != null) {
             Log.w(LOG_TAG, "A remote live update was not shown: " + reason);
             return true;
@@ -1946,7 +2009,7 @@ public final class LiveUpdatesBridge {
           post(id, remoteContent(c, content), true);
           if (sent != null && early != null && early.optLong("t") > sent) {
             String later = optString(early, "c");
-            if (later != null && notShowableReason(c, later) == null) {
+            if (later != null && notShowableReason(c, later, true) == null) {
               post(id, remoteContent(c, later), true);
               pushApplied(c, id, early.optLong("t"));
             }
@@ -2891,14 +2954,19 @@ public final class LiveUpdatesBridge {
       if (end > now && (timeout <= 0 || left < timeout)) timeout = left;
     }
     long deadline = 0;
+    long elapsedDeadline = 0;
+    long elapsedNow = SystemClock.elapsedRealtime();
     if (timeout > 0 && Build.VERSION.SDK_INT >= 26) {
       b.setTimeoutAfter(timeout);
       deadline = now + timeout;
+      // The system counts the timeout in time since boot.
+      elapsedDeadline = elapsedNow + timeout;
     }
-    String removalToken = removalToken(c, id, now);
+    String removalToken = removalToken(c, id, elapsedNow);
     // Before the post: a removal of what is posted always finds its token.
-    storeRemovalToken(c, id, removalToken, deadline);
-    b.setDeleteIntent(LiveUpdatesDismissReceiver.intent(c, id, deadline, removalToken));
+    storeRemovalToken(c, id, removalToken, elapsedDeadline);
+    b.setDeleteIntent(
+        LiveUpdatesDismissReceiver.intent(c, id, deadline, elapsedDeadline, removalToken));
     android.os.Bundle extras = new android.os.Bundle();
     if (marked) extras.putBoolean(EXTRA_KEYED, true);
     if (stale) extras.putBoolean(EXTRA_STALE, true);
@@ -3121,8 +3189,23 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Remote payloads may only use the default channel or channels that already
-   * exist, so a server cannot create arbitrary channels on the device. A new channel gets the
+   * The channel {@code content} posts to: its {@code channelId}, else the default one. Remote
+   * payloads ({@code remote}) may only use the default channel or channels that already exist, so
+   * a server cannot create arbitrary channels on the device: the default one instead.
+   */
+  @RequiresApi(26)
+  private static String channelId(Context c, JSONObject content, boolean remote) {
+    String channelId = content.optString("channelId", DEFAULT_CHANNEL);
+    if (remote
+        && !channelId.equals(DEFAULT_CHANNEL)
+        && manager(c).getNotificationChannel(channelId) == null) {
+      return DEFAULT_CHANNEL;
+    }
+    return channelId;
+  }
+
+  /**
+   * Remote payloads post to {@link #channelId}. A new channel gets the
    * {@code channelName} of local content, else "Live updates"; {@link #nameChannel} renames it.
    *
    * <p>{@code ended}: final content of an ended update, no longer ongoing or promoted (its public
@@ -3137,13 +3220,8 @@ public final class LiveUpdatesBridge {
       @Nullable PendingIntent tap) {
     Notification.Builder b;
     if (Build.VERSION.SDK_INT >= 26) {
-      String channelId = content.optString("channelId", DEFAULT_CHANNEL);
+      String channelId = channelId(c, content, remote);
       NotificationManager manager = manager(c);
-      if (remote
-          && !channelId.equals(DEFAULT_CHANNEL)
-          && manager.getNotificationChannel(channelId) == null) {
-        channelId = DEFAULT_CHANNEL;
-      }
       if (manager.getNotificationChannel(channelId) == null) {
         String name = remote ? null : channelName(content);
         manager.createNotificationChannel(
@@ -3175,7 +3253,7 @@ public final class LiveUpdatesBridge {
     String image = optString(content, "image");
     if (custom == null && image != null && !image.contains("/")) {
       android.graphics.Bitmap bitmap =
-          LiveUpdatesCustomLayout.decode(new java.io.File(imageDir(c), image).getPath());
+          LiveUpdatesCustomLayout.decode(imageFile(c, image).getPath());
       if (bitmap != null && "circle".equals(optString(content, "imageShape"))) {
         bitmap = circleBitmap(bitmap);
       }

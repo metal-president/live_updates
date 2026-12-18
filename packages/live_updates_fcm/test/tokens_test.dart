@@ -112,7 +112,14 @@ void main() {
   );
 
   test('toString does not reveal the token', () {
-    expect(_activity.toString(), isNot(contains('bb')));
+    // A value that the short hexadecimal hash shown instead cannot contain.
+    const token = LiveUpdateToken(
+      type: LiveUpdateTokenType.activity,
+      value: 'secret-token',
+      updateId: 'a2',
+      key: 'order-2',
+    );
+    expect(token.toString(), isNot(contains('secret-token')));
   });
 
   test('cancelling stops listening to the iOS tokens', () async {

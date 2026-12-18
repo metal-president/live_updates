@@ -228,4 +228,5 @@ problems before that.
 
 `handleRemotePayload` only reports whether the data is a live_updates
 message, as Android does (iOS always returns `false`), without applying
-it.
+it. As on Android, it throws a `LiveUpdateException` for a message whose
+`live_updates_content` is not a JSON object.

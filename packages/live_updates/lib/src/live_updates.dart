@@ -132,11 +132,11 @@ final class LiveUpdate {
   /// handler.
   Stream<LiveUpdateActionEvent> get actions => _platform.actions(updateId: id);
 
-  /// Per-activity APNs push tokens (iOS only, empty elsewhere). A new
-  /// listener first receives the current token, if one is known. Requires
-  /// starting with [LiveUpdatePush.token]. The stream is done once the update
-  /// ends or is dismissed. [LiveUpdates.tokens] has the tokens of every
-  /// update in one stream.
+  /// Per-activity APNs push tokens (iOS only; elsewhere the stream is empty
+  /// and done at once). A new listener first receives the current token, if
+  /// one is known. Requires starting with [LiveUpdatePush.token]. The
+  /// stream is done once the update ends or is dismissed.
+  /// [LiveUpdates.tokens] has the tokens of every update in one stream.
   Stream<LiveUpdatePushToken> get pushTokens => Stream.multi((controller) {
     late final StreamSubscription<Object?> tokens;
     late final StreamSubscription<Object?> ends;
@@ -901,6 +901,9 @@ abstract final class LiveUpdates {
   /// same id is dropped, and so is one sent in the same second or before
   /// once the app or the user changed the update since. Only the server's
   /// times are compared. A dropped message still returns `true`.
+  ///
+  /// On Android, throws a [LiveUpdateException] when
+  /// `live_updates_content` is not a JSON object; nothing changes then.
   static Future<bool> handleRemotePayload(Map<String, Object?> data) =>
       _platform.handleRemotePayload(data);
 }

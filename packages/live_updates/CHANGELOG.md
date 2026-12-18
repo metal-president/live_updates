@@ -111,18 +111,24 @@
   scheduled Live Activity, not the one it replaces.
 - **Behavior change:** Android: a remote `end` no longer forgets that the
   user dismissed the update's key, as on iOS: `startOrUpdate` with that key
-  still shows nothing (a remote `start` shows it again). A remote `start`
-  or `end` whose `live_updates_content` is not valid JSON changes nothing;
-  before, an `end` reported `ended` and forgot the dismissal while the
-  notification stayed.
+  still shows nothing (a remote `start` shows it again). A remote `start`,
+  `update` or `end` whose `live_updates_content` is not a JSON object fails
+  with a `LiveUpdateException` (also with `FakeLiveUpdates`) and changes
+  nothing; before, an `end`
+  reported `ended` and forgot the dismissal while the notification stayed.
 - **Behavior change:** preparing the images of one call (the downloads of
   `LiveUpdateImage.network` and resizing) takes at most 8 seconds from when
   the call runs; a slower one fails the call with a `LiveUpdateException`,
   so a call made after it no longer runs first. Before, each step of a
   download could take 15 seconds. A URL used twice in one call (such as the
-  same logo for `image` and the ended image) is downloaded once, and
-  download errors show the URL without its query, which can hold a
-  signature.
+  same logo for `image` and the ended image) is downloaded once.
+- **Behavior change:** an image that cannot be read, downloaded, decoded or
+  stored (a missing file or asset, a lost connection, bytes that are not an
+  image) fails the call with a `LiveUpdateException`. Before, the error of
+  the file system, the asset bundle, the connection or the decoder came
+  through as it was. The message names the image (a URL without its query,
+  which can hold a signature) and the type of the error, not the error's
+  own message, which can hold the whole URL.
 - **Behavior change:** `toString()` of `LiveUpdate`, `LiveUpdateActionEvent`,
   `LiveUpdateTap` and `LiveUpdateToken` shows a short hash of the update id
   (such as `LiveUpdate(#1a2b3c4d)`) instead of the id: on Android the id of

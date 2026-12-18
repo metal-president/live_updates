@@ -13,19 +13,22 @@ Register the tokens from `LiveUpdatesFcm.tokens()` (see the
 | --- | --- | --- |
 | `fcmInstallationId` | device | Every message (`message.fid`) |
 | `pushToStart` | device (iOS) | Starting a Live Activity remotely |
-| `activity` | device + `key` (iOS) | Updating or ending that Live Activity |
+| `activity` | device + `key`, or `updateId` without a key (iOS) | Updating or ending that Live Activity |
 
 Use your own id as the key, such as an order number: pass it to
 `LiveUpdates.startOrUpdate(key, ...)` in the app, or set it when starting
 remotely. Activity tokens arrive with that `key`, so the server can address
-the update by the same id on both platforms. Keys appear in notification data
-and push payloads, so do not use secrets as keys.
+the update by the same id on both platforms. A token of an update started
+without a key has no `key`: store it by its `updateId`. Keys appear in
+notification data and push payloads, so do not use secrets as keys.
 
 The app reports tokens and keys itself, so a modified app can report any key.
 On the server:
 
 - Accept tokens only over an authenticated connection, and store them per
-  user, device and key. A new token for the same key replaces the old one.
+  user, device and key (`updateId` for an update started without a key). A
+  new token for the same key replaces the old one. Drop the token of an
+  update once it has ended.
 - Look keys up only within the records of the user they belong to, after
   checking that the user owns that order (or other object). Never map a key
   to another user's token.

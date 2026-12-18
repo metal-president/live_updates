@@ -1164,7 +1164,8 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// in the foreground, starting with queued ones in order. Presses of {@code heldIds} ({@code
   /// null}: all) wait queued for it (see \#setActionFilter). Other presses stay queued for
   /// the background handler, except presses of buttons that open the app, which wait for a
-  /// listener.
+  /// listener. One engine listens at a time, the last one that called this; calls from the
+  /// background handler's engine are ignored.
   static void observeActions(
     LiveUpdatesBridge$ActionListener listener,
     core$_.int engineId,

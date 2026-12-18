@@ -252,9 +252,10 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
     LiveUpdateContent? finalContent,
     Duration? dismissAfter,
   }) async {
+    // A picture that cannot be stored is left out: the update still ends.
     final json = finalContent == null
         ? null
-        : await encodeContent(finalContent);
+        : await encodeFinalContent(finalContent);
     await _await(
       (cb) => LiveUpdatesBridge.end(
         _ns(id),

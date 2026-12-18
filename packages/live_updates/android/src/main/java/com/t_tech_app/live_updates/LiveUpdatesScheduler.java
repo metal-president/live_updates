@@ -441,7 +441,9 @@ final class LiveUpdatesScheduler {
           // Permission revoked in between: fall back to a window.
         }
       }
-      am.setWindow(AlarmManager.RTC_WAKEUP, at, window, pi);
+      // A window of 0 would ask for an exact alarm, which needs the permission; the system
+      // lengthens short windows.
+      am.setWindow(AlarmManager.RTC_WAKEUP, at, Math.max(1, window), pi);
     } catch (RuntimeException e) {
       // Such as the per-app alarm limit: the schedule stays stored and is
       // set again at the next restore, rather than crashing a receiver.

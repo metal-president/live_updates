@@ -717,10 +717,10 @@ public final class LiveUpdatesBridge: NSObject {
       do {
         let payload = try Payload.decode(json)
         guard let activity = find(id) else {
-          return completion(failure(.ended, "The live update \(id) is no longer listed"))
+          return completion(failure(.ended, "This live update is no longer listed"))
         }
         guard activity.activityState == .active || activity.activityState == .stale else {
-          return completion(failure(.ended, "The live update \(id) has ended"))
+          return completion(failure(.ended, "This live update has ended"))
         }
         await activity.update(payload.content, alertConfiguration: payload.alertConfiguration)
         completion(nil)
@@ -850,14 +850,23 @@ public final class LiveUpdatesBridge: NSObject {
       }
       // After the ends were noted, and on the main actor, where the
       // `dismissed` state is handled: a dismissal still on its way, of an
-      // activity the system already dropped, counts as ended by endAll, as
-      // on Android, so it does not hide its key.
+      // activity that endAll covers and that the system already dropped,
+      // counts as ended by endAll, as on Android, so it does not hide its
+      // key.
       await MainActor.run {
-        noteDroppedWatchesEnded()
+        noteDroppedWatchesEnded(shown: shown, keysBefore: keysBefore)
         if forgetDismissed { self.forgetDismissed() }
       }
-      // Nothing is shown any more: presses that open the app are stale.
-      await MainActor.run { dropOpenAppPresses(of: nil) }
+      // Presses that open the app for activities no longer shown are stale;
+      // those of activities still running (such as one a push started
+      // meanwhile) stay.
+      await MainActor.run {
+        dropOpenAppPresses(
+          keeping: Set(
+            Activity<LiveUpdatesAttributes>.activities
+              .filter { $0.activityState == .active || $0.activityState == .stale }
+              .map(\.id)))
+      }
       completion()
     }
   }

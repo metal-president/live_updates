@@ -60,6 +60,10 @@ class BufferedBroadcast<T> {
     _deliver();
   }
 
+  /// Drops the kept events that [test] matches, which no listener needs
+  /// any more.
+  void removeKept(bool Function(T event) test) => _kept.removeWhere(test);
+
   /// Hands kept events to the listeners in order, one at a time, while one
   /// of them is not paused. An event added while one is delivered waits for
   /// its turn.

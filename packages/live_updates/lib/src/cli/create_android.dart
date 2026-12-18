@@ -11,7 +11,8 @@ const _keptPrefix = 'live_update_';
 /// expanded notification layout (`<layout>.xml`, `<layout>_expanded.xml`)
 /// to `<androidDir>/app/src/main/res/layout`, and
 /// `res/raw/live_updates_keep.xml` so release builds keep them. Existing
-/// files are kept unless [force].
+/// files are kept unless [force], which keeps a copy of a changed layout in
+/// `<androidDir>/app/live_updates_backup`.
 ///
 /// [templates] overrides where the templates are read from (tests run
 /// without package URI resolution).
@@ -61,9 +62,14 @@ Future<int> createAndroid({
         stdout.writeln('same   $path');
         continue;
       }
-      // It may hold your changes: keep a copy.
-      File('$path.bak').writeAsStringSync(old);
-      stdout.writeln('backup $path.bak');
+      // It may hold your changes: keep a copy, outside res/, where the
+      // build accepts only resource files.
+      final backup = File(
+        '${res.parent.parent.parent.path}/live_updates_backup/'
+        '${f.uri.pathSegments.last}.bak',
+      )..createSync(recursive: true);
+      backup.writeAsStringSync(old);
+      stdout.writeln('backup ${backup.path}');
     }
     f
       ..createSync(recursive: true)

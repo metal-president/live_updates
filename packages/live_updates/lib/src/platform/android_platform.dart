@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:jni/jni.dart';
 
 import '../android/bindings.g.dart';
@@ -86,6 +87,9 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
       ),
       _engineId,
     ),
+    // The bridge reports each start once; a keyed update starts again with
+    // the same id.
+    dedupeStarts: false,
   );
 
   static JArray<JString?>? _jList(Set<String>? values) => values == null
@@ -98,12 +102,21 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
 
   static JString _j(String s) => s.toJString();
 
-  /// Runs a synchronous Java call, mapping Java exceptions.
+  /// Runs a synchronous Java call, mapping Java exceptions to their message
+  /// (the exception's class and text). The Java stack trace is left out; for
+  /// an unexpected failure debug builds print it.
   static T _call<T>(T Function() call) {
     try {
       return call();
     } on JThrowable catch (e) {
-      throw LiveUpdateException(e.toString(), reason: _reason(e));
+      final reason = _reason(e);
+      assert(() {
+        if (reason == LiveUpdateFailure.other) {
+          debugPrint('live_updates: ${e.message}\n${e.javaStackTrace}');
+        }
+        return true;
+      }());
+      throw LiveUpdateException(e.message, reason: reason);
     }
   }
 
@@ -263,9 +276,10 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
     LiveUpdateContent? finalContent,
     Duration? dismissAfter,
   }) async {
+    // A picture that cannot be stored is left out: the update still ends.
     final json = finalContent == null
         ? null
-        : await encodeContent(finalContent);
+        : await encodeFinalContent(finalContent);
     _call(
       () => LiveUpdatesBridge.end(
         _j(id),

@@ -310,7 +310,8 @@ String layoutVersionNeeds(int version) => version <= 2
     ? 'call LiveUpdatesExpandedLeading(state: state) in '
           'DynamicIslandExpandedRegion(.leading)'
     : 'pass state.liveUpdatesTapURL(activityID: context.activityID) to '
-          '.widgetURL';
+          'every .widgetURL (no line may still use state.liveUpdatesTapURL '
+          'without the activity id)';
 
 /// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1
 /// without one, `null` when there is no such file.

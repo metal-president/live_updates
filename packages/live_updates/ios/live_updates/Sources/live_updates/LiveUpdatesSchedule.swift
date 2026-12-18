@@ -254,15 +254,19 @@ extension LiveUpdatesBridge {
   }
 
   /// Handles the schedules with `key` that started and that their watchers
-  /// did not handle yet (`scheduleStarted`), so that a `startOrUpdate` right
-  /// after one started updates it, not the activity it replaces.
+  /// did not handle yet (`scheduleStarted`), and waits for those being
+  /// handled (their stored schedule goes before the older activities have
+  /// ended), so that a `startOrUpdate` right after one started updates it,
+  /// not the activity it replaces.
   @available(iOS 26.0, *)
   @MainActor
   static func settleStartedSchedules(of key: String) async {
     let schedules = storedSchedules
     for activity in Activity<LiveUpdatesAttributes>.activities
-    where activity.attributes.key == key && schedules[activity.id] != nil
-      && (activity.activityState == .active || activity.activityState == .stale)
+    where activity.attributes.key == key
+      && (scheduleStarts[activity.id] != nil
+        || (schedules[activity.id] != nil
+          && (activity.activityState == .active || activity.activityState == .stale)))
     {
       await scheduleStarted(activity.id, key: key)
     }

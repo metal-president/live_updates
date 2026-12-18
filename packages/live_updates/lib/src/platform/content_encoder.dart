@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show FlutterError, debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
 import '../icon_checks.dart';
@@ -116,17 +116,16 @@ mixin ContentEncoder {
               keepUntil: showAt,
               deadline: deadline,
             );
-          } on Object catch (e) {
-            // Such as a missing file or asset (a FlutterError) or a failed
-            // download; other errors are mistakes in the code.
-            if (e is Error && e is! FlutterError) rethrow;
-            // The reason only in debug builds: it can hold a signed URL.
-            var reason = '${e.runtimeType}';
+          } on LiveUpdateException catch (e) {
+            // Such as a missing file or asset or a failed download; other
+            // errors are mistakes in the code. Why only in debug builds: the
+            // message names the image, whose path can hold an id.
+            var why = '';
             assert(() {
-              reason = '$e';
+              why = ': ${e.message}';
               return true;
             }());
-            debugPrint('live_updates: extra image "$key" left out: $reason');
+            debugPrint('live_updates: extra image "$key" left out$why');
           }
         }
         if (names.isNotEmpty) json['extraImages'] = names;

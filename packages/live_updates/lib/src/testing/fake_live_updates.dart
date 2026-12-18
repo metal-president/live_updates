@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import '../diagnostics.dart';
 import '../models.dart';
@@ -278,6 +279,9 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   final _openAppPresses = <String>{};
   // How many of them wait per update, as on both platforms.
   static const _maxOpenAppPresses = 5;
+  // Updates with a new open-app press, whose oldest waiting ones go after
+  // the next delivery.
+  final _trimOpenAppPressesOf = <String>{};
   var _nextPress = 1;
   int? _backgroundHandler;
   var _nextId = 1;
@@ -451,15 +455,9 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
     _queuedActions.add(press);
     if (action.opensApp) {
       _openAppPresses.add(press.id);
-      // Only the latest few of an update wait, as on both platforms.
-      final waiting = [
-        for (final p in _queuedActions)
-          if (p.updateId == updateId && _openAppPresses.contains(p.id)) p,
-      ];
-      for (var i = 0; i < waiting.length - _maxOpenAppPresses; i++) {
-        _queuedActions.remove(waiting[i]);
-        _openAppPresses.remove(waiting[i].id);
-      }
+      // Only the latest few of an update wait, as on both platforms: the
+      // delivery trims them once listeners have taken theirs.
+      _trimOpenAppPressesOf.add(updateId);
     }
     if (_deliveringActions) {
       // Pressed while a listener gets an earlier press: the running
@@ -792,20 +790,42 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
 
   /// Recorded, and returns whether [data] is a live_updates message, as
   /// Android does: a `live_updates_id` and a `live_updates_event` of `end`,
-  /// or of `start` or `update` with a `live_updates_content`. It does not
-  /// change the fake's live updates: use [simulateRemoteStart] or the
-  /// [LiveUpdate] methods for that.
+  /// or of `start` or `update` with a `live_updates_content`. As on Android,
+  /// it throws a [LiveUpdateException] for such a message whose
+  /// `live_updates_content` (also a `null` one) is not a JSON object. It
+  /// does not change the fake's live updates: use [simulateRemoteStart] or
+  /// the [LiveUpdate] methods for that.
   @override
   Future<bool> handleRemotePayload(Map<String, Object?> data) async {
     _record('handleRemotePayload', {'data': Map.of(data)});
     // Android reads both as text.
     final id = '${data['live_updates_id'] ?? ''}';
     if (id.isEmpty) return false;
-    return switch ('${data['live_updates_event'] ?? ''}') {
-      'start' || 'update' => data['live_updates_content'] != null,
+    // Android reads a null value as the text "null".
+    final hasContent = data.containsKey('live_updates_content');
+    final handled = switch ('${data['live_updates_event'] ?? ''}') {
+      'start' || 'update' => hasContent,
       'end' => true,
       _ => false,
     };
+    // As on Android: such content fails the message, which changes nothing.
+    if (handled && hasContent && !_isJsonObject(data['live_updates_content'])) {
+      throw const LiveUpdateException(
+        'live_updates_content is not a JSON object',
+      );
+    }
+    return handled;
+  }
+
+  /// Whether remote [content] is a JSON object (a map, or its text).
+  static bool _isJsonObject(Object? content) {
+    if (content == null) return false;
+    if (content is Map) return true;
+    try {
+      return jsonDecode('$content') is Map;
+    } on FormatException {
+      return false;
+    }
   }
 
   @override
@@ -979,7 +999,25 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
       }
     } finally {
       _deliveringActions = false;
+      _keepLatestOpenAppPresses();
     }
+  }
+
+  /// Drops the oldest waiting presses of buttons that open the app beyond
+  /// the most, for the updates with a new one (as both platforms do when
+  /// such a press comes; presses handed back stay).
+  void _keepLatestOpenAppPresses() {
+    for (final updateId in _trimOpenAppPressesOf) {
+      final waiting = [
+        for (final p in _queuedActions)
+          if (p.updateId == updateId && _openAppPresses.contains(p.id)) p,
+      ];
+      for (var i = 0; i < waiting.length - _maxOpenAppPresses; i++) {
+        _queuedActions.remove(waiting[i]);
+        _openAppPresses.remove(waiting[i].id);
+      }
+    }
+    _trimOpenAppPressesOf.clear();
   }
 
   /// The update [id] is no longer shown: its token and the queued presses

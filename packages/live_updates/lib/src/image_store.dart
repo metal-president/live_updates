@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'models.dart';
@@ -62,8 +63,11 @@ class ImageStore {
   ///
   /// [keepUntil] protects the file from clean-up until [maxAge] after that
   /// time, for content that is shown later (a scheduled live update).
-  /// Throws a [LiveUpdateException] when downloading or resizing the image
-  /// does not finish before [deadline].
+  /// Throws a [LiveUpdateException] when the image cannot be read,
+  /// downloaded, decoded or written, or when downloading or resizing it
+  /// does not finish before [deadline]. Its message names the image (a URL
+  /// without its query) and the type of the error, not the error's own
+  /// message, which can hold the whole URL.
   Future<String> store(
     LiveUpdateImage image, {
     DateTime? keepUntil,
@@ -81,30 +85,52 @@ class ImageStore {
     // maxAge); never moved earlier, as a schedule may still need the file.
     final now = DateTime.now();
     final until = keepUntil != null && keepUntil.isAfter(now) ? keepUntil : now;
-    if (file.existsSync()) {
-      if (file.lastModifiedSync().isBefore(until)) {
+    final bool exists;
+    try {
+      exists = file.existsSync();
+      if (exists && file.lastModifiedSync().isBefore(until)) {
         file.setLastModifiedSync(until);
       }
-    } else {
-      directory.createSync(recursive: true);
+    } on FileSystemException catch (e) {
+      throw LiveUpdateException(
+        'Image could not be stored: ${_source(image)} (${_type(e)})',
+      );
+    }
+    if (!exists) {
       final scaling = _scaleToPng(source, image.maxDimension);
-      final Uint8List png;
+      final Uint8List? png;
       try {
         png = deadline == null
             ? await scaling
             : await scaling.timeout(deadline.left);
       } on TimeoutException {
         scaling.ignore();
-        throw const LiveUpdateException('Image resizing timed out');
+        throw LiveUpdateException(
+          'Image resizing timed out: ${_source(image)}',
+        );
+      } on Exception catch (e) {
+        throw LiveUpdateException(
+          'Image could not be decoded: ${_source(image)} (${_type(e)})',
+        );
+      }
+      if (png == null) {
+        throw LiveUpdateException('Image encoding failed: ${_source(image)}');
       }
       // Written under a temporary name and renamed, so native code never
       // reads a partly written file (two stores of one image may overlap).
       final temp = File(
         '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
       );
-      await temp.writeAsBytes(png, flush: true);
-      if (until != now) temp.setLastModifiedSync(until);
-      await temp.rename(file.path);
+      try {
+        directory.createSync(recursive: true);
+        await temp.writeAsBytes(png, flush: true);
+        if (until != now) temp.setLastModifiedSync(until);
+        await temp.rename(file.path);
+      } on FileSystemException catch (e) {
+        throw LiveUpdateException(
+          'Image could not be stored: ${_source(image)} (${_type(e)})',
+        );
+      }
     }
     _cleanUp(keep: name);
     return name;
@@ -115,9 +141,27 @@ class ImageStore {
     ImageDeadline? deadline,
   ) async {
     if (image.bytes case final bytes?) return bytes;
-    if (image.filePath case final path?) return File(path).readAsBytes();
+    if (image.filePath case final path?) {
+      try {
+        return await File(path).readAsBytes();
+      } on FileSystemException catch (e) {
+        throw LiveUpdateException(
+          'Image file could not be read: $path (${_type(e)})',
+        );
+      }
+    }
     if (image.assetName case final name?) {
-      final data = await rootBundle.load(name);
+      final ByteData data;
+      try {
+        data = await rootBundle.load(name);
+      } on Object catch (e) {
+        // A missing asset is a FlutterError; other errors are mistakes in
+        // the code.
+        if (e is Error && e is! FlutterError) rethrow;
+        throw LiveUpdateException(
+          'Image asset could not be loaded: $name (${_type(e)})',
+        );
+      }
       return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     }
     final url = image.url!;
@@ -132,6 +176,9 @@ class ImageStore {
         'Only https image URLs are allowed: ${_shown(url)}',
       );
     }
+    if (!_reachable(url)) {
+      throw LiveUpdateException('Image URL not valid: ${_shown(url)}');
+    }
     final client = HttpClient()..connectionTimeout = downloadTimeout;
     final download = _download(client, url);
     try {
@@ -141,6 +188,14 @@ class ImageStore {
     } on TimeoutException {
       download.ignore();
       throw LiveUpdateException('Image download timed out: ${_shown(url)}');
+    } on LiveUpdateException {
+      rethrow;
+    } on Exception catch (e) {
+      // Such as a SocketException, an HttpException or a TlsException:
+      // their messages hold the whole URL.
+      throw LiveUpdateException(
+        'Image download failed: ${_shown(url)} (${_type(e)})',
+      );
     } finally {
       // Also stops a download cut off by the deadline.
       client.close(force: true);
@@ -161,7 +216,7 @@ class ImageStore {
         if (!response.isRedirect || location == null) break;
         await response.drain<void>();
         target = target.resolve(location);
-        if (redirects >= 3 || target.scheme != 'https') {
+        if (redirects >= 3 || target.scheme != 'https' || !_reachable(target)) {
           throw LiveUpdateException(
             'Image redirect not allowed: ${_shown(target)}',
           );
@@ -188,6 +243,32 @@ class ImageStore {
     }
   }
 
+  /// Whether [url] has a host and a port that a connection can use (a
+  /// client throws an error, not an exception, for others).
+  static bool _reachable(Uri url) =>
+      url.host.isNotEmpty && (!url.hasPort || url.port > 0 && url.port < 65536);
+
+  /// The type of [error] for an error message, named also in obfuscated
+  /// builds, which rename types.
+  static String _type(Object error) => switch (error) {
+    PathNotFoundException() => 'PathNotFoundException',
+    FileSystemException() => 'FileSystemException',
+    SocketException() => 'SocketException',
+    HandshakeException() => 'HandshakeException',
+    TlsException() => 'TlsException',
+    HttpException() => 'HttpException',
+    FlutterError() => 'FlutterError',
+    _ => '${error.runtimeType}',
+  };
+
+  /// [image] for an error message.
+  static String _source(LiveUpdateImage image) => switch (image) {
+    LiveUpdateImage(filePath: final path?) => 'file $path',
+    LiveUpdateImage(assetName: final name?) => 'asset $name',
+    LiveUpdateImage(url: final url?) => _shown(url),
+    _ => 'image bytes',
+  };
+
   /// [url] for an error message: without its query, fragment and user
   /// info, which can hold a signature or a password that apps must not
   /// log.
@@ -198,7 +279,8 @@ class ImageStore {
     path: url.path,
   ).toString();
 
-  static Future<Uint8List> _scaleToPng(Uint8List source, int max) async {
+  /// [source] scaled to fit [max] as PNG, or null when encoding failed.
+  static Future<Uint8List?> _scaleToPng(Uint8List source, int max) async {
     final buffer = await ui.ImmutableBuffer.fromUint8List(source);
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     final scale = [
@@ -216,8 +298,7 @@ class ImageStore {
     codec.dispose();
     descriptor.dispose();
     buffer.dispose();
-    if (png == null) throw const LiveUpdateException('Image encoding failed');
-    return png.buffer.asUint8List();
+    return png?.buffer.asUint8List();
   }
 
   /// SHA-256 over the target size and the bytes (first 128 bits, hex).
@@ -228,7 +309,13 @@ class ImageStore {
 
   void _cleanUp({required String keep}) {
     final cutoff = DateTime.now().subtract(maxAge);
-    for (final entity in directory.listSync()) {
+    final List<FileSystemEntity> entities;
+    try {
+      entities = directory.listSync();
+    } on FileSystemException {
+      return; // Cleaned up on a later write.
+    }
+    for (final entity in entities) {
       if (entity is! File) continue;
       final name = entity.uri.pathSegments.last;
       if (!name.startsWith(prefix) || name == keep) continue;

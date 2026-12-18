@@ -836,8 +836,11 @@ public final class LiveUpdatesBridge: NSObject {
     _ forgetDismissed: Bool, completion: @escaping () -> Void
   ) {
     guard #available(iOS 16.2, *) else { return completion() }
-    let shown = Set(Activity<LiveUpdatesAttributes>.activities.filter { !isPending($0) }.map(\.id))
-    afterAll { keysBefore in
+    // Read with the keys of the calls before it: a call that finishes in
+    // between is in one or the other.
+    afterAll(noting: {
+      Set(Activity<LiveUpdatesAttributes>.activities.filter { !isPending($0) }.map(\.id))
+    }) { keysBefore, shown in
       for activity in Activity<LiveUpdatesAttributes>.activities
       where !isPending(activity) && (forgetDismissed || !dismissedByUser(activity))
         && (shown.contains(activity.id)
@@ -1070,13 +1073,26 @@ public final class LiveUpdatesBridge: NSObject {
     waitingAtMost limit: TimeInterval = 10,
     _ work: @escaping (_ keysBefore: Set<String>) async -> Void
   ) -> Task<Void, Never> {
+    afterAll(waitingAtMost: limit, noting: {}) { keys, _ in await work(keys) }
+  }
+
+  /// `afterAll` whose `work` also gets what `note` returned when it was
+  /// called, read together with the order keys, so that a call that ends
+  /// in between is in one or the other.
+  @discardableResult
+  static func afterAll<Noted: Sendable>(
+    waitingAtMost limit: TimeInterval = 10,
+    noting note: () -> Noted,
+    _ work: @escaping (_ keysBefore: Set<String>, _ noted: Noted) async -> Void
+  ) -> Task<Void, Never> {
     orderLock.lock()
     defer { orderLock.unlock() }
     let before = Array(orderTails.values) + [orderBarrier].compactMap { $0 }
     let keys = Set(orderTails.keys)
+    let noted = note()
     let task = Task {
       await waitAtMost(before, seconds: limit)
-      await work(keys)
+      await work(keys, noted)
     }
     orderBarrier = task
     Task {

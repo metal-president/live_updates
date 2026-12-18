@@ -39,6 +39,12 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
     guard
       let info = FlutterCallbackCache.lookupCallbackInformation(dispatcher.int64Value)
     else { return false }
+    // Counted before the handler can run, so that its `finish` names this
+    // run.
+    runLock.lock()
+    runCount += 1
+    let run = runCount
+    runLock.unlock()
     let engine = FlutterEngine(
       name: "live_updates_background", project: nil, allowHeadlessExecution: true)
     guard engine.run(withEntrypoint: info.callbackName, libraryURI: info.callbackLibraryPath)
@@ -47,10 +53,6 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
     registrant?(engine)
     registeringPlugins = false
     self.engine = engine
-    runLock.lock()
-    runCount += 1
-    let run = runCount
-    runLock.unlock()
     let work = DispatchWorkItem { stop(run: run, timedOut: true) }
     timeoutWork = work
     let runTime = LiveUpdatesBridge.runTime(limit: timeout, minimum: minimumRun)

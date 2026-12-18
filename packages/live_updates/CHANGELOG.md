@@ -195,6 +195,42 @@
   the handler shares with the app) took the presses away from the app's
   listener until the app listened again. In an app with more than one
   Flutter engine, the last engine that starts listening gets the presses.
+- **Behavior change:** at most the latest 100 presses wait in the plugin's
+  queue (for a listener or the background action handler), none longer
+  than a day; older ones are dropped. Before, presses that nothing took,
+  such as in an app without a background handler that listens to
+  `onAction` on some screens only, piled up. `FakeLiveUpdates` keeps the
+  same limits.
+- **Behavior change:** Android: a remote payload with `live_updates_event`
+  that cannot be applied fails with a `LiveUpdateException` (also with
+  `FakeLiveUpdates`) instead of returning `false`: an event other than
+  `start`, `update` or `end`, no `live_updates_id`, or a `start` or
+  `update` without `live_updates_content`. `LiveUpdatesFcm.listen` passes
+  the error to its `onError`. A payload without `live_updates_event` still
+  returns `false`.
+- Android: a remote `start` to a channel the app has not created, which
+  posts to the default channel, is checked against the default channel:
+  when the user turned that one off, nothing is shown or reported started.
+  Before, it was reported started.
+- Android: a notification removed by `AndroidLiveUpdateOptions.timeoutAfter`
+  is told from a swipe by the time since it was posted, as the system
+  counts it, not by the device clock. Before, setting the clock back could
+  make a timeout count as a dismissal, which hid its key.
+- Android: images are kept outside the app's cache (in the no-backup files
+  directory), where the system no longer removes them while a scheduled
+  update or the final content of an ended one still needs them. Images
+  stored by an earlier version are still found.
+- Beyond 200 stored images, the ones used least recently are removed, but
+  not those used within 12 hours (the longest a live update shows by
+  default) or needed by a schedule. Before, only
+  images unused for a day were removed. Storing an image no longer copies
+  its bytes to compute its file name.
+- An `IosLiveUpdateOptions.relevanceScore` that is not finite (NaN,
+  infinity) is left out, as other numbers that are not finite are. Before,
+  the call failed.
+- iOS: a `progress` from a push is kept between 0 and 1 (before, 60
+  showed as 6,000%), once `dart run live_updates:create ios` updated the
+  widget files.
 - iOS: every URL of the plugin's scheme is handled by the plugin, also one
   that is malformed. Before, such a URL could reach the app as a deep link,
   so another app could open a route of the app with it.

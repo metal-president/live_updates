@@ -82,7 +82,9 @@ Future<void> main() async {
 ```
 
 `handleMessage` returns `false` for messages that are not live_updates
-messages, so you can chain your own handling.
+messages, so you can chain your own handling. On Android it throws a
+`LiveUpdateException` for a live_updates message it cannot apply (such as
+one without `live_updates_id`), which changes nothing.
 
 ## Registering tokens with your server
 

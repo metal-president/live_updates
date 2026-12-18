@@ -161,7 +161,8 @@ the previous press), and always for a button that opens the app
 (`opensApp`), it is queued (`queuedActions`) and goes to the first
 listener that takes it, before later presses. Only the
 latest 5 presses of an update's buttons that open the app wait, and they
-are dropped when the update is no longer shown. The fake does not run the
+are dropped when the update is no longer shown. At most the latest 100
+presses wait in all, none longer than a day. The fake does not run the
 background handler: test it by calling it with a `LiveUpdateActionEvent`.
 
 `simulateState` reports only changes. An update that ended or was
@@ -227,6 +228,9 @@ those on a device; approximate previews (`package:live_updates/preview.dart`),
 problems before that.
 
 `handleRemotePayload` only reports whether the data is a live_updates
-message, as Android does (iOS always returns `false`), without applying
-it. As on Android, it throws a `LiveUpdateException` for a message whose
-`live_updates_content` is not a JSON object.
+message (one with `live_updates_event`), as Android does (iOS always
+returns `false`), without applying it. As on Android, it throws a
+`LiveUpdateException` for such a message that cannot be applied: an event
+other than `start`, `update` or `end`, no `live_updates_id`, `start` or
+`update` without `live_updates_content`, or content that is not a JSON
+object.

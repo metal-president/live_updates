@@ -68,7 +68,9 @@ extension LiveUpdatesBridge {
   /// stored `"<activity id>\n<action id>"`), oldest first. The bridge reads
   /// and changes them on the main thread.
   static var pendingActions: [String] {
-    get { storedValue(pendingActionsName) as? [String] ?? [] }
+    // Presses older than a day are left out here, so none is delivered or
+    // run, and dropped at the next write (see `recentPresses`).
+    get { recentPresses(storedValue(pendingActionsName) as? [String] ?? [], now: Date()) }
     // Presses left in an outdated queue would run again: drop it instead.
     set { store(pendingActionsName, newValue.isEmpty ? nil : newValue, dropOnFailure: true) }
   }

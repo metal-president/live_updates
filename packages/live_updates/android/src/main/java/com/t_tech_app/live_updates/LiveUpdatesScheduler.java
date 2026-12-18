@@ -188,7 +188,7 @@ final class LiveUpdatesScheduler {
     }
     for (String name : names) {
       if (name == null || name.contains("/") || name.startsWith(".")) continue;
-      java.io.File file = new java.io.File(LiveUpdatesBridge.imageDirectory(c), name);
+      java.io.File file = LiveUpdatesBridge.imageFile(c, name);
       if (file.exists() && file.lastModified() < untilMillis) file.setLastModified(untilMillis);
     }
   }

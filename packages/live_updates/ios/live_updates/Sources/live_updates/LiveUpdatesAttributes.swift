@@ -168,7 +168,8 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       title = try c.decode(String.self, forKey: .title)
       body = Self.lenient(c, .body)
-      progress = Self.lenient(c, .progress)
+      // Between 0 and 1, as Dart sends it: a push can send any number.
+      progress = (Self.lenient(c, .progress) as Double?).map { min(max($0, 0), 1) }
       // An icon that does not decode is left out (the default is shown).
       icon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .icon)) ?? nil
       iosIcon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .iosIcon)) ?? nil

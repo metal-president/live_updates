@@ -383,7 +383,7 @@ final class LiveUpdatesCustomLayout {
         return null;
       }
       if (decoded.containsKey(name)) return decoded.get(name);
-      File file = new File(LiveUpdatesBridge.imageDirectory(c), name);
+      File file = LiveUpdatesBridge.imageFile(c, name);
       Bitmap bitmap = null;
       try {
         // Such as a file removed since: nothing to show.

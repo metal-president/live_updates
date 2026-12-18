@@ -88,7 +88,7 @@ extension LiveUpdateContentJson on LiveUpdateContent {
       },
     if (extra.isNotEmpty) 'extra': extra,
     if (ios case final ios?) ...{
-      'relevanceScore': ?ios.relevanceScore,
+      if (ios.relevanceScore case final r? when r.isFinite) 'relevanceScore': r,
       'compactLeading': ?ios.compactLeading?.value,
       'compactTrailing': ?ios.compactTrailing?.value,
       'minimal': ?ios.minimal?.value,

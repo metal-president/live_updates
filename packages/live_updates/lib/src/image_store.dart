@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:crypto/crypto.dart' show sha256;
+import 'package:crypto/crypto.dart' show Digest, sha256;
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -38,11 +39,23 @@ class ImageStore {
   /// Creates a store writing into [directory].
   ImageStore(this.directory);
 
-  /// Target directory (App Group container on iOS, cache dir on Android).
+  /// Target directory (App Group container on iOS, no-backup files
+  /// directory on Android).
   final Directory directory;
 
   /// Files not used for this long are deleted on the next write.
   static const maxAge = Duration(days: 1);
+
+  /// The most files kept: beyond it, the least recently used are deleted
+  /// on the next write, except the ones used within [minAgeOverLimit]
+  /// (such as by the same call or a live update shown now) and the files of
+  /// content shown later (their modification time is in the future).
+  static const maxFiles = 200;
+
+  /// See [maxFiles]: the longest a live update shows by default on both
+  /// platforms (8 hours, then up to 4 hours after it ended), as it does not
+  /// use its files again unless the app passes them again.
+  static const minAgeOverLimit = Duration(hours: 12);
 
   /// Prefix of every file written by the store.
   static const prefix = 'lu_';
@@ -302,28 +315,59 @@ class ImageStore {
   }
 
   /// SHA-256 over the target size and the bytes (first 128 bits, hex).
+  /// The bytes are not copied: the hash is fed in chunks.
   static String _hash(Uint8List bytes, int max) {
-    final digest = sha256.convert([...'$max:'.codeUnits, ...bytes]);
+    late Digest digest;
+    sha256.startChunkedConversion(
+        ChunkedConversionSink<Digest>.withCallback((d) => digest = d.single),
+      )
+      ..add(ascii.encode('$max:'))
+      ..add(bytes)
+      ..close();
     return digest.toString().substring(0, 32);
   }
 
   void _cleanUp({required String keep}) {
-    final cutoff = DateTime.now().subtract(maxAge);
+    final now = DateTime.now();
+    final cutoff = now.subtract(maxAge);
+    final recent = now.subtract(minAgeOverLimit);
     final List<FileSystemEntity> entities;
     try {
       entities = directory.listSync();
     } on FileSystemException {
       return; // Cleaned up on a later write.
     }
+    // The files that stay, and of those the ones that may go beyond the
+    // limit (not used recently or kept for content shown later).
+    var kept = 1;
+    final removable = <(File, DateTime)>[];
     for (final entity in entities) {
       if (entity is! File) continue;
       final name = entity.uri.pathSegments.last;
       if (!name.startsWith(prefix) || name == keep) continue;
       try {
-        if (entity.lastModifiedSync().isBefore(cutoff)) entity.deleteSync();
+        final modified = entity.lastModifiedSync();
+        if (modified.isBefore(cutoff)) {
+          entity.deleteSync();
+          continue;
+        }
+        kept++;
+        if (modified.isBefore(recent)) removable.add((entity, modified));
       } on FileSystemException {
         // Another process may have removed it; ignore.
       }
+    }
+    if (kept <= maxFiles) return;
+    // The least recently used first.
+    removable.sort((a, b) => a.$2.compareTo(b.$2));
+    for (final (file, _) in removable) {
+      if (kept <= maxFiles) break;
+      try {
+        file.deleteSync();
+      } on FileSystemException {
+        // Another process may have removed it; ignore.
+      }
+      kept--;
     }
   }
 }

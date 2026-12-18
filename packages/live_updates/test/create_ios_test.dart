@@ -252,12 +252,31 @@ void fileRules() {
     // Later versions come from the marker.
     f.writeAsStringSync('$iosWidgetLayoutMarker 4\n$leading\n$tap\n');
     expect(layoutFileVersion(f), 4);
+    // Every surface needs the new tap URL: one line left as it was keeps
+    // version 2, also when the marker says 3.
+    f.writeAsStringSync(
+      '$iosWidgetLayoutMarker 3\n$leading\n$tap\n'
+      '.widgetURL(state.liveUpdatesTapURL)\n',
+    );
+    expect(layoutFileVersion(f), 2);
+    f.writeAsStringSync(
+      '$leading\n$tap\n.widgetURL(state.liveUpdatesTapURL )\n'
+      '// .widgetURL(state.liveUpdatesTapURL)\n',
+    );
+    expect(layoutFileVersion(f), 2);
+    // An old line in a comment does not count.
+    f.writeAsStringSync(
+      '$leading\n$tap\n// .widgetURL(state.liveUpdatesTapURL)\n'
+      '/* state.liveUpdatesTapURL */\n',
+    );
+    expect(layoutFileVersion(f), 3);
     // Not in a comment, and version 3 needs version 2 too.
     f.writeAsStringSync('$iosWidgetLayoutMarker 3\n$leading\n// $tap\n');
     expect(layoutFileVersion(f), 2);
     f.writeAsStringSync('$iosWidgetLayoutMarker 3\n$tap\n');
     expect(layoutFileVersion(f), 1);
     expect(layoutVersionNeeds(3), contains('liveUpdatesTapURL(activityID:'));
+    expect(layoutVersionNeeds(3), contains('every .widgetURL'));
     expect(layoutVersionNeeds(2), contains('LiveUpdatesExpandedLeading'));
   });
 

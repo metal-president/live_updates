@@ -4,16 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/src/platform/observed_broadcast.dart';
 
 /// Native side as the iOS and Android bridges implement it: a persistent
-/// queue, a filter of update ids, and the background handler for presses
-/// Dart does not take.
+/// queue, a filter of the update ids Dart takes and one of those it holds,
+/// and the background handler for presses Dart neither takes nor holds.
 class FakeNative {
   final queue = <(String, String)>[];
   final background = <(String, String)>[];
   void Function((String, String))? handler;
   Set<String>? filter;
+  Set<String>? held = const {};
 
   bool takes((String, String) p) =>
       handler != null && (filter == null || filter!.contains(p.$1));
+
+  bool holds((String, String) p) =>
+      handler != null && (held == null || held!.contains(p.$1));
 
   void drain() {
     final taken = queue.where(takes).toList();
@@ -27,9 +31,9 @@ class FakeNative {
 
   void runBackground() {
     if (!backgroundRuns) return;
-    final rest = queue.where((p) => !takes(p)).toList();
-    queue.removeWhere((p) => !takes(p));
-    background.addAll(rest);
+    bool forBackground((String, String) p) => !takes(p) && !holds(p);
+    background.addAll(queue.where(forBackground));
+    queue.removeWhere(forBackground);
   }
 
   void press(String update, String action) {
@@ -43,18 +47,21 @@ class FakeNative {
 
   late final broadcast = ObservedBroadcast<(String, String)>(
     keyOf: (e) => e.$1,
-    attach: (add, keys) {
+    attach: (add, keys, held) {
       handler = add;
       filter = keys;
+      this.held = held;
       drain();
     },
-    setFilter: (keys) {
+    setFilter: (keys, held) {
       filter = keys;
+      this.held = held;
       drain();
     },
     detach: () {
       handler = null;
       filter = null;
+      held = const {};
       runBackground();
     },
     requeue: (events) {
@@ -147,8 +154,11 @@ void main() {
       native.press('a', 'x');
       await pumpEventQueue();
       // The loop is busy with the first press when the second comes: it is not
-      // parked in the paused subscription, which the loop then leaves.
+      // parked in the paused subscription, which the loop then leaves, but
+      // waits natively for it.
       native.press('b', 'y');
+      expect(native.queue, [('b', 'y')]);
+      expect(native.background, isEmpty);
       busy.complete();
       await loop;
       expect(got, [('a', 'x')]);
@@ -197,14 +207,57 @@ void main() {
       ..press('a', 'x')
       ..press('b', 'y');
     expect(active, [('a', 'x')]);
-    // B's press has no listener that takes it now.
-    expect(native.background, [('b', 'y')]);
+    // B's press has no listener that takes it now: it waits for the paused
+    // one, not for the background handler.
+    expect(native.background, isEmpty);
+    expect(native.queue, [('b', 'y')]);
     subPaused.resume();
     await pumpEventQueue();
-    expect(paused, [('a', 'x')]);
+    expect(paused, [('a', 'x'), ('b', 'y')]);
     await subPaused.cancel();
     await subActive.cancel();
   });
+
+  test('a paused listener holds its presses from the background', () async {
+    final got = <(String, String)>[];
+    final sub = native.broadcast.stream().listen(got.add);
+    sub.pause();
+    native.press('a', 'x');
+    expect(native.background, isEmpty);
+    expect(native.queue, [('a', 'x')]);
+    sub.resume();
+    await pumpEventQueue();
+    expect(got, [('a', 'x')]);
+    await sub.cancel();
+  });
+
+  test('a paused per-update listener holds only its presses', () async {
+    final got = <(String, String)>[];
+    final sub = native.broadcast.stream('a').listen(got.add);
+    sub.pause();
+    native
+      ..press('a', 'x')
+      ..press('b', 'y');
+    expect(native.background, [('b', 'y')]);
+    expect(native.queue, [('a', 'x')]);
+    sub.resume();
+    await pumpEventQueue();
+    expect(got, [('a', 'x')]);
+    await sub.cancel();
+  });
+
+  test(
+    'held presses go to the background once the paused listener stops',
+    () async {
+      final sub = native.broadcast.stream().listen((_) {});
+      sub.pause();
+      native.press('a', 'x');
+      expect(native.background, isEmpty);
+      await sub.cancel();
+      expect(native.background, [('a', 'x')]);
+      expect(native.queue, isEmpty);
+    },
+  );
 
   test('a press that arrives after its listener left is handed back', () async {
     final sub = native.broadcast.stream('a').listen((_) {});

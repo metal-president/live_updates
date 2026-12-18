@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show FlutterError, debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
 import '../icon_checks.dart';
@@ -29,6 +29,10 @@ mixin ContentEncoder {
   ImageStore? _store;
   IconStore? _iconStore;
 
+  /// Time allowed for preparing the images of one content (see
+  /// [ImageStore.prepareTimeout]). Overridden in tests.
+  Duration get imagePrepareTimeout => ImageStore.prepareTimeout;
+
   Directory get _directory => switch (imageDirectory) {
     final dir? => Directory(dir),
     null => throw LiveUpdateException(missingImageDirectoryHint),
@@ -36,12 +40,15 @@ mixin ContentEncoder {
 
   /// JSON for [content], with `image` set to the stored file name.
   /// [showAt] is when content scheduled for later is shown: its image is
-  /// kept until then.
+  /// kept until then. Preparing its images (downloads and resizing) takes
+  /// at most [imagePrepareTimeout], from this call on: called as the native
+  /// call runs, so time waiting for earlier calls does not count.
   Future<String> encodeContent(
     LiveUpdateContent content, [
     Map<String, Object?> extra = const {},
     DateTime? showAt,
   ]) async {
+    final deadline = ImageDeadline(imagePrepareTimeout);
     final json = {...content.toJson(), ...extra};
     assert(() {
       for (final w in iconWarnings(content, android: !storesIconAssets)) {
@@ -56,7 +63,22 @@ mixin ContentEncoder {
     }());
     if (content.image case final image?) {
       final store = _store ??= ImageStore(_directory);
-      json['image'] = await store.store(image, keepUntil: showAt);
+      json['image'] = await store.store(
+        image,
+        keepUntil: showAt,
+        deadline: deadline,
+      );
+    }
+    if (content.endedContent?.image case final image?) {
+      final store = _store ??= ImageStore(_directory);
+      // Shown from endAt on: kept until then. Before the extra images, which
+      // are left out when they fail: a slow one must not use up the time.
+      final until = switch ((content.endAt, showAt)) {
+        (final a?, final b?) => a.isAfter(b) ? a : b,
+        (final a, final b) => a ?? b,
+      };
+      (json['endedContent']! as Map<String, Object?>)['image'] = await store
+          .store(image, keepUntil: until, deadline: deadline);
     }
     // Custom layouts: more pictures, by name (the iOS widget reads them from
     // the same directory; Android from the image directory).
@@ -89,32 +111,25 @@ mixin ContentEncoder {
         final names = <String, String>{};
         for (final MapEntry(:key, :value) in images.entries) {
           try {
-            names[key] = await store.store(value, keepUntil: showAt);
-          } on Object catch (e) {
-            // Such as a missing file or asset (a FlutterError) or a failed
-            // download; other errors are mistakes in the code.
-            if (e is Error && e is! FlutterError) rethrow;
-            // The reason only in debug builds: it can hold a signed URL.
-            var reason = '${e.runtimeType}';
+            names[key] = await store.store(
+              value,
+              keepUntil: showAt,
+              deadline: deadline,
+            );
+          } on LiveUpdateException catch (e) {
+            // Such as a missing file or asset or a failed download; other
+            // errors are mistakes in the code. Why only in debug builds: the
+            // message names the image, whose path can hold an id.
+            var why = '';
             assert(() {
-              reason = '$e';
+              why = ': ${e.message}';
               return true;
             }());
-            debugPrint('live_updates: extra image "$key" left out: $reason');
+            debugPrint('live_updates: extra image "$key" left out$why');
           }
         }
         if (names.isNotEmpty) json['extraImages'] = names;
       }
-    }
-    if (content.endedContent?.image case final image?) {
-      final store = _store ??= ImageStore(_directory);
-      // Shown from endAt on: kept until then.
-      final until = switch ((content.endAt, showAt)) {
-        (final a?, final b?) => a.isAfter(b) ? a : b,
-        (final a, final b) => a ?? b,
-      };
-      (json['endedContent']! as Map<String, Object?>)['image'] = await store
-          .store(image, keepUntil: until);
     }
     if (storesIconAssets) {
       // Only the icons the widget shows: the iOS option wins over the shared

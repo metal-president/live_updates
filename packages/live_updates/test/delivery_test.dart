@@ -379,6 +379,23 @@ void main() {
       expect(waiting.first.id, 'fake-press-3');
       expect(waiting.where((p) => p.updateId == v.id), hasLength(1));
     });
+
+    test('a listener gets every waiting press before the limit', () async {
+      final u = await LiveUpdates.start(_buttons);
+      for (var i = 0; i < 5; i++) {
+        fake.simulateAction(u.id, 'details');
+      }
+      final got = <LiveUpdateActionEvent>[];
+      final sub = LiveUpdates.onAction.listen(got.add);
+      // Pressed again before the waiting presses reach the new listener.
+      expect(fake.simulateAction(u.id, 'details'), isTrue);
+      await pumpEventQueue();
+      expect(got.map((p) => p.id), [
+        for (var i = 1; i <= 6; i++) 'fake-press-$i',
+      ]);
+      expect(fake.queuedActions, isEmpty);
+      await sub.cancel();
+    });
   });
 
   group('tokens (B4, E3, F5)', () {

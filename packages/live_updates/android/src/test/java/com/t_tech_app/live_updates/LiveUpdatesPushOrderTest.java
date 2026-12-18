@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
@@ -16,6 +17,7 @@ import android.service.notification.StatusBarNotification;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -280,15 +282,70 @@ public class LiveUpdatesPushOrderTest {
     assertEquals("B", titleOf("p-early"));
   }
 
+  /** Applies a remote payload that must fail as malformed. */
+  private static void pushMalformed(String event, String id, String content, Object timestamp)
+      throws Exception {
+    try {
+      push(event, id, content, timestamp);
+      fail("A remote " + event + " with " + content + " applied");
+    } catch (JSONException expected) {
+      // Nothing changed.
+    }
+  }
+
   @Test
   public void aMalformedEarlyUpdateIsDropped() throws Exception {
-    push("update", "p-bad", "oops", 1002);
-    push("update", "p-list", "[]", 1002);
-    // The starts still apply, without an error.
+    pushMalformed("update", "p-bad", "oops", 1002);
+    pushMalformed("update", "p-list", "[]", 1002);
+    // The starts still apply.
     push("start", "p-bad", titled("A"), 1000);
     push("start", "p-list", titled("A"), 1000);
     assertEquals("A", titleOf("p-bad"));
     assertEquals("A", titleOf("p-list"));
+  }
+
+  @Test
+  public void aRemoteEndWithMalformedContentChangesNothing() throws Exception {
+    push("start", "p-end", titled("A"), 1000);
+    pushMalformed("end", "p-end", "", 1001);
+    pushMalformed("end", "p-end", "oops", 1001);
+    pushMalformed("end", "p-end", "[]", 1001);
+    assertEquals(Arrays.asList("started:p-end"), eventsOf("p-end"));
+    assertEquals("active", LiveUpdatesBridge.stateOf("p-end"));
+    // A correct end is reported ended once.
+    push("end", "p-end", titled("Done"), 1002);
+    assertEquals(Arrays.asList("started:p-end", "ended:p-end"), eventsOf("p-end"));
+  }
+
+  @Test
+  public void aRemoteStartWithMalformedContentChangesNothing() throws Exception {
+    push("start", "p-s", titled("A"), 100);
+    pushMalformed("start", "p-s", "oops", 200);
+    // Its time was not noted: a later message sent before it still applies.
+    push("update", "p-s", titled("B"), 150);
+    assertEquals("B", titleOf("p-s"));
+    // Nor does it forget a dismissal.
+    String id = LiveUpdatesBridge.startOrUpdate("p-dismissed", titled("A"));
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.markDismissed(app, id);
+    pushMalformed("start", id, "oops", null);
+    assertEquals("dismissed", LiveUpdatesBridge.stateOf(id));
+  }
+
+  @Test
+  public void aRemoteEndKeepsTheDismissalOfTheUser() throws Exception {
+    // As on iOS, where a push that ends an activity does not forget it either.
+    String id = LiveUpdatesBridge.startOrUpdate("p-swiped", titled("A"));
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.markDismissed(app, id);
+    push("end", id, null, null);
+    push("end", id, titled("Done"), null);
+    assertEquals("dismissed", LiveUpdatesBridge.stateOf(id));
+    assertNull(LiveUpdatesBridge.startOrUpdate("p-swiped", titled("B")));
+    assertNull(shown(id));
+    // A remote start shows the key again.
+    push("start", id, titled("C"), null);
+    assertEquals("C", titleOf(id));
   }
 
   @Test

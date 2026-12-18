@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'background.dart';
 import 'diagnostics.dart';
+import 'log_id.dart';
 import 'models.dart';
 import 'platform/live_updates_platform.dart';
 
@@ -131,11 +132,11 @@ final class LiveUpdate {
   /// handler.
   Stream<LiveUpdateActionEvent> get actions => _platform.actions(updateId: id);
 
-  /// Per-activity APNs push tokens (iOS only, empty elsewhere). A new
-  /// listener first receives the current token, if one is known. Requires
-  /// starting with [LiveUpdatePush.token]. The stream is done once the update
-  /// ends or is dismissed. [LiveUpdates.tokens] has the tokens of every
-  /// update in one stream.
+  /// Per-activity APNs push tokens (iOS only; elsewhere the stream is empty
+  /// and done at once). A new listener first receives the current token, if
+  /// one is known. Requires starting with [LiveUpdatePush.token]. The
+  /// stream is done once the update ends or is dismissed.
+  /// [LiveUpdates.tokens] has the tokens of every update in one stream.
   Stream<LiveUpdatePushToken> get pushTokens => Stream.multi((controller) {
     late final StreamSubscription<Object?> tokens;
     late final StreamSubscription<Object?> ends;
@@ -157,6 +158,8 @@ final class LiveUpdate {
         .listen(
           (t) => controller.add(LiveUpdatePushToken(t.value)),
           onError: controller.addError,
+          // No more tokens (none on Android).
+          onDone: close,
         );
     // One that already ended gets no more tokens.
     _platform.stateForId(id).then((name) {
@@ -172,8 +175,9 @@ final class LiveUpdate {
   int get hashCode => id.hashCode;
 
   @override
-  // The key may be your own id, such as an order number: keep it out of logs.
-  String toString() => 'LiveUpdate($id)';
+  // The key may be your own id, such as an order number: keep it out of logs
+  // (on Android it is the id of an update started with a key).
+  String toString() => 'LiveUpdate(${logId(id)})';
 }
 
 /// A live update scheduled with [LiveUpdates.schedule] that has not been
@@ -417,8 +421,10 @@ abstract final class LiveUpdates {
   /// A press handed to a listener does not come again, also when the app is
   /// stopped right after. While the only subscriptions that want a press are
   /// paused, such as an `await for` loop busy with the previous press, they
-  /// do not take it: it goes to the background action handler, or waits
-  /// until a listener takes it.
+  /// do not take it: it waits until one of them resumes, and goes to the
+  /// background action handler once none of them listens any more. Presses
+  /// made while the app is in the background go to the background action
+  /// handler; the run they start also takes the presses that were waiting.
   static Stream<LiveUpdateActionEvent> get onAction => _platform.actions();
 
   /// Runs [handler] for button presses made while the app is in the
@@ -429,9 +435,14 @@ abstract final class LiveUpdates {
   /// [handler] must be a top-level or static function annotated with
   /// `@pragma('vm:entry-point')`. It has a few seconds to finish (the system
   /// limits background work). A press whose handler has not returned when
-  /// the run stops (its time is up, or the app is stopped) comes again in the
-  /// next run, at most three runs in all, so use [LiveUpdateActionEvent.id]
-  /// to recognize it; a handler that throws has handled its press.
+  /// the run stops (its time is up, or the app is stopped) comes again in a
+  /// later run, at most three runs in all, so use [LiveUpdateActionEvent.id]
+  /// to recognize it; a handler that throws has handled its press. That run
+  /// starts when another press goes to the handler, or when the app starts
+  /// or stops listening to presses (a listener that takes the press gets it
+  /// instead): possibly hours later, also after the update ended, so check
+  /// [LiveUpdateActionEvent.pressedAt] before acting on a press that may be
+  /// out of date.
   ///
   /// It also runs while the app is open for presses that no [onAction] (or
   /// that update's [LiveUpdate.actions]) listener takes. Presses of buttons
@@ -569,7 +580,7 @@ abstract final class LiveUpdates {
     } on Object catch (error) {
       // A missing key must not drop the update from the stream.
       debugPrint(
-        'live_updates: the key of $id could not be read ($error); calls '
+        'live_updates: the key of ${logId(id)} could not be read ($error); calls '
         'through this LiveUpdate are not ordered with calls made with its '
         'key.',
       );
@@ -845,8 +856,10 @@ abstract final class LiveUpdates {
   /// started by push-to-start or a schedule, so none is missed however late
   /// this is listened to. A new listener first receives the current tokens,
   /// then each new one. A token equal to the current one of its kind is not
-  /// repeated, so the server can store the latest per device, key and
-  /// [LiveUpdateToken.type].
+  /// repeated, so the server can store the latest per device,
+  /// [LiveUpdateToken.type] and [LiveUpdateToken.key]
+  /// ([LiveUpdateToken.updateId] for an update started without a key), and
+  /// drop the token of an update once it ends.
   static Stream<LiveUpdateToken> get tokens => _platform.tokens;
 
   /// Taps on a live update, outside its buttons, made
@@ -888,6 +901,9 @@ abstract final class LiveUpdates {
   /// same id is dropped, and so is one sent in the same second or before
   /// once the app or the user changed the update since. Only the server's
   /// times are compared. A dropped message still returns `true`.
+  ///
+  /// On Android, throws a [LiveUpdateException] when
+  /// `live_updates_content` is not a JSON object; nothing changes then.
   static Future<bool> handleRemotePayload(Map<String, Object?> data) =>
       _platform.handleRemotePayload(data);
 }

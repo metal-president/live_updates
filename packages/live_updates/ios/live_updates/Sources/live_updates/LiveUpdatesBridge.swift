@@ -296,8 +296,12 @@ public final class LiveUpdatesBridge: NSObject {
   @MainActor
   static func startOrUpdateNow(_ key: String, payload: Payload) async throws -> String? {
     // A dismissal whose `dismissed` state is still on its way decides first.
-    // (Waiting is the only suspension before the request below.)
     await awaitDroppedStates(of: key)
+    // A schedule with the key that just started replaces the activity it
+    // runs beside first, as its watcher would, so that this call updates the
+    // one that stays. (The waits are the only suspensions before the request
+    // below.)
+    if #available(iOS 26.0, *) { await settleStartedSchedules(of: key) }
     let withKey = Activity<LiveUpdatesAttributes>.activities.filter {
       $0.attributes.key == key && !isPending($0)
     }
@@ -823,13 +827,25 @@ public final class LiveUpdatesBridge: NSObject {
   /// `startOrUpdate` still does not show their keys, unless
   /// `forgetDismissed`: their keys are forgotten, and ending them makes them
   /// count as ended by the app.
+  ///
+  /// Runs after all calls that came before it (`afterAll`): it ends what
+  /// runs when it is called and what those calls show, not what a start
+  /// that does not wait for it (`start`, a push or a schedule) shows
+  /// meanwhile, as on Android.
   @objc public static func endAll(
     _ forgetDismissed: Bool, completion: @escaping () -> Void
   ) {
     guard #available(iOS 16.2, *) else { return completion() }
-    Task {
+    // Read with the keys of the calls before it: a call that finishes in
+    // between is in one or the other.
+    afterAll(noting: {
+      Set(Activity<LiveUpdatesAttributes>.activities.filter { !isPending($0) }.map(\.id))
+    }) { keysBefore, shown in
       for activity in Activity<LiveUpdatesAttributes>.activities
-      where !isPending(activity) && (forgetDismissed || !dismissedByUser(activity)) {
+      where !isPending(activity) && (forgetDismissed || !dismissedByUser(activity))
+        && (shown.contains(activity.id)
+          || activity.attributes.key.map { keysBefore.contains(orderKey(key: $0)) } == true)
+      {
         await endNow(activity)
       }
       // After the ends were noted, and on the main actor, where the
@@ -899,15 +915,23 @@ public final class LiveUpdatesBridge: NSObject {
 
   /// Calls `handler` with every press of `activityIds` (`nil`: all) as JSON:
   /// `{"id","update","action","key","at","openApp"}`, including presses
-  /// queued while Dart was not listening; other presses stay queued for the
-  /// background handler.
+  /// queued while Dart was not listening. Presses of `heldIds` (`nil`: all,
+  /// empty: none) wait, while the app is active, for a paused listener to
+  /// resume; other presses stay queued for the background handler.
   @objc public static func observeActions(
-    _ handler: @escaping (String) -> Void, activityIds: [String]?, engineId: Int64
-  ) { observeActionsFromDart(handler, activityIds: activityIds, engineId: engineId) }
+    _ handler: @escaping (String) -> Void, activityIds: [String]?, heldIds: [String]?,
+    engineId: Int64
+  ) {
+    observeActionsFromDart(handler, activityIds: activityIds, heldIds: heldIds, engineId: engineId)
+  }
 
-  /// Limits the presses Dart takes to those of `activityIds` (`nil`: all).
-  @objc public static func setActionFilter(_ activityIds: [String]?, engineId: Int64) {
-    setActionFilterFromDart(activityIds, engineId: engineId)
+  /// Limits the presses Dart takes to those of `activityIds` (`nil`: all),
+  /// and those that wait for it to those of `heldIds` (`nil`: all, empty:
+  /// none).
+  @objc public static func setActionFilter(
+    _ activityIds: [String]?, heldIds: [String]?, engineId: Int64
+  ) {
+    setActionFilterFromDart(activityIds, heldIds: heldIds, engineId: engineId)
   }
 
   /// Queues presses again that reached Dart but no listener took (it
@@ -1004,9 +1028,11 @@ public final class LiveUpdatesBridge: NSObject {
   /// The calls that change one update, by its key (else its id), run one
   /// after another in the order they came, also from different engines:
   /// the Dart queues of the app's engine and of the background handler's do
-  /// not see each other.
+  /// not see each other. Calls for every update (`afterAll`) run after all
+  /// calls before them, and the calls after them wait for them.
   private static let orderLock = NSLock()
   private static var orderTails: [String: Task<Void, Never>] = [:]
+  private static var orderBarrier: Task<Void, Never>?
 
   static func orderKey(key: String) -> String { "key:" + key }
 
@@ -1015,8 +1041,9 @@ public final class LiveUpdatesBridge: NSObject {
     find(id)?.attributes.key.map(orderKey(key:)) ?? "id:" + id
   }
 
-  /// Runs `work` after the calls with `key` that came before it; one that
-  /// takes longer than `limit` seconds no longer holds it.
+  /// Runs `work` after the calls with `key` and the last `afterAll` call
+  /// that came before it; one that takes longer than `limit` seconds no
+  /// longer holds it.
   @discardableResult
   static func inOrder(
     _ key: String, waitingAtMost limit: TimeInterval = 10,
@@ -1024,9 +1051,9 @@ public final class LiveUpdatesBridge: NSObject {
   ) -> Task<Void, Never> {
     orderLock.lock()
     defer { orderLock.unlock() }
-    let previous = orderTails[key]
+    let before = [orderTails[key], orderBarrier].compactMap { $0 }
     let task = Task {
-      if let previous { await waitAtMost(previous, seconds: limit) }
+      await waitAtMost(before, seconds: limit)
       await work()
     }
     orderTails[key] = task
@@ -1037,23 +1064,70 @@ public final class LiveUpdatesBridge: NSObject {
     return task
   }
 
+  /// Runs `work`, which changes every update, after all calls that came
+  /// before it; calls that come after it wait for it. One that takes longer
+  /// than `limit` seconds no longer holds it. `work` gets the order keys of
+  /// the calls it waited for (see `orderKey`).
+  @discardableResult
+  static func afterAll(
+    waitingAtMost limit: TimeInterval = 10,
+    _ work: @escaping (_ keysBefore: Set<String>) async -> Void
+  ) -> Task<Void, Never> {
+    afterAll(waitingAtMost: limit, noting: {}) { keys, _ in await work(keys) }
+  }
+
+  /// `afterAll` whose `work` also gets what `note` returned when it was
+  /// called, read together with the order keys, so that a call that ends
+  /// in between is in one or the other.
+  @discardableResult
+  static func afterAll<Noted: Sendable>(
+    waitingAtMost limit: TimeInterval = 10,
+    noting note: () -> Noted,
+    _ work: @escaping (_ keysBefore: Set<String>, _ noted: Noted) async -> Void
+  ) -> Task<Void, Never> {
+    orderLock.lock()
+    defer { orderLock.unlock() }
+    let before = Array(orderTails.values) + [orderBarrier].compactMap { $0 }
+    let keys = Set(orderTails.keys)
+    let noted = note()
+    let task = Task {
+      await waitAtMost(before, seconds: limit)
+      await work(keys, noted)
+    }
+    orderBarrier = task
+    Task {
+      await task.value
+      forgetOrderBarrier(task)
+    }
+    return task
+  }
+
   private static func forgetOrderTail(_ key: String, _ task: Task<Void, Never>) {
     orderLock.lock()
     defer { orderLock.unlock() }
     if orderTails[key] == task { orderTails.removeValue(forKey: key) }
   }
 
-  /// Waits until `task` finished, at most `seconds`.
-  private static func waitAtMost(_ task: Task<Void, Never>, seconds: TimeInterval) async {
+  private static func forgetOrderBarrier(_ task: Task<Void, Never>) {
+    orderLock.lock()
+    defer { orderLock.unlock() }
+    if orderBarrier == task { orderBarrier = nil }
+  }
+
+  /// Waits until `tasks` finished, at most `seconds`.
+  private static func waitAtMost(_ tasks: [Task<Void, Never>], seconds: TimeInterval) async {
+    guard !tasks.isEmpty else { return }
     let once = ResumeOnce()
     await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
       once.set(done)
-      Task {
-        await task.value
+      let timer = Task {
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
         once.resume()
       }
       Task {
-        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+        for task in tasks { await task.value }
+        // The wait is over: the timer need not sleep on.
+        timer.cancel()
         once.resume()
       }
     }

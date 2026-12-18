@@ -141,7 +141,7 @@ public class LiveUpdatesPluginTest {
     create(new Intent(shadowOf(shown(id).actions[0].actionIntent).getSavedIntent()), new Bundle());
     shadowOf(Looper.getMainLooper()).idle();
     List<String> got = new ArrayList<>();
-    LiveUpdatesBridge.observeActions(got::add, 0, null);
+    LiveUpdatesBridge.observeActions(got::add, 0, null, new String[0]);
     assertTrue(got.isEmpty());
   }
 

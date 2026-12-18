@@ -120,16 +120,18 @@ LiveUpdatesFcm.tokens().listen(
   onError: (Object error) => debugPrint('Token error: $error'),
 );
 // FCM registers the app at startup (unless auto-init is off), possibly
-// before the listener above. register() reports the installation ID again,
-// and registers the app when auto-init is off or after unregister():
+// before the listener above. register() reports the installation ID to it
+// (an ID it already got is not repeated), and registers the app when
+// auto-init is off or after unregister():
 await FirebaseMessaging.instance.register();
 ```
 
-Keep the latest token per type (and per `updateId`), and drop an activity
-token when its live update ends. Each activity token carries the update's
-`key` (the key given to `startOrUpdate`, or `attributes.key` of a
-push-to-start), so your server can match it with the `live_updates_id` it
-sends to Android. A new subscription first receives the tokens already known.
+Keep the latest token per device, type and key (`updateId` for a live
+update started without a key), and drop the token of a live update once it
+ends. Each activity token carries the update's `key` (the key given to
+`startOrUpdate`, or `attributes.key` of a push-to-start), so your server
+can match it with the `live_updates_id` it sends to Android. A new
+subscription first receives the tokens already known.
 
 On iOS, Live Activity pushes count toward a per-hour budget; see
 [Platform limits](https://pub.dev/packages/live_updates#platform-limits)

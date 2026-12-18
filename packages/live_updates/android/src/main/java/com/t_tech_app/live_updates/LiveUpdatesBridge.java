@@ -140,8 +140,8 @@ public final class LiveUpdatesBridge {
 
   private static boolean launchTapRead;
 
-  /** The engine that read the launch tap last. Guarded by actionLock. */
-  @Nullable private static Long launchTapReader;
+  /** The app engines that read the launch tap. Guarded by actionLock. */
+  private static final Set<Long> launchTapReaders = new java.util.HashSet<>();
 
   /** The engine of the app's activity when the launch tap was set up. Guarded by actionLock. */
   @Nullable private static Long launchEngine;
@@ -163,6 +163,12 @@ public final class LiveUpdatesBridge {
    * Other presses stay queued for the background handler.
    */
   @Nullable private static Set<String> actionFilter;
+  /**
+   * Updates whose presses wait for Dart; {@code null} for all. Paused listeners (such as an {@code
+   * await for} loop busy with the previous press) hold them: they stay queued, also from the
+   * background handler, until the listener resumes or stops.
+   */
+  @Nullable private static Set<String> actionHeld = java.util.Collections.emptySet();
   private static final Object actionLock = new Object();
 
   /**
@@ -541,30 +547,45 @@ public final class LiveUpdatesBridge {
 
   /**
    * Calls {@code listener} with presses of {@code updateIds} ({@code null}: all) while the app is
-   * in the foreground, starting with queued ones in order. Other presses stay queued for the
-   * background handler, except presses of buttons that open the app, which wait for a listener.
+   * in the foreground, starting with queued ones in order. Presses of {@code heldIds} ({@code
+   * null}: all) wait queued for it (see {@link #setActionFilter}). Other presses stay queued for
+   * the background handler, except presses of buttons that open the app, which wait for a
+   * listener.
    */
   public static void observeActions(
-      @NonNull ActionListener listener, long engineId, @Nullable String[] updateIds) {
+      @NonNull ActionListener listener,
+      long engineId,
+      @Nullable String[] updateIds,
+      @Nullable String[] heldIds) {
     synchronized (actionLock) {
       actionListener = listener;
       actionEngine = engineId;
-      actionFilter =
-          updateIds == null ? null : new java.util.HashSet<>(Arrays.asList(updateIds));
+      actionFilter = idSet(updateIds);
+      actionHeld = idSet(heldIds);
       drainActions();
     }
     runQueuedInBackground();
   }
 
-  /** Limits the presses Dart takes to those of {@code updateIds} ({@code null}: all). */
-  public static void setActionFilter(long engineId, @Nullable String[] updateIds) {
+  /**
+   * Limits the presses Dart takes to those of {@code updateIds} ({@code null}: all). While the app
+   * is in the foreground, presses of {@code heldIds} ({@code null}: all) that Dart does not take
+   * stay queued for it, not for the background handler: their listeners are paused.
+   */
+  public static void setActionFilter(
+      long engineId, @Nullable String[] updateIds, @Nullable String[] heldIds) {
     synchronized (actionLock) {
       if (actionEngine != engineId) return;
-      actionFilter =
-          updateIds == null ? null : new java.util.HashSet<>(Arrays.asList(updateIds));
+      actionFilter = idSet(updateIds);
+      actionHeld = idSet(heldIds);
       drainActions();
     }
     runQueuedInBackground();
+  }
+
+  @Nullable
+  private static Set<String> idSet(@Nullable String[] ids) {
+    return ids == null ? null : new java.util.HashSet<>(Arrays.asList(ids));
   }
 
   /**
@@ -627,11 +648,21 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Whether the background handler runs {@code press}: Dart does not take it, and its button does
-   * not open the app (those wait for Dart). Under actionLock.
+   * Whether {@code press} waits for a paused Dart listener of the app (only in the foreground, as
+   * for {@link #dartTakes}). Under actionLock.
+   */
+  private static boolean dartHolds(JSONObject press) {
+    if (actionListener == null || !inForeground()) return false;
+    Set<String> held = actionHeld;
+    return held == null || held.contains(press.optString("update"));
+  }
+
+  /**
+   * Whether the background handler runs {@code press}: Dart neither takes nor holds it, and its
+   * button does not open the app (those wait for Dart). Under actionLock.
    */
   private static boolean forBackground(JSONObject press) {
-    return !press.optBoolean("openApp", false) && !dartTakes(press);
+    return !press.optBoolean("openApp", false) && !dartTakes(press) && !dartHolds(press);
   }
 
   private static boolean inForeground() {
@@ -667,7 +698,7 @@ public final class LiveUpdatesBridge {
     Context c = context;
     if (c == null || !hasQueuedBackgroundActions()) return;
     long dispatcher = prefs(c).getLong(PREF_BG_DISPATCHER, 0);
-    if (dispatcher != 0) LiveUpdatesBackgroundRunner.run(c, dispatcher, null);
+    if (dispatcher != 0) LiveUpdatesBackgroundRunner.run(c, dispatcher, null, null);
   }
 
   /**
@@ -680,6 +711,7 @@ public final class LiveUpdatesBridge {
       if (actionEngine != engineId) return;
       actionListener = null;
       actionFilter = null;
+      actionHeld = java.util.Collections.emptySet();
     }
     runQueuedInBackground();
   }
@@ -738,11 +770,12 @@ public final class LiveUpdatesBridge {
       // Only the latest few of an update: older ones are stale.
       if (openApp) keepLatestOpenAppPresses(pending, updateId);
       writePendingActions(c, pending);
-      dispatcher = openApp ? 0 : prefs(c).getLong(PREF_BG_DISPATCHER, 0);
+      // Not for one that waits for Dart (it opens the app, or a paused listener holds it).
+      dispatcher = forBackground(press) ? prefs(c).getLong(PREF_BG_DISPATCHER, 0) : 0;
     }
     if (openApp) warnLaterIfOpenAppPressesWait(c);
     if (dispatcher != 0) {
-      LiveUpdatesBackgroundRunner.run(c, dispatcher, result);
+      LiveUpdatesBackgroundRunner.run(c, dispatcher, result, press.optString("id"));
     } else if (result != null) {
       result.finish();
     }
@@ -846,13 +879,9 @@ public final class LiveUpdatesBridge {
         else keep.add(p);
       }
       writePendingActions(c, keep);
-      takeCount++;
     }
     return out.toArray(new String[0]);
   }
-
-  /** How many times the background handler took queued presses. */
-  static int takeCount;
 
   /** Presses the background handler took and has not finished, oldest first. */
   private static final String PREF_ACTIONS_IN_FLIGHT = "actionsInFlight";
@@ -867,21 +896,30 @@ public final class LiveUpdatesBridge {
   private static boolean inFlightRecovered;
 
   /**
-   * Takes the oldest queued press for the background handler, as JSON (as {@link ActionListener}
-   * gets presses), or {@code null} when none is left. It is kept until {@link
-   * #queuedActionHandled}: a press whose run stops before that is queued again (see {@link
-   * #requeueActionsInFlight}).
+   * Takes the oldest queued press for the background handler that it never took, else the oldest
+   * one it took before (a press whose handler keeps running too long does not hold up the others),
+   * as JSON (as {@link ActionListener} gets presses), or {@code null} when none is left. It is
+   * kept until {@link #queuedActionHandled}: a press whose run stops before that is queued again
+   * (see {@link #requeueActionsInFlight}).
    */
   @Nullable
   public static String takeQueuedAction() {
     Context c = context;
     if (c == null) return null;
     synchronized (actionLock) {
-      takeCount++;
       List<JSONObject> pending = readPendingActions(c);
-      for (int i = 0; i < pending.size(); i++) {
-        JSONObject p = pending.get(i);
+      int i = -1;
+      for (int j = 0; j < pending.size(); j++) {
+        JSONObject p = pending.get(j);
         if (!forBackground(p)) continue;
+        if (p.optInt("attempts", 0) == 0) {
+          i = j;
+          break;
+        }
+        if (i < 0) i = j;
+      }
+      if (i >= 0) {
+        JSONObject p = pending.get(i);
         pending.remove(i);
         try {
           // Stored presses have both; one handed back by Dart may lack them.
@@ -991,14 +1029,20 @@ public final class LiveUpdatesBridge {
 
   /** Whether presses the background handler never took wait for it. */
   static boolean hasUntakenBackgroundActions() {
+    return !untakenBackgroundActionIds().isEmpty();
+  }
+
+  /** The ids of the presses that wait for the background handler and that it never took. */
+  static Set<String> untakenBackgroundActionIds() {
+    Set<String> ids = new java.util.HashSet<>();
     Context c = context;
-    if (c == null) return false;
+    if (c == null) return ids;
     synchronized (actionLock) {
       for (JSONObject p : readPendingActions(c)) {
-        if (forBackground(p) && p.optInt("attempts", 0) == 0) return true;
+        if (forBackground(p) && p.optInt("attempts", 0) == 0) ids.add(p.optString("id"));
       }
-      return false;
     }
+    return ids;
   }
 
   /** Called by the background engine when the handler finished. */
@@ -1098,8 +1142,7 @@ public final class LiveUpdatesBridge {
       // Flutter is added to an existing app) and read the launch tap
       // already: a tap now then goes to observeTaps. Any other engine has
       // not read it yet.
-      boolean readHere =
-          launchEngine == null && launchTapReader != null && launchTapReader == engineId;
+      boolean readHere = launchEngine == null && launchTapReaders.contains(engineId);
       launchTapRead = launchTapRead && readHere;
       launchEngine = engineId;
       launchTap = null;
@@ -1123,9 +1166,11 @@ public final class LiveUpdatesBridge {
       if (actionEngine == engineId) {
         actionListener = null;
         actionFilter = null;
+        actionHeld = java.util.Collections.emptySet();
       }
       routeListeners.remove(engineId);
       eventListeners.remove(engineId);
+      launchTapReaders.remove(engineId);
       background = backgroundEngines.remove(engineId);
     }
     // The runner, which stops a background engine, decides whether the presses left get another
@@ -1141,7 +1186,7 @@ public final class LiveUpdatesBridge {
       pendingTaps.clear();
       launchTap = null;
       launchTapRead = false;
-      launchTapReader = null;
+      launchTapReaders.clear();
       launchEngine = null;
       launchUndecided = false;
       undecidedLaunch = null;
@@ -1499,7 +1544,24 @@ public final class LiveUpdatesBridge {
   private static void end(
       String id, @Nullable String json, double dismissAfterSeconds, boolean remote, boolean emit)
       throws JSONException {
+    end(id, json, dismissAfterSeconds, remote, emit, false);
+  }
+
+  /**
+   * Ends {@code id}. {@code keepDismissal}: a dismissal the user made stays remembered (a remote
+   * end, as on iOS, where a push that ends an activity does not forget it either).
+   */
+  private static void end(
+      String id,
+      @Nullable String json,
+      double dismissAfterSeconds,
+      boolean remote,
+      boolean emit,
+      boolean keepDismissal)
+      throws JSONException {
     Context c = requireContext();
+    // Read first: content that is not JSON changes nothing.
+    JSONObject finalContent = json == null ? null : new JSONObject(json);
     Object[] last;
     synchronized (lastPosted) {
       last = lastPosted.remove(id);
@@ -1534,7 +1596,7 @@ public final class LiveUpdatesBridge {
     // The ended notification keeps the key, as an ended iOS activity does (keyedIds keeps it
     // until the notification is removed).
     boolean keyed = keyFor(c, id) != null;
-    clearDismissed(c, id);
+    if (!keepDismissal) clearDismissed(c, id);
     String removalToken = takeRemovalToken(c, id, null);
     LiveUpdatesScheduler.cancelEnd(c, id);
     forgetStartTime(c, id);
@@ -1555,10 +1617,10 @@ public final class LiveUpdatesBridge {
       keptBefore = keptEnded.contains(id);
     }
     boolean endedShown = endedJustNow ? keptBefore : isListed(c, id);
-    if (json != null && keep && (running || endedShown)) {
+    if (finalContent != null && keep && (running || endedShown)) {
       // Final content replaces the update or its ended notification, but
       // does not bring back one that is gone.
-      JSONObject ended = endedContent(new JSONObject(json));
+      JSONObject ended = endedContent(finalContent);
       builder = builder(c, ended, remote, true, tapIntent(c, id, ended, keyed));
     } else if (keep && emit && running && Build.VERSION.SDK_INT >= 26) {
       if (last != null) {
@@ -1589,7 +1651,7 @@ public final class LiveUpdatesBridge {
       // replacing an ended notification keeps the token of the update it replaced).
       if (removalToken != null) rememberEndedRemovalToken(id, removalToken);
       manager(c).notify(TAG_PREFIX + id, NOTIFICATION_ID, builder.build());
-    } else if (json == null && keep && !running) {
+    } else if (finalContent == null && keep && !running) {
       // Ended before (for example a repeated remote end): an ended
       // notification stays as it is.
     } else {
@@ -1835,6 +1897,9 @@ public final class LiveUpdatesBridge {
     String content = data.has("live_updates_content") ? data.getString("live_updates_content") : null;
     if (content == null && (event.equals("start") || event.equals("update"))) return false;
     if (!event.equals("start") && !event.equals("update") && !event.equals("end")) return false;
+    // Read before anything changes: content that is not a JSON object fails the payload and
+    // changes nothing (no dismissal forgotten, no push time noted, nothing reported).
+    if (content != null) new JSONObject(content);
     Context c = requireContext();
     // Push messages can come late, twice or out of order: one sent before what was applied
     // last is dropped.
@@ -1896,7 +1961,9 @@ public final class LiveUpdatesBridge {
                   : -1,
               true,
               // Reported once, as by LiveUpdate.end, also when it is no longer shown.
-              !dismissed);
+              !dismissed,
+              // As on iOS: the key stays dismissed (a remote start shows it again).
+              true);
           // Also when nothing was shown: a start sent before it may still come.
           if (sent != null) pushApplied(c, id, sent);
           dropEarlyUpdate(c, id, sent);
@@ -2491,7 +2558,7 @@ public final class LiveUpdatesBridge {
       // The background action handler's engine is not the app's.
       if (!backgroundEngines.contains(engineId)) {
         launchTapRead = true;
-        launchTapReader = engineId;
+        launchTapReaders.add(engineId);
       }
       return launchTap;
     }

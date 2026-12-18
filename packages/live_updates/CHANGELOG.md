@@ -106,7 +106,34 @@
   it was sent in a later second. `tool/send_push.dart` sends the timestamp.
 - iOS 26+: a scheduled Live Activity that starts while none with its key
   is running and the user dismissed an earlier one with the key is ended
-  once the app runs, as `startOrUpdate` would show nothing then.
+  once the app runs, as `startOrUpdate` would show nothing then. A
+  `startOrUpdate` right after a schedule with its key started updates the
+  scheduled Live Activity, not the one it replaces.
+- **Behavior change:** Android: a remote `end` no longer forgets that the
+  user dismissed the update's key, as on iOS: `startOrUpdate` with that key
+  still shows nothing (a remote `start` shows it again). A remote `start`,
+  `update` or `end` whose `live_updates_content` is not a JSON object fails
+  with a `LiveUpdateException` (also with `FakeLiveUpdates`) and changes
+  nothing; before, an `end`
+  reported `ended` and forgot the dismissal while the notification stayed.
+- **Behavior change:** preparing the images of one call (the downloads of
+  `LiveUpdateImage.network` and resizing) takes at most 8 seconds from when
+  the call runs; a slower one fails the call with a `LiveUpdateException`,
+  so a call made after it no longer runs first. Before, each step of a
+  download could take 15 seconds. A URL used twice in one call (such as the
+  same logo for `image` and the ended image) is downloaded once.
+- **Behavior change:** an image that cannot be read, downloaded, decoded or
+  stored (a missing file or asset, a lost connection, bytes that are not an
+  image) fails the call with a `LiveUpdateException`. Before, the error of
+  the file system, the asset bundle, the connection or the decoder came
+  through as it was. The message names the image (a URL without its query,
+  which can hold a signature) and the type of the error, not the error's
+  own message, which can hold the whole URL.
+- **Behavior change:** `toString()` of `LiveUpdate`, `LiveUpdateActionEvent`,
+  `LiveUpdateTap` and `LiveUpdateToken` shows a short hash of the update id
+  (such as `LiveUpdate(#1a2b3c4d)`) instead of the id: on Android the id of
+  an update started with a key is the key, which may be your own id. The
+  same id gives the same hash within one Flutter engine while it runs.
 - Android: `remove(key)` also ends a live update of that key that the
   system does not list (such as while notifications are turned off), and
   reports it ended; it leaves live updates started without a key alone.
@@ -124,14 +151,22 @@
   seconds, and `diagnose()` reports waiting presses (new check
   `LiveUpdateDiagnosticCheck.openAppPresses`).
 - **Behavior change:** the background action handler gets presses one at a
-  time, and a press whose handler has not returned when the run stops (its
-  time is up, or the app is stopped) comes again in the next run, at most
-  three runs in all; before, presses not handled yet were lost. A press
-  handed to an `onAction` or `LiveUpdate.actions` listener is delivered.
-  While the only listeners of a press are paused, such as an `await for`
-  loop busy with the previous press, they do not take it: it goes to the
-  background handler or waits for a listener, instead of waiting in the
-  loop's buffer, which is lost when the loop stops.
+  time, first the ones no run took yet. A press whose handler has not
+  returned when the run stops (its time is up, or the app is stopped) comes
+  again in a later run, at most three runs in all; before, presses not
+  handled yet were lost. That run starts when another press goes to the
+  handler, or when the app starts or stops listening to presses, possibly
+  much later: check `LiveUpdateActionEvent.pressedAt` before acting on a
+  press that may be out of date. A run that stops because its time is up
+  starts again at once for the presses made meanwhile. A press handed to an
+  `onAction` or `LiveUpdate.actions` listener is delivered. While the only
+  listeners of a press are paused, such as an `await for` loop busy with
+  the previous press, they do not take it: it waits in the plugin's queue
+  until one of them resumes (instead of in the loop's buffer, which is lost
+  when the loop stops), and goes to the background handler once none of
+  them listens any more. Presses made while the app is in the background
+  go to the background handler, as before; the run they start also takes
+  the presses that were waiting.
 - Android: an activity that the system creates again from its saved state,
   such as after it stopped the app's process in the background, no longer
   reports the tap or the press of a button that opens the app that
@@ -158,8 +193,9 @@
   package (`live_updates_fcm` uses them).
 - **Upgrade note (iOS):** layout version 3. Taps on updates without a
   `route` reach `onTap` once the layout file passes the activity id to the
-  tap URL (one line; see "Upgrading the layout file" in the README). Until
-  then such taps are not reported, and `diagnose()` warns about it; taps on
+  tap URL (both `.widgetURL` lines; see "Upgrading the layout file" in the
+  README). Until then, also while one line still passes the older URL,
+  such taps are not reported, and `diagnose()` warns about it; taps on
   updates with a route keep working, with the id and key of the update that
   shows that route (when several show the same route, possibly another of
   them than the one tapped). Run `dart run live_updates:create ios` again

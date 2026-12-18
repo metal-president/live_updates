@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -174,6 +175,73 @@ void main() {
     });
   });
 
+  testWidgets('an image that cannot be read is a LiveUpdateException', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final failures = {
+        'missing file': LiveUpdateImage.file('example/assets/none.png'),
+        'missing asset': const LiveUpdateImage.asset('assets/none.png'),
+        'not an image': LiveUpdateImage.memory(Uint8List.fromList([1, 2, 3])),
+        'not an image file': const LiveUpdateImage.file('pubspec.yaml'),
+      };
+      for (final MapEntry(key: what, value: image) in failures.entries) {
+        Object? error;
+        try {
+          await store.store(image);
+        } on Object catch (e) {
+          error = e;
+        }
+        expect(error, isA<LiveUpdateException>(), reason: what);
+        // Names the image and the type of the error, not its message.
+        final message = (error! as LiveUpdateException).message;
+        expect(message, isNot(contains('OS Error')), reason: what);
+        expect(message, isNot(contains('Unable to load asset')), reason: what);
+        expect(message, isNot(contains('Invalid image data')), reason: what);
+      }
+      expect(dir.listSync().where((f) => !f.path.endsWith('.tmp')), isEmpty);
+    });
+  });
+
+  testWidgets('a resizing that runs out of time names the image', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      Object? error;
+      try {
+        await store.store(
+          LiveUpdateImage.file('example/assets/parcel.png'),
+          deadline: ImageDeadline(Duration.zero),
+        );
+      } on Object catch (e) {
+        error = e;
+      }
+      expect(error, isA<LiveUpdateException>());
+      expect(
+        (error! as LiveUpdateException).message,
+        allOf(contains('timed out'), contains('example/assets/parcel.png')),
+      );
+      expect(dir.listSync(), isEmpty);
+    });
+  });
+
+  testWidgets('a failed main image fails the call', (tester) async {
+    await tester.runAsync(() async {
+      Object? error;
+      try {
+        await _Encoder(dir).encodeContent(
+          const LiveUpdateContent(
+            title: 'Order',
+            image: LiveUpdateImage.file('example/assets/none.png'),
+          ),
+        );
+      } on Object catch (e) {
+        error = e;
+      }
+      expect(error, isA<LiveUpdateException>());
+    });
+  });
+
   test('rejects non-https network images', () async {
     await expectLater(
       store.store(
@@ -181,6 +249,22 @@ void main() {
       ),
       throwsA(isA<LiveUpdateException>()),
     );
+  });
+
+  test('rejects network images it cannot reach', () async {
+    for (final url in ['https:///a.png', 'https://cdn.test:70000/a.png']) {
+      await expectLater(
+        store.store(LiveUpdateImage.network(Uri.parse(url))),
+        throwsA(
+          isA<LiveUpdateException>().having(
+            (e) => e.message,
+            'message',
+            contains('not valid'),
+          ),
+        ),
+        reason: url,
+      );
+    }
   });
 }
 

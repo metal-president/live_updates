@@ -11,9 +11,22 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
   static let doneNotification = Notification.Name("LiveUpdatesBackgroundDone")
   /// LiveActivityIntent runs get limited background time; stay well below.
   private static let timeout: TimeInterval = 25
+  /// A run started again takes at least this long, even when the intents
+  /// waiting for it have less time left.
+  private static let minimumRun: TimeInterval = 2
 
   private static var engine: FlutterEngine?
   private static var timeoutWork: DispatchWorkItem?
+  /// Counts the runs, so that the end of a run that already stopped (it
+  /// timed out just as its handler finished) does not stop the next one.
+  /// Read off the main thread by `finish`.
+  private static let runLock = NSLock()
+  private static var runCount = 0
+  private static var currentRun: Int {
+    runLock.lock()
+    defer { runLock.unlock() }
+    return runCount
+  }
   static var registrant: ((FlutterPluginRegistry) -> Void)?
   /// True while plugins register on the headless engine.
   static var registeringPlugins = false
@@ -26,6 +39,12 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
     guard
       let info = FlutterCallbackCache.lookupCallbackInformation(dispatcher.int64Value)
     else { return false }
+    // Counted before the handler can run, so that its `finish` names this
+    // run.
+    runLock.lock()
+    runCount += 1
+    let run = runCount
+    runLock.unlock()
     let engine = FlutterEngine(
       name: "live_updates_background", project: nil, allowHeadlessExecution: true)
     guard engine.run(withEntrypoint: info.callbackName, libraryURI: info.callbackLibraryPath)
@@ -34,15 +53,17 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
     registrant?(engine)
     registeringPlugins = false
     self.engine = engine
-    let work = DispatchWorkItem { stop(mayRestart: false) }
+    let work = DispatchWorkItem { stop(run: run, timedOut: true) }
     timeoutWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
+    let runTime = LiveUpdatesBridge.runTime(limit: timeout, minimum: minimumRun)
+    DispatchQueue.main.asyncAfter(deadline: .now() + runTime, execute: work)
     return true
   }
 
   /// Called from Dart when the handler finished.
   @objc public static func finish() {
-    DispatchQueue.main.async { stop(mayRestart: true) }
+    let run = currentRun
+    DispatchQueue.main.async { stop(run: run, timedOut: false) }
   }
 
   /// Runs started in a row for presses that arrived as a run finished.
@@ -50,29 +71,32 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
   private static let maxRestarts = 3
 
   /// Shuts the engine down and releases the intents whose presses were taken
-  /// (`takes` in the notification; all of them after a timeout). A press
-  /// queued after the handler took the last one gets a new run, while its
-  /// intent keeps waiting, unless the run timed out. Presses the handler did
-  /// not finish are queued again, for the next run.
-  private static func stop(mayRestart: Bool) {
+  /// (`takes` in the notification). Presses the handler did not finish are
+  /// queued again. When the handler finished, presses still queued get a
+  /// new run; after a timeout only presses no run took do (see
+  /// `LiveUpdatesBridge.runsAgain`). Their intents keep waiting for the new
+  /// run, which ends before they run out of time; the others wait for the
+  /// next press or listener. Does nothing for a run that already stopped.
+  private static func stop(run: Int, timedOut: Bool) {
+    // That run already stopped (and maybe another started).
+    guard engine != nil, run == currentRun else { return }
     timeoutWork?.cancel()
     timeoutWork = nil
     engine?.destroyContext()
     engine = nil
     LiveUpdatesBridge.requeueActionsInFlight()
-    let restart =
-      mayRestart && restarts < maxRestarts && LiveUpdatesBridge.hasQueuedBackgroundActions
-    NotificationCenter.default.post(
-      name: doneNotification, object: nil,
-      userInfo: ["takes": restart ? LiveUpdatesBridge.takeCount : Int.max])
-    if restart, LiveUpdatesBridge.startBackgroundHandler().boolValue {
-      restarts += 1
-    } else {
-      restarts = 0
-      if restart {
-        NotificationCenter.default.post(
-          name: doneNotification, object: nil, userInfo: ["takes": Int.max])
+    if restarts < maxRestarts, LiveUpdatesBridge.runsAgain(timedOut: timedOut) {
+      NotificationCenter.default.post(
+        name: doneNotification, object: nil,
+        userInfo: ["takes": LiveUpdatesBridge.takesBeforeNextRun()])
+      if LiveUpdatesBridge.startBackgroundHandler().boolValue {
+        restarts += 1
+        return
       }
     }
+    restarts = 0
+    LiveUpdatesBridge.forgetWaitingIntents()
+    NotificationCenter.default.post(
+      name: doneNotification, object: nil, userInfo: ["takes": Int.max])
   }
 }

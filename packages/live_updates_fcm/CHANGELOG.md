@@ -12,6 +12,13 @@
 - With FCM registration tokens, a token that the first `getToken()` call
   returns after a newer one came from `onTokenRefresh` is no longer
   reported, so the server does not keep the older token.
+- Docs: `tokens()` says how to store tokens (per device, type and key, or
+  `updateId` for a live update started without a key) and that an
+  installation ID a subscription already got is not repeated by
+  `register()`.
+- Docs: `handleMessage()` says that on Android it throws a
+  `LiveUpdateException` for a message whose `live_updates_content` is not a
+  JSON object, which changes nothing.
 
 ## 0.7.0
 

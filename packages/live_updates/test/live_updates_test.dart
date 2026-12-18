@@ -122,8 +122,14 @@ class EventsPlatform extends NoopLiveUpdatesPlatform {
   bool endedAll = false;
   bool failingKeys = false;
 
+  /// What [stateForId] reports for every id.
+  String? state;
+
   @override
   Stream<(String, String)> get events => controller.stream;
+
+  @override
+  Future<String?> stateForId(String id) async => state;
 
   @override
   Future<String?> keyForId(String id) async {
@@ -160,6 +166,18 @@ void eventTests() {
     expect(p.endedAll, isTrue);
   });
 
+  test('pushTokens is done once the platform has no more tokens', () async {
+    p.state = 'active';
+    final started = LiveUpdates.onStarted.first;
+    p.controller.add(('x', 'started'));
+    final u = await started;
+    // Android has none: done at once, also while the update runs.
+    expect(
+      await u.pushTokens.toList().timeout(const Duration(seconds: 2)),
+      isEmpty,
+    );
+  });
+
   test('a start whose key cannot be read comes without one, with a '
       'warning', () async {
     final printed = <String?>[];
@@ -168,12 +186,20 @@ void eventTests() {
     addTearDown(() => debugPrint = original);
     p.failingKeys = true;
     final started = LiveUpdates.onStarted.first;
-    p.controller.add(('x', 'started'));
+    // On Android the id of an update started with a key is the key.
+    p.controller.add(('order-42', 'started'));
     final u = await started;
-    expect(u.id, 'x');
+    expect(u.id, 'order-42');
     expect(u.key, isNull);
     expect(printed, hasLength(1));
-    expect(printed.single, startsWith('live_updates: the key of x'));
+    // The id is not printed, only the short stand-in of `toString()`.
+    final stand = RegExp('#[0-9a-f]{8}').firstMatch('$u')?[0];
+    expect(stand, isNotNull);
+    expect(
+      printed.single,
+      startsWith('live_updates: the key of $stand could not'),
+    );
+    expect(printed.single, isNot(contains('order-42')));
   });
 }
 

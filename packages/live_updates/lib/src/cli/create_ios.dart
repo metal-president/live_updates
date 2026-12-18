@@ -264,10 +264,12 @@ bool _plistBuddy(String command, String plist) =>
 /// comment): a file that calls `LiveUpdatesExpandedLeading(`, inside its
 /// `DynamicIslandExpandedRegion(.leading)` when the file has one, is at
 /// least version 2, and one that also calls
-/// `liveUpdatesTapURL(activityID:` at least version 3. A file without the
-/// first call is version 1, since the building blocks would otherwise leave
-/// out of the expanded island what its leading region does not show; one
-/// without the second is version 2. Later versions come from the comment.
+/// `liveUpdatesTapURL(activityID:`, and no longer uses the older
+/// `liveUpdatesTapURL` (without the activity id), at least version 3. A file
+/// without the first call is version 1, since the building blocks would
+/// otherwise leave out of the expanded island what its leading region does
+/// not show; one without the second is version 2. Later versions come from
+/// the comment.
 @visibleForTesting
 int? layoutFileVersion(File file) {
   final stated = statedLayoutVersion(file);
@@ -293,7 +295,12 @@ int? layoutFileVersion(File file) {
     scope = end == null ? rest : rest.substring(0, end.start);
   }
   if (!scope.contains('LiveUpdatesExpandedLeading(')) return 1;
-  if (!RegExp(r'liveUpdatesTapURL\(\s*activityID\s*:').hasMatch(code)) return 2;
+  // Every tap URL with the activity id: a surface that still passes the
+  // older one (only the route) is not version 3.
+  if (!RegExp(r'liveUpdatesTapURL\(\s*activityID\s*:').hasMatch(code) ||
+      RegExp(r'liveUpdatesTapURL\b(?!\s*\()').hasMatch(code)) {
+    return 2;
+  }
   return stated < 3 ? 3 : stated;
 }
 
@@ -303,7 +310,8 @@ String layoutVersionNeeds(int version) => version <= 2
     ? 'call LiveUpdatesExpandedLeading(state: state) in '
           'DynamicIslandExpandedRegion(.leading)'
     : 'pass state.liveUpdatesTapURL(activityID: context.activityID) to '
-          '.widgetURL';
+          'every .widgetURL (no line may still use state.liveUpdatesTapURL '
+          'without the activity id)';
 
 /// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1
 /// without one, `null` when there is no such file.

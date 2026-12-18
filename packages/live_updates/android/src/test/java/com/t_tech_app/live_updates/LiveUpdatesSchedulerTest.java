@@ -172,6 +172,20 @@ public class LiveUpdatesSchedulerTest {
   }
 
   @Test
+  public void aZeroWindowIsNotAnExactAlarm() throws Exception {
+    // AlarmManager takes a window of 0 as exact, which needs the permission.
+    ShadowAlarmManager.setCanScheduleExactAlarms(false);
+    LiveUpdatesBridge.schedule(
+        "order", "{\"title\":\"Later\"}", System.currentTimeMillis() + 5 * MINUTE, true, 0);
+    assertTrue(onlyAlarm().getWindowLengthMs() > 0);
+    LiveUpdatesBridge.cancelAllScheduled();
+    ShadowAlarmManager.setCanScheduleExactAlarms(true);
+    LiveUpdatesBridge.schedule(
+        "order", "{\"title\":\"Later\"}", System.currentTimeMillis() + 5 * MINUTE, false, 0);
+    assertTrue(onlyAlarm().getWindowLengthMs() > 0);
+  }
+
+  @Test
   public void exactFalseUsesTheWindowEvenWhenAllowed() throws Exception {
     LiveUpdatesBridge.schedule(
         "order", "{\"title\":\"Later\"}", System.currentTimeMillis() + MINUTE, false, 2 * MINUTE);

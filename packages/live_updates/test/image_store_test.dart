@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/src/image_store.dart';
@@ -239,6 +240,40 @@ void main() {
         error = e;
       }
       expect(error, isA<LiveUpdateException>());
+    });
+  });
+
+  testWidgets('final content without its failed images still ends the '
+      'update', (tester) async {
+    await tester.runAsync(() async {
+      final printed = <String?>[];
+      final saved = debugPrint;
+      debugPrint = (message, {wrapWidth}) => printed.add(message);
+      addTearDown(() => debugPrint = saved);
+      const content = LiveUpdateContent(
+        title: 'Delivered',
+        image: LiveUpdateImage.file('example/assets/none.png'),
+        endedContent: LiveUpdateEndedContent(
+          title: 'Done',
+          image: LiveUpdateImage.asset('assets/none.png'),
+        ),
+      );
+      for (final encoder in [_Encoder(dir), _Encoder(null, ios: true)]) {
+        printed.clear();
+        final json = jsonDecode(
+          await encoder.encodeFinalContent(content),
+        ) as Map<String, Object?>;
+        expect(json['title'], 'Delivered');
+        expect(json.containsKey('image'), isFalse);
+        expect(
+          (json['endedContent']! as Map<String, Object?>).containsKey('image'),
+          isFalse,
+        );
+        expect(printed, [
+          contains('image of the final content left out'),
+          contains('ended image of the final content left out'),
+        ]);
+      }
     });
   });
 

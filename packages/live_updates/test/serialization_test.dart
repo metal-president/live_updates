@@ -37,12 +37,24 @@ void main() {
       'staleDate': 1.5,
       'alert': {'title': 'a', 'body': 'b'},
       'channelId': 'live_updates',
-      'channelName': 'Live updates',
       'shortCriticalText': 'ETA',
       'colorArgb': 0xFF112233,
       'whenEpochMillis': 42,
       'showChronometer': false,
     });
+  });
+
+  test('the channel name is sent only when the app gives one', () {
+    // Without one, Android keeps the channel's name ("Live updates" for a
+    // new channel).
+    expect(
+      const LiveUpdateContent(
+        title: 'T',
+        android: AndroidLiveUpdateOptions(channelName: 'Orders'),
+      ).toJson(),
+      containsPair('channelName', 'Orders'),
+    );
+    expect(const AndroidLiveUpdateOptions().channelName, isNull);
   });
 
   test('extra is emitted without iOS options and only when not empty', () {

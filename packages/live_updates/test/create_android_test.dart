@@ -63,10 +63,18 @@ void main() {
       res('layout/live_update_custom.xml').readAsStringSync(),
       contains('live_update_title'),
     );
-    // Your version is kept as a copy.
+    // Your version is kept as a copy, outside res/: Android builds accept
+    // only resource files there.
     expect(
-      res('layout/live_update_custom.xml.bak').readAsStringSync(),
+      File('$android/app/live_updates_backup/live_update_custom.xml.bak')
+          .readAsStringSync(),
       '<!-- mine -->',
+    );
+    expect(
+      Directory('$android/app/src/main/res/layout')
+          .listSync()
+          .map((f) => f.uri.pathSegments.last),
+      {'live_update_custom.xml', 'live_update_custom_expanded.xml'},
     );
     // The keep file may list your own layouts: never replaced.
     expect(

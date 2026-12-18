@@ -375,6 +375,29 @@ struct PressRoutingTests {
     #expect(got == [b])
   }
 
+  @Test func aBackgroundEngineDoesNotTakeOverPresses() async throws {
+    try #require(appActive)
+    let x = press("a", "x")
+    let y = press("a", "y")
+    var app: [String] = []
+    var background: [String] = []
+    LiveUpdatesBridge.observeActions(
+      { app.append($0) }, activityIds: nil, heldIds: [], engineId: 1001)
+    // The background handler's engine listens too (such as through the
+    // app's shared set-up code): it neither takes the presses nor, when it
+    // goes away, the app's listener.
+    LiveUpdatesBridge.markBackgroundEngine(1002)
+    LiveUpdatesBridge.observeActions(
+      { background.append($0) }, activityIds: nil, heldIds: [], engineId: 1002)
+    LiveUpdatesBridge.setActionFilter(["none"], heldIds: [], engineId: 1002)
+    LiveUpdatesBridge.requeueActions([x])
+    LiveUpdatesBridge.engineDetached(1002)
+    LiveUpdatesBridge.requeueActions([y])
+    #expect(app == [x, y])
+    #expect(background.isEmpty)
+    #expect(queued.isEmpty)
+  }
+
   @Test func requeuedPressesGoBeforeLaterOnes() async throws {
     let first = press("u", "first", at: Date().addingTimeInterval(-1))
     let second = press("u", "second")
@@ -461,12 +484,15 @@ struct PressRoutingTests {
   @Test func openAppPressesOfAnUpdateNoLongerShownAreDropped() {
     let openA = press("a", "details", openApp: true)
     let openB = press("b", "details", openApp: true)
+    let openC = press("c", "details", openApp: true)
     let cancelA = press("a", "cancel")
-    LiveUpdatesBridge.pendingActions = [openA, cancelA, openB]
+    LiveUpdatesBridge.pendingActions = [openA, cancelA, openB, openC]
     LiveUpdatesBridge.dropOpenAppPresses(of: "a")
-    #expect(queued == [cancelA, openB])
-    // endAll: every update.
-    LiveUpdatesBridge.dropOpenAppPresses(of: nil)
+    #expect(queued == [cancelA, openB, openC])
+    // endAll: every update but the ones still running.
+    LiveUpdatesBridge.dropOpenAppPresses(keeping: ["c"])
+    #expect(queued == [cancelA, openC])
+    LiveUpdatesBridge.dropOpenAppPresses(keeping: [])
     #expect(queued == [cancelA])
   }
 
@@ -675,6 +701,14 @@ struct PressRoutingTests {
     #expect(abs(runTime - 5) < 0.01)
     #expect(
       LiveUpdatesBridge.runTime(limit: 25, minimum: 2, now: now.addingTimeInterval(4)) == 2)
+    // Past its deadline the intent still waits 5 s: the minimum run ends
+    // before that...
+    #expect(
+      LiveUpdatesBridge.runTime(limit: 25, minimum: 2, now: now.addingTimeInterval(7)) == 2)
+    // ... but not once it stops waiting within the minimum: it no longer
+    // bounds the run.
+    #expect(
+      LiveUpdatesBridge.runTime(limit: 25, minimum: 2, now: now.addingTimeInterval(9)) == 25)
     // It takes that press first, then the stuck one again.
     #expect(idOf(LiveUpdatesBridge.takeQueuedAction()) == idOf(next))
     #expect(LiveUpdatesBridge.takeCount >= nextTakes)
@@ -881,6 +915,23 @@ struct ForgedURLTests {
       string: LiveUpdatesBridge.tapScheme + "://action?activity=forged&action=cancel")!
     #expect(LiveUpdatesBridge.handleURL(url))
     #expect(LiveUpdatesBridge.pendingActions.isEmpty)
+  }
+
+  @Test func everyURLOfThePluginSchemeIsHandled() {
+    // Not passed on to the app as a deep link: other apps could inject
+    // routes with it.
+    var taps: [String] = []
+    LiveUpdatesBridge.observeTaps({ taps.append($0) }, engineId: 1001)
+    for rest in [
+      "other?x=1", "x/settings/delete?confirm=1", "tap", "tap/admin",
+      "action?activity=x", "action?action=x",
+    ] {
+      let url = URL(string: LiveUpdatesBridge.tapScheme + "://" + rest)!
+      #expect(LiveUpdatesBridge.handleURL(url), "\(rest)")
+    }
+    #expect(taps.isEmpty)
+    #expect(LiveUpdatesBridge.pendingActions.isEmpty)
+    LiveUpdatesBridge.engineDetached(1001)
   }
 
   @Test func aTapNoActivityMatchesIsNotDelivered() {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates/src/background.dart';
@@ -91,6 +92,32 @@ void main() {
     gate.complete();
     await run;
     expect(p.handled, ['a-x', 'b-y']);
+  });
+
+  test('listening to presses inside the handler is reported once in debug '
+      'builds', () async {
+    final printed = <String?>[];
+    final saved = debugPrint;
+    debugPrint = (message, {wrapWidth}) => printed.add(message);
+    addTearDown(() => debugPrint = saved);
+    final p = QueuePlatform([
+      [_press('a', 'x'), _press('b', 'y')],
+    ]);
+    LiveUpdatesPlatform.instance = p;
+    final update = await LiveUpdates.start(const LiveUpdateContent(title: 'T'));
+    await runBackgroundActions(
+      p,
+      (_) => (LiveUpdateActionEvent e) async {
+        // Such as code the handler shares with the app.
+        await LiveUpdates.onAction.listen((_) {}).cancel();
+        await update.actions.listen((_) {}).cancel();
+      },
+    );
+    expect(printed, [contains('inside the background action handler')]);
+    // Outside a run, nothing is printed.
+    printed.clear();
+    await LiveUpdates.onAction.listen((_) {}).cancel();
+    expect(printed, isEmpty);
   });
 
   test('a failing press does not stop the others', () async {

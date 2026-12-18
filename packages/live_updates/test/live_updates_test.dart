@@ -54,6 +54,23 @@ void main() {
   late FakePlatform fake;
   setUp(() => LiveUpdatesPlatform.instance = fake = FakePlatform());
 
+  test('an empty key is an ArgumentError, in the returned future', () async {
+    const content = LiveUpdateContent(title: 'T');
+    final calls = <String, Future<Object?> Function()>{
+      'startOrUpdate': () => LiveUpdates.startOrUpdate('', content),
+      'stateOf': () => LiveUpdates.stateOf(''),
+      'find': () => LiveUpdates.find('', includeEnded: true),
+      'remove': () => LiveUpdates.remove(''),
+      'schedule': () => LiveUpdates.schedule('', content, at: DateTime(2030)),
+      'findScheduled': () => LiveUpdates.findScheduled(''),
+      'cancelScheduled': () => LiveUpdates.cancelScheduled(''),
+    };
+    for (final MapEntry(:key, :value) in calls.entries) {
+      await expectLater(value(), throwsArgumentError, reason: key);
+    }
+    expect(fake.calls, isEmpty);
+  });
+
   test('start, update and end go to the platform', () async {
     expect(await LiveUpdates.isSupported(), isTrue);
     final u = await LiveUpdates.start(const LiveUpdateContent(title: 'Pizza'));
@@ -125,11 +142,20 @@ class EventsPlatform extends NoopLiveUpdatesPlatform {
   /// What [stateForId] reports for every id.
   String? state;
 
+  /// Whether [stateForId] fails (a moment later).
+  bool failingState = false;
+
   @override
   Stream<(String, String)> get events => controller.stream;
 
   @override
-  Future<String?> stateForId(String id) async => state;
+  Future<String?> stateForId(String id) async {
+    if (failingState) {
+      await Future<void>.delayed(Duration.zero);
+      throw const LiveUpdateException('state failed');
+    }
+    return state;
+  }
 
   @override
   Future<String?> keyForId(String id) async {
@@ -176,6 +202,20 @@ void eventTests() {
       await u.pushTokens.toList().timeout(const Duration(seconds: 2)),
       isEmpty,
     );
+  });
+
+  test('a state read that fails after pushTokens is done is not '
+      'reported', () async {
+    final started = LiveUpdates.onStarted.first;
+    p.controller.add(('x', 'started'));
+    final u = await started;
+    p.failingState = true;
+    expect(
+      await u.pushTokens.toList().timeout(const Duration(seconds: 2)),
+      isEmpty,
+    );
+    // The read fails after the stream is done.
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   });
 
   test('a start whose key cannot be read comes without one, with a '

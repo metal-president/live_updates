@@ -102,25 +102,35 @@ final class LiveUpdate {
   /// [state]).
   Stream<LiveUpdateState> get states => Stream.multi((controller) {
     LiveUpdateState? last;
-    var changed = false;
     void emit(LiveUpdateState state) {
       if (state == last) return;
       last = state;
       controller.add(state);
     }
 
+    // Each change and each read of the current state counts; a read only
+    // while nothing came after it.
+    var turn = 0;
+    void read() {
+      final mine = ++turn;
+      _platform.stateForId(id).then((name) {
+        final state = name == null ? null : _stateFromName(name);
+        if (mine == turn && state != null) emit(state);
+      }, onError: controller.addError);
+    }
+
     // Listens before reading the current state, so a change made in
     // between is not missed; the current state no longer counts then.
     final subscription = _platform.events.where((e) => e.$1 == id).listen((e) {
+      // Started again (on Android a keyed update keeps its id): only the
+      // start is reported, so its state is read.
+      if (e.$2 == 'started') return read();
       final state = _stateFromName(e.$2);
       if (state == null) return;
-      changed = true;
+      turn++;
       emit(state);
     }, onError: controller.addError);
-    _platform.stateForId(id).then((name) {
-      final state = name == null ? null : _stateFromName(name);
-      if (!changed && state != null) emit(state);
-    }, onError: controller.addError);
+    read();
     controller.onCancel = subscription.cancel;
   });
 
@@ -129,8 +139,12 @@ final class LiveUpdate {
   /// While this is listened to, this update's presses go to the app instead
   /// of the background action handler. Presses of other updates go to
   /// [LiveUpdates.onAction] if it is listened to, else to the background
-  /// handler.
-  Stream<LiveUpdateActionEvent> get actions => _platform.actions(updateId: id);
+  /// handler. As [LiveUpdates.onAction], it gets no presses inside the
+  /// background action handler.
+  Stream<LiveUpdateActionEvent> get actions {
+    warnIfListeningInBackground();
+    return _platform.actions(updateId: id);
+  }
 
   /// Per-activity APNs push tokens (iOS only; elsewhere the stream is empty
   /// and done at once). A new listener first receives the current token, if
@@ -148,6 +162,11 @@ final class LiveUpdate {
       await controller.close();
     }
 
+    // Not after the stream is done (the state read can fail later).
+    void addError(Object error, StackTrace stack) {
+      if (!closed) controller.addError(error, stack);
+    }
+
     ends = _platform.events
         .where((e) => e.$1 == id && (e.$2 == 'ended' || e.$2 == 'dismissed'))
         .listen((_) => close());
@@ -157,14 +176,14 @@ final class LiveUpdate {
         )
         .listen(
           (t) => controller.add(LiveUpdatePushToken(t.value)),
-          onError: controller.addError,
+          onError: addError,
           // No more tokens (none on Android).
           onDone: close,
         );
     // One that already ended gets no more tokens.
     _platform.stateForId(id).then((name) {
       if (name == null || name == 'ended' || name == 'dismissed') close();
-    }, onError: controller.addError);
+    }, onError: addError);
     controller.onCancel = () => Future.wait([tokens.cancel(), ends.cancel()]);
   });
 
@@ -320,6 +339,13 @@ abstract final class LiveUpdates {
     );
   }
 
+  /// A key identifies the app's own data, such as an order number: an empty
+  /// one is a mistake in the code. Checked inside the future, as the other
+  /// failures are.
+  static void _checkKey(String key) {
+    if (key.isEmpty) throw ArgumentError.value(key, 'key', 'Must not be empty');
+  }
+
   static void _checkPush(LiveUpdatePush push) {
     if (push.channelId case final channel? when channel.isEmpty) {
       throw ArgumentError.value(
@@ -365,11 +391,15 @@ abstract final class LiveUpdates {
   ///
   /// [push] (see [start]) only applies when a new activity is started: an
   /// existing activity keeps the push setting it was started with.
+  ///
+  /// An empty [key] fails with an [ArgumentError], as with every method that
+  /// takes a key.
   static Future<LiveUpdate?> startOrUpdate(
     String key,
     LiveUpdateContent content, {
     LiveUpdatePush push = LiveUpdatePush.none,
   }) async {
+    _checkKey(key);
     _checkPush(push);
     return _CallOrder.current.run(key, () async {
       final id = await _platform.startOrUpdate(key, content, push: push);
@@ -381,11 +411,13 @@ abstract final class LiveUpdates {
   /// a running one if there is one, else one that ended and is still shown,
   /// else one the user dismissed. Unlike [find], it also reports updates that
   /// have ended.
-  static Future<LiveUpdateState?> stateOf(String key) async =>
-      switch (await _platform.stateForKey(key)) {
-        final name? => _stateFromName(name),
-        null => null,
-      };
+  static Future<LiveUpdateState?> stateOf(String key) async {
+    _checkKey(key);
+    return switch (await _platform.stateForKey(key)) {
+      final name? => _stateFromName(name),
+      null => null,
+    };
+  }
 
   /// The live update identified by [key], if any: a running one, or with
   /// [includeEnded] one that ended and is still shown.
@@ -401,12 +433,15 @@ abstract final class LiveUpdates {
   static Future<LiveUpdate?> find(
     String key, {
     bool includeEnded = false,
-  }) async => switch (await (includeEnded
-      ? _platform.idForKeyIncludingEnded(key)
-      : _platform.idForKey(key))) {
-    final id? => LiveUpdate._(id, key),
-    null => null,
-  };
+  }) async {
+    _checkKey(key);
+    return switch (await (includeEnded
+        ? _platform.idForKeyIncludingEnded(key)
+        : _platform.idForKey(key))) {
+      final id? => LiveUpdate._(id, key),
+      null => null,
+    };
+  }
 
   /// Button presses on any live update, while the app is in the foreground.
   /// Presses made while it was in the background are run by the background
@@ -425,7 +460,17 @@ abstract final class LiveUpdates {
   /// background action handler once none of them listens any more. Presses
   /// made while the app is in the background go to the background action
   /// handler; the run they start also takes the presses that were waiting.
-  static Stream<LiveUpdateActionEvent> get onAction => _platform.actions();
+  ///
+  /// Presses reach the listeners of one Flutter engine: the app's. Inside
+  /// the background action handler, which gets each press as its argument,
+  /// this gets no presses (debug builds say so), so code the handler shares
+  /// with the app cannot take the app's presses. In an app with more than
+  /// one engine (Flutter added to an existing app), listen in one of them
+  /// only: the last one that starts listening gets the presses.
+  static Stream<LiveUpdateActionEvent> get onAction {
+    warnIfListeningInBackground();
+    return _platform.actions();
+  }
 
   /// Runs [handler] for button presses made while the app is in the
   /// background or not running: the plugin starts a headless Flutter engine,
@@ -602,25 +647,27 @@ abstract final class LiveUpdates {
   ///
   /// When cancelling the schedule or removing a live update fails, the rest
   /// is still done, and then the first error is thrown.
-  static Future<void> remove(String key, {bool includeScheduled = true}) =>
-      _CallOrder.current.run(key, () async {
-        (Object, StackTrace)? failure;
-        if (includeScheduled) {
-          try {
-            await _platform.cancelScheduled(key);
-          } on Object catch (error, stackTrace) {
-            failure = (error, stackTrace);
-          }
-        }
+  static Future<void> remove(String key, {bool includeScheduled = true}) async {
+    _checkKey(key);
+    return _CallOrder.current.run(key, () async {
+      (Object, StackTrace)? failure;
+      if (includeScheduled) {
         try {
-          await _platform.remove(key);
+          await _platform.cancelScheduled(key);
         } on Object catch (error, stackTrace) {
-          failure ??= (error, stackTrace);
+          failure = (error, stackTrace);
         }
-        if (failure case (final error, final stackTrace)) {
-          Error.throwWithStackTrace(error, stackTrace);
-        }
-      });
+      }
+      try {
+        await _platform.remove(key);
+      } on Object catch (error, stackTrace) {
+        failure ??= (error, stackTrace);
+      }
+      if (failure case (final error, final stackTrace)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+    });
+  }
 
   /// Ends and removes every live update started by this app, also ended
   /// ones that are still visible ([LiveUpdate.end]), and, unless
@@ -702,6 +749,7 @@ abstract final class LiveUpdates {
     LiveUpdatePush push = LiveUpdatePush.none,
     AndroidScheduleOptions android = const AndroidScheduleOptions(),
   }) async {
+    _checkKey(key);
     if (android.window.isNegative) {
       throw ArgumentError.value(
         android.window,
@@ -746,6 +794,7 @@ abstract final class LiveUpdates {
   /// The live update scheduled with [key] that has not been shown yet, if
   /// any.
   static Future<ScheduledLiveUpdate?> findScheduled(String key) async {
+    _checkKey(key);
     for (final (k, at) in await _platform.scheduled()) {
       if (k == key) return ScheduledLiveUpdate._(k, at);
     }
@@ -754,8 +803,10 @@ abstract final class LiveUpdates {
 
   /// Cancels the live update scheduled with [key], if any. Same as
   /// [ScheduledLiveUpdate.cancel].
-  static Future<void> cancelScheduled(String key) =>
-      _CallOrder.current.run(key, () => _platform.cancelScheduled(key));
+  static Future<void> cancelScheduled(String key) async {
+    _checkKey(key);
+    return _CallOrder.current.run(key, () => _platform.cancelScheduled(key));
+  }
 
   /// Cancels every live update scheduled with [schedule] that has not been
   /// shown yet. Running live updates are not affected; [endAll] ends those

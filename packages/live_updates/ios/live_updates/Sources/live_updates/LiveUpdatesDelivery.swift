@@ -175,16 +175,24 @@ extension LiveUpdatesBridge {
   @MainActor
   static func isWatched(_ id: String) -> Bool { stateTasks[id] != nil }
 
-  /// Notes as ended the watched activities that the system no longer lists
-  /// while their `dismissed` state has not come yet, so that state does not
-  /// count as the user's dismissal (`endAll`, with or without
+  /// Notes as ended the watched activities that `endAll` covers (in
+  /// `shown`, or with a key in `keysBefore`) and that the system no longer
+  /// lists while their `dismissed` state has not come yet, so that state
+  /// does not count as the user's dismissal (with or without
   /// `forgetDismissed`): as on Android, `endAll` ended them first, so a
-  /// dismissal reported later does not hide their keys.
+  /// dismissal reported later does not hide their keys. Activities that
+  /// `endAll` does not cover, such as ones a push started meanwhile, keep
+  /// their dismissals.
   @MainActor
-  static func noteDroppedWatchesEnded() {
+  static func noteDroppedWatchesEnded(shown: Set<String>, keysBefore: Set<String>) {
     guard #available(iOS 16.2, *) else { return }
     let listed = Set(Activity<LiveUpdatesAttributes>.activities.map(\.id))
-    for id in stateTasks.keys where !listed.contains(id) { noteEnded(id) }
+    for id in stateTasks.keys where !listed.contains(id) {
+      let covered =
+        shown.contains(id)
+        || watchedKeys[id].map { keysBefore.contains(orderKey(key: $0)) } == true
+      if covered { noteEnded(id) }
+    }
   }
 
   /// Notes the activities that ended while the app did not run and are still
@@ -236,6 +244,9 @@ extension LiveUpdatesBridge {
             noteDismissalHandled(id)
             watchedKeys.removeValue(forKey: id)
           }
+          // A start kept for the app's engine is not given once it is over,
+          // as on Android.
+          if state == .ended || state == .dismissed { keptStarts.removeAll { $0 == id } }
           emitLifecycle("\(name(of: state)):\(id)")
           // Ended by a push, the system or the user: its push token is of
           // no more use (end() stops watching it too).
@@ -434,11 +445,13 @@ extension LiveUpdatesBridge {
   }
 
   /// Returns `true` if `url` is a live_updates URL (a tap or an open-app
-  /// press).
+  /// press). Every URL of the plugin's scheme is handled here, also one that
+  /// is malformed or not for this iOS version: one left unhandled would reach
+  /// the app as a deep link, so other apps could inject routes with it.
   @discardableResult
   static func handleURL(_ url: URL) -> Bool {
-    guard #available(iOS 16.2, *) else { return false }
     guard url.scheme?.lowercased() == tapScheme.lowercased() else { return false }
+    guard #available(iOS 16.2, *) else { return true }
     let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
     func item(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
     if url.host == "action", let activity = item("activity"), let action = item("action") {
@@ -452,7 +465,7 @@ extension LiveUpdatesBridge {
       queueAction(activity, actionId: action, openApp: true)
       return true
     }
-    guard url.host == "tap" else { return false }
+    guard url.host == "tap" else { return true }
     // URL schemes are not authenticated: only deliver taps of the app's own
     // activities, with their own route, so other apps cannot inject routes.
     // Not a scheduled activity: it is not shown yet.
@@ -465,7 +478,7 @@ extension LiveUpdatesBridge {
       // that shows it.
       activity = shown.first { $0.content.state.route == route }
     } else {
-      return false
+      return true
     }
     guard let activity else { return true }
     var tap: [String: Any] = ["update": activity.id]
@@ -520,6 +533,10 @@ extension LiveUpdatesBridge {
   ) {
     onMain {
       startWatching()
+      // The background handler gets its presses as arguments: its engine
+      // (such as code it shares with the app) must not take the app's
+      // listener.
+      guard !backgroundEngines.contains(engineId) else { return }
       actionHandler = handler
       actionEngine = engineId
       actionFilter = activityIds.map(Set.init)
@@ -720,8 +737,12 @@ extension LiveUpdatesBridge {
   static var waitingIntents: [String: WaitingIntent] = [:]
 
   /// How long after its press a run should end for an intent that waits:
-  /// the intent stops waiting after 30 s.
+  /// the intent stops waiting after `intentMaxWait`.
   static let intentWait: TimeInterval = 25
+
+  /// How long an intent waits for a run at most
+  /// (`LiveUpdatesActionRunner` in `LiveUpdatesActionIntent.swift`).
+  static let intentMaxWait: TimeInterval = 30
 
   /// Notes that the intent of the queued press `id` waits for a run to take
   /// it, and returns the `takes` it waits for, or 0 when the background
@@ -766,12 +787,15 @@ extension LiveUpdatesBridge {
 
   /// How long a run may take: at most `limit`, and no longer than the
   /// intents waiting for presses no run took have left, but at least
-  /// `minimum`. Presses it does not finish in time are queued again, for a
-  /// later run.
+  /// `minimum`. An intent that stops waiting (`intentMaxWait` after its
+  /// press) before a run of `minimum` would end no longer bounds the run:
+  /// it cannot keep the app running for it. Presses the run does not finish
+  /// in time are queued again, for a later run.
   static func runTime(
     limit: TimeInterval, minimum: TimeInterval, now: Date = Date()
   ) -> TimeInterval {
     let left = intentsOfUntakenPresses.map { $0.deadline.timeIntervalSince(now) }
+      .filter { $0 + intentMaxWait - intentWait > minimum }
     return min(limit, max(minimum, left.min() ?? limit))
   }
 
@@ -797,12 +821,22 @@ extension LiveUpdatesBridge {
   }
 
   /// Drops the queued presses of buttons that open the app for the activity
-  /// `id` (all activities when `nil`), which is no longer shown.
-  static func dropOpenAppPresses(of id: String?) {
+  /// `id`, which is no longer shown.
+  static func dropOpenAppPresses(of id: String) {
+    dropOpenAppPresses { $0 == id }
+  }
+
+  /// Drops the queued presses of buttons that open the app for activities
+  /// other than the `running` ones (after `endAll`).
+  static func dropOpenAppPresses(keeping running: Set<String>) {
+    dropOpenAppPresses { !running.contains($0) }
+  }
+
+  private static func dropOpenAppPresses(where stale: (String) -> Bool) {
     let pending = pendingActions
     let kept = pending.filter {
       guard let info = pressInfo($0), info.openApp else { return true }
-      return id != nil && info.activity != id
+      return !stale(info.activity)
     }
     if kept.count != pending.count { pendingActions = kept }
   }

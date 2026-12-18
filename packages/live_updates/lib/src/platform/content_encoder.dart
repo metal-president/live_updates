@@ -47,7 +47,21 @@ mixin ContentEncoder {
     LiveUpdateContent content, [
     Map<String, Object?> extra = const {},
     DateTime? showAt,
-  ]) async {
+  ]) => _encode(content, extra, showAt, isFinal: false);
+
+  /// JSON for the final content of `end`, as [encodeContent] makes it,
+  /// except that a picture that cannot be stored is left out (with a
+  /// warning): ending the update matters more than its picture, and a
+  /// failed end would leave it running.
+  Future<String> encodeFinalContent(LiveUpdateContent content) =>
+      _encode(content, const {}, null, isFinal: true);
+
+  Future<String> _encode(
+    LiveUpdateContent content,
+    Map<String, Object?> extra,
+    DateTime? showAt, {
+    required bool isFinal,
+  }) async {
     final deadline = ImageDeadline(imagePrepareTimeout);
     final json = {...content.toJson(), ...extra};
     assert(() {
@@ -62,23 +76,32 @@ mixin ContentEncoder {
       return true;
     }());
     if (content.image case final image?) {
-      final store = _store ??= ImageStore(_directory);
-      json['image'] = await store.store(
-        image,
-        keepUntil: showAt,
-        deadline: deadline,
-      );
+      if (await _storeImage(
+            image,
+            keepUntil: showAt,
+            deadline: deadline,
+            leftOutAs: isFinal ? 'image of the final content' : null,
+          )
+          case final name?) {
+        json['image'] = name;
+      }
     }
     if (content.endedContent?.image case final image?) {
-      final store = _store ??= ImageStore(_directory);
       // Shown from endAt on: kept until then. Before the extra images, which
       // are left out when they fail: a slow one must not use up the time.
       final until = switch ((content.endAt, showAt)) {
         (final a?, final b?) => a.isAfter(b) ? a : b,
         (final a, final b) => a ?? b,
       };
-      (json['endedContent']! as Map<String, Object?>)['image'] = await store
-          .store(image, keepUntil: until, deadline: deadline);
+      if (await _storeImage(
+            image,
+            keepUntil: until,
+            deadline: deadline,
+            leftOutAs: isFinal ? 'ended image of the final content' : null,
+          )
+          case final name?) {
+        (json['endedContent']! as Map<String, Object?>)['image'] = name;
+      }
     }
     // Custom layouts: more pictures, by name (the iOS widget reads them from
     // the same directory; Android from the image directory).
@@ -142,6 +165,43 @@ mixin ContentEncoder {
       ]);
     }
     return jsonEncode(json);
+  }
+
+  /// The stored name of [image]. When [leftOutAs] is given, a picture that
+  /// cannot be stored is left out (`null`) with a warning that names it so;
+  /// a wrong size, a mistake in the code, still fails the call.
+  Future<String?> _storeImage(
+    LiveUpdateImage image, {
+    required DateTime? keepUntil,
+    required ImageDeadline deadline,
+    required String? leftOutAs,
+  }) async {
+    if (leftOutAs == null) {
+      return (_store ??= ImageStore(
+        _directory,
+      )).store(image, keepUntil: keepUntil, deadline: deadline);
+    }
+    if (image.maxDimension <= 0) {
+      throw LiveUpdateException(
+        '$leftOutAs: maxDimension must be positive, got ${image.maxDimension}',
+      );
+    }
+    try {
+      return await (_store ??= ImageStore(
+        _directory,
+      )).store(image, keepUntil: keepUntil, deadline: deadline);
+    } on LiveUpdateException catch (e) {
+      // Such as a missing file or asset, a failed download or no image
+      // directory. Why only in debug builds: the message names the image,
+      // whose path can hold an id.
+      var why = '';
+      assert(() {
+        why = ': ${e.message}';
+        return true;
+      }());
+      debugPrint('live_updates: $leftOutAs left out$why');
+      return null;
+    }
   }
 
   /// Warns in debug builds when [content] asks Android for promotion

@@ -76,6 +76,53 @@ void main() {
       await sub.cancel();
     });
 
+    test('an update that starts again reports its states again', () async {
+      // On Android a keyed update keeps its id (the key) when it starts
+      // again, and only `started` reports the new start.
+      final platform = _EventsPlatform()..stateOf['order-1'] = 'active';
+      fake.uninstall();
+      final previous = LiveUpdatesPlatform.instance;
+      addTearDown(() => LiveUpdatesPlatform.instance = previous);
+      LiveUpdatesPlatform.instance = platform;
+      final u = (await LiveUpdates.find('order-1'))!;
+      final states = <LiveUpdateState>[];
+      final sub = u.states.listen(states.add);
+      await pumpEventQueue();
+      platform.stateOf['order-1'] = 'ended';
+      platform.events$.add(('order-1', 'ended'));
+      await pumpEventQueue();
+      platform.stateOf['order-1'] = 'active';
+      platform.events$.add(('order-1', 'started'));
+      await pumpEventQueue();
+      platform.stateOf['order-1'] = 'ended';
+      platform.events$.add(('order-1', 'ended'));
+      await pumpEventQueue();
+      expect(states, [
+        LiveUpdateState.active,
+        LiveUpdateState.ended,
+        LiveUpdateState.active,
+        LiveUpdateState.ended,
+      ]);
+      await sub.cancel();
+    });
+
+    test('a start that is stale at once reports stale', () async {
+      final platform = _EventsPlatform()..stateOf['order-1'] = 'ended';
+      fake.uninstall();
+      final previous = LiveUpdatesPlatform.instance;
+      addTearDown(() => LiveUpdatesPlatform.instance = previous);
+      LiveUpdatesPlatform.instance = platform;
+      final u = (await LiveUpdates.find('order-1'))!;
+      final states = <LiveUpdateState>[];
+      final sub = u.states.listen(states.add);
+      await pumpEventQueue();
+      platform.stateOf['order-1'] = 'stale';
+      platform.events$.add(('order-1', 'started'));
+      await pumpEventQueue();
+      expect(states, [LiveUpdateState.ended, LiveUpdateState.stale]);
+      await sub.cancel();
+    });
+
     test('a state is not repeated', () async {
       final u = await LiveUpdates.start(_content);
       final states = <LiveUpdateState>[];
@@ -219,6 +266,36 @@ void main() {
         await allSub.cancel();
       },
     );
+
+    test('a kept start of an update that ended is not delivered', () async {
+      final events = LifecycleEvents((_) {});
+      events
+        ..add('a', 'started')
+        ..add('b', 'started')
+        ..add('a', 'ended')
+        ..add('c', 'started')
+        ..add('c', 'dismissed');
+      final ids = <String>[];
+      final sub = events.startedIds.listen(ids.add);
+      await pumpEventQueue();
+      expect(ids, ['b']);
+      await sub.cancel();
+    });
+
+    test('on Android every start is reported, also of a kept id', () async {
+      // Android reports each start once and keeps a keyed update's id (the
+      // key) when it starts again: a start the native side kept, whose end
+      // it did not keep, must not hide the next start.
+      final events = LifecycleEvents((_) {}, dedupeStarts: false);
+      final ids = <String>[];
+      events.add('order-1', 'started');
+      final sub = events.startedIds.listen(ids.add);
+      await pumpEventQueue();
+      events.add('order-1', 'started');
+      await pumpEventQueue();
+      expect(ids, ['order-1', 'order-1']);
+      await sub.cancel();
+    });
 
     test('kept starts a listener left behind go to the next one', () async {
       final events = LifecycleEvents((_) {});
@@ -477,6 +554,27 @@ void main() {
     expect(await LiveUpdates.tokens.isEmpty, isTrue);
     expect(await LiveUpdates.watchActive().first, isEmpty);
   });
+}
+
+class _EventsPlatform extends NoopLiveUpdatesPlatform {
+  final events$ = StreamController<(String, String)>.broadcast();
+  final stateOf = <String, String>{};
+
+  @override
+  Stream<(String, String)> get events => events$.stream;
+
+  @override
+  Future<List<String>> activeIdsIncludingEnded() async => [...stateOf.keys];
+
+  @override
+  Future<String?> stateForId(String id) async => stateOf[id];
+
+  @override
+  Future<String?> idForKey(String key) async =>
+      stateOf.containsKey(key) ? key : null;
+
+  @override
+  Future<String?> keyForId(String id) async => id;
 }
 
 class _SlowStatePlatform extends NoopLiveUpdatesPlatform {

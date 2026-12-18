@@ -114,7 +114,7 @@ extension LiveUpdateContentJson on LiveUpdateContent {
     },
     if (android case final a?) ...{
       'channelId': a.channelId,
-      'channelName': a.channelName,
+      'channelName': ?a.channelName,
       'androidSmallIcon': ?a.smallIcon?.toJson(),
       'shortCriticalText': ?a.shortCriticalText,
       'whenEpochMillis': ?a.when?.millisecondsSinceEpoch,

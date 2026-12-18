@@ -10,6 +10,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
@@ -18,6 +19,7 @@ import org.robolectric.RuntimeEnvironment;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -2385,5 +2387,170 @@ public class LiveUpdatesBridgeTest {
     // Without it, or with true, the alert sounds.
     assertTrue(remote("start", "loud", "{\"title\":\"A\"," + alert + ",\"androidAlert\":true}"));
     assertEquals(0, shown("loud").flags & Notification.FLAG_ONLY_ALERT_ONCE);
+  }
+
+  @Test
+  public void aKeptStartOfAnUpdateThatEndedIsNotGiven() throws Exception {
+    // Started and ended before anything listened.
+    String a = LiveUpdatesBridge.startOrUpdate("order-1", "{\"title\":\"A\"}");
+    LiveUpdatesBridge.end(a, null, 0);
+    String b = LiveUpdatesBridge.start("{\"title\":\"B\"}");
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    assertEquals(Arrays.asList("started:" + b), events);
+    // The key starts again: reported.
+    LiveUpdatesBridge.startOrUpdate("order-1", "{\"title\":\"Again\"}");
+    assertEquals(Arrays.asList("started:" + b, "started:order-1"), events);
+  }
+
+  @Test
+  public void aKeptStartOfAnUpdateTheUserDismissedIsNotGiven() throws Exception {
+    String id = LiveUpdatesBridge.startOrUpdate("order-2", "{\"title\":\"A\"}");
+    Intent delete = shadowOf(shown(id).deleteIntent).getSavedIntent();
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + id, LiveUpdatesBridge.NOTIFICATION_ID);
+    new LiveUpdatesDismissReceiver().onReceive(app, delete);
+    List<String> events = new ArrayList<>();
+    LiveUpdatesBridge.observeEvents(events::add, 1);
+    assertTrue(events.isEmpty());
+  }
+
+  @Test
+  public void aBackgroundEngineDoesNotTakeOverPresses() {
+    List<String> got = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(p -> got.add(summary(p)), 1, null, NO_IDS);
+    // Code shared with the app listens inside the background action handler.
+    LiveUpdatesBridge.markBackgroundEngine(2);
+    List<String> background = new ArrayList<>();
+    LiveUpdatesBridge.observeActions(p -> background.add(summary(p)), 2, null, NO_IDS);
+    LiveUpdatesBridge.setActionFilter(2, new String[] {"none"}, NO_IDS);
+    LiveUpdatesBridge.unobserveActions(2);
+    LiveUpdatesBridge.emitAction(app, "u1", "a");
+    LiveUpdatesBridge.engineDetached(2);
+    LiveUpdatesBridge.emitAction(app, "u1", "b");
+    assertEquals(Arrays.asList("u1:a", "u1:b"), got);
+    assertTrue(background.isEmpty());
+    assertEquals(0, LiveUpdatesBridge.takeQueuedActions().length);
+  }
+
+  @Test
+  public void malformedRemoteContentIsNotQuotedInTheError() throws Exception {
+    for (String event : new String[] {"start", "update", "end"}) {
+      JSONException e =
+          assertThrows(
+              JSONException.class, () -> remote(event, "r43", "{\"title\":\"Gate code 4321\","));
+      assertFalse(e.toString(), e.toString().contains("4321"));
+    }
+  }
+
+  @Test
+  public void aNameTheAppPassesRenamesTheChannel() throws Exception {
+    NotificationChannel own =
+        new NotificationChannel("rides", "Rides", NotificationManager.IMPORTANCE_LOW);
+    own.setDescription("Where the ride is");
+    manager.createNotificationChannel(own);
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"channelId\":\"rides\",\"channelName\":\"Trips\"}");
+    NotificationChannel channel = manager.getNotificationChannel("rides");
+    assertEquals("Trips", channel.getName().toString());
+    // Only the name changes.
+    assertEquals(NotificationManager.IMPORTANCE_LOW, channel.getImportance());
+    assertEquals("Where the ride is", channel.getDescription());
+    // Without a name, from a remote payload and from a schedule (made with
+    // the name of its time), the name stays.
+    LiveUpdatesBridge.update(id, "{\"title\":\"B\",\"channelId\":\"rides\"}");
+    remote(
+        "start", "r44", "{\"title\":\"R\",\"channelId\":\"rides\",\"channelName\":\"Remote\"}");
+    LiveUpdatesBridge.startOrUpdate(
+        "due", "{\"title\":\"S\",\"channelId\":\"rides\",\"channelName\":\"Old\"}", false);
+    assertEquals("Trips", manager.getNotificationChannel("rides").getName().toString());
+  }
+
+  @Test
+  public void theDefaultChannelKeepsItsNameUntilTheAppNamesIt() throws Exception {
+    // A remote start comes first.
+    remote("start", "r45", "{\"title\":\"R\"}");
+    assertEquals(
+        "Live updates", manager.getNotificationChannel("live_updates").getName().toString());
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\"}");
+    assertEquals(
+        "Live updates", manager.getNotificationChannel("live_updates").getName().toString());
+    LiveUpdatesBridge.startOrUpdate("k45", "{\"title\":\"A\",\"channelName\":\"Updates\"}");
+    assertEquals("Updates", manager.getNotificationChannel("live_updates").getName().toString());
+    LiveUpdatesBridge.update(id, "{\"title\":\"B\",\"channelName\":\"Order status\"}");
+    assertEquals(
+        "Order status", manager.getNotificationChannel("live_updates").getName().toString());
+    LiveUpdatesBridge.end(id, "{\"title\":\"Done\",\"channelName\":\"Orders\"}", -1);
+    NotificationChannel channel = manager.getNotificationChannel("live_updates");
+    assertEquals("Orders", channel.getName().toString());
+    assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.getImportance());
+  }
+
+  @Test
+  public void aNewChannelGetsTheNameTheAppPasses() throws Exception {
+    LiveUpdatesBridge.start("{\"title\":\"A\",\"channelName\":\"Updates\"}");
+    assertEquals("Updates", manager.getNotificationChannel("live_updates").getName().toString());
+  }
+
+  @Test
+  public void aBlankChannelNameIsNoName() throws Exception {
+    // Such as a translation that is not loaded yet.
+    String id = LiveUpdatesBridge.start("{\"title\":\"A\",\"channelName\":\" \"}");
+    assertEquals(
+        "Live updates", manager.getNotificationChannel("live_updates").getName().toString());
+    LiveUpdatesBridge.update(id, "{\"title\":\"B\",\"channelName\":\"\"}");
+    LiveUpdatesBridge.end(id, "{\"title\":\"C\",\"channelName\":\"\"}", -1);
+    assertEquals("C", shown(id).extras.getString(Notification.EXTRA_TITLE));
+    assertEquals(
+        "Live updates", manager.getNotificationChannel("live_updates").getName().toString());
+  }
+
+  @Test
+  public void buttonsWithoutAnIdAreLeftOut() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"actions\":[{\"title\":\"None\"},"
+                + "{\"id\":\"\",\"title\":\"Empty\",\"opensApp\":true},"
+                + "{\"id\":\"ok\",\"title\":\"OK\"}]}");
+    Notification n = shown(id);
+    assertEquals(1, n.actions.length);
+    assertEquals("OK", n.actions[0].title.toString());
+  }
+
+  @Test
+  public void notRunningErrorsDoNotNameTheUpdate() throws Exception {
+    String ended = LiveUpdatesBridge.startOrUpdate("order-1234", "{\"title\":\"A\"}");
+    LiveUpdatesBridge.end(ended, null, 0);
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () -> LiveUpdatesBridge.update(ended, "{\"title\":\"B\"}"));
+    assertFalse(e.toString(), e.toString().contains("1234"));
+    assertEquals("ended", LiveUpdatesBridge.failureReason(e));
+    String dismissed = LiveUpdatesBridge.startOrUpdate("order-5678", "{\"title\":\"A\"}");
+    manager.cancel(LiveUpdatesBridge.TAG_PREFIX + dismissed, LiveUpdatesBridge.NOTIFICATION_ID);
+    LiveUpdatesBridge.markDismissed(app, dismissed);
+    e =
+        assertThrows(
+            IllegalStateException.class,
+            () -> LiveUpdatesBridge.update(dismissed, "{\"title\":\"B\"}"));
+    assertFalse(e.toString(), e.toString().contains("5678"));
+    assertEquals("ended", LiveUpdatesBridge.failureReason(e));
+  }
+
+  @Test
+  public void tapsAndOpenAppButtonsStartTheAppInANewTask() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"A\",\"route\":\"/o\",\"actions\":"
+                + "[{\"id\":\"track\",\"title\":\"Track\",\"opensApp\":true}]}");
+    Notification n = shown(id);
+    int needed =
+        Intent.FLAG_ACTIVITY_NEW_TASK
+            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+            | Intent.FLAG_ACTIVITY_CLEAR_TOP;
+    assertEquals(needed, tapIntentOf(id).getFlags() & needed);
+    Intent open = shadowOf(n.actions[0].actionIntent).getSavedIntent();
+    assertEquals(needed, open.getFlags() & needed);
   }
 }

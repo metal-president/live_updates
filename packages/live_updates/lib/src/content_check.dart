@@ -110,6 +110,10 @@ enum LiveUpdateIssueCode {
   /// Remote content: an iOS asset icon, which the widget finds only if the
   /// app stored it before ([LiveUpdates.preloadIcons]).
   remoteAssetIcon,
+
+  /// Buttons with the same [LiveUpdateAction.id]: their presses cannot be
+  /// told apart.
+  duplicateActionId,
 }
 
 /// How much a [LiveUpdateIssue] matters.
@@ -450,6 +454,22 @@ List<LiveUpdateIssue> checkContent(
         'more${metricStyle.isEmpty ? '' : ' (on Android 17 the metrics replace the progress bar)'}.',
       );
     }
+  }
+
+  // Buttons.
+  final seen = <String>{};
+  final repeated = {
+    for (final a in content.actions)
+      if (!seen.add(a.id)) a.id,
+  };
+  if (repeated.isNotEmpty) {
+    add(
+      LiveUpdateIssueCode.duplicateActionId,
+      warning,
+      _both,
+      'More than one button has the id ${repeated.map((id) => '"$id"').join(', ')}; '
+      'their presses cannot be told apart.',
+    );
   }
 
   // Android presentation.

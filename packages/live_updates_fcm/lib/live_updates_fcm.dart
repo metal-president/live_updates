@@ -4,7 +4,8 @@ library;
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, visibleForTesting;
 import 'package:live_updates/live_updates.dart';
 
 import 'src/tokens.dart';
@@ -105,7 +106,8 @@ abstract final class LiveUpdatesFcm {
     } on Object catch (error, stack) {
       if (onError != null) {
         onError(error, stack);
-      } else {
+      } else if (kDebugMode) {
+        // debugPrint prints in release builds too.
         debugPrint('live_updates_fcm: could not apply a message: $error');
       }
     }

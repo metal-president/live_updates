@@ -381,6 +381,7 @@ public final class LiveUpdatesBridge {
   @NonNull
   public static String start(@NonNull String json) throws JSONException {
     synchronized (stateLock) {
+      nameChannel(requireContext(), json);
       requireShowable(requireContext(), json);
       String id = UUID.randomUUID().toString();
       post(id, new JSONObject(json), false, false);
@@ -396,7 +397,10 @@ public final class LiveUpdatesBridge {
   @Nullable
   public static String startOrUpdate(@NonNull String key, @NonNull String json)
       throws JSONException {
-    return startOrUpdate(key, json, true);
+    synchronized (stateLock) {
+      nameChannel(requireContext(), json);
+      return startOrUpdate(key, json, true);
+    }
   }
 
   /**
@@ -550,7 +554,8 @@ public final class LiveUpdatesBridge {
    * in the foreground, starting with queued ones in order. Presses of {@code heldIds} ({@code
    * null}: all) wait queued for it (see {@link #setActionFilter}). Other presses stay queued for
    * the background handler, except presses of buttons that open the app, which wait for a
-   * listener.
+   * listener. One engine listens at a time, the last one that called this; calls from the
+   * background handler's engine are ignored.
    */
   public static void observeActions(
       @NonNull ActionListener listener,
@@ -558,6 +563,9 @@ public final class LiveUpdatesBridge {
       @Nullable String[] updateIds,
       @Nullable String[] heldIds) {
     synchronized (actionLock) {
+      // The background handler gets its presses as arguments: its engine (such as code it shares
+      // with the app) must not take the app's listener.
+      if (backgroundEngines.contains(engineId)) return;
       actionListener = listener;
       actionEngine = engineId;
       actionFilter = idSet(updateIds);
@@ -1513,12 +1521,15 @@ public final class LiveUpdatesBridge {
   public static void update(@NonNull String id, @NonNull String json) throws JSONException {
     synchronized (stateLock) {
       Context c = requireContext();
+      nameChannel(c, json);
       if (isDismissed(c, id)) {
-        throw new NotRunningException("Live update " + id + " was dismissed by the user");
+        // Without the id, which is the key of a keyed update (the app's own id, such as an order
+        // number) and reaches logs.
+        throw new NotRunningException("This live update was dismissed by the user");
       }
       // Nothing can be shown (the system also stops listing the update).
       requireShowable(c, json);
-      if (!isShown(id)) throw new NotRunningException("Live update " + id + " is not running");
+      if (!isShown(id)) throw new NotRunningException("This live update is not running");
       post(id, new JSONObject(json));
     }
   }
@@ -1534,6 +1545,7 @@ public final class LiveUpdatesBridge {
   public static void end(@NonNull String id, @Nullable String json, double dismissAfterSeconds)
       throws JSONException {
     synchronized (stateLock) {
+      if (json != null) nameChannel(requireContext(), json);
       // Never bring back an update the user dismissed (it already reported
       // dismissed).
       boolean dismissed = isDismissed(requireContext(), id);
@@ -1898,8 +1910,15 @@ public final class LiveUpdatesBridge {
     if (content == null && (event.equals("start") || event.equals("update"))) return false;
     if (!event.equals("start") && !event.equals("update") && !event.equals("end")) return false;
     // Read before anything changes: content that is not a JSON object fails the payload and
-    // changes nothing (no dismissal forgotten, no push time noted, nothing reported).
-    if (content != null) new JSONObject(content);
+    // changes nothing (no dismissal forgotten, no push time noted, nothing reported). The error
+    // does not quote the content, which can hold private data and reaches logs.
+    if (content != null) {
+      try {
+        new JSONObject(content);
+      } catch (JSONException e) {
+        throw new JSONException("live_updates_content is not a JSON object");
+      }
+    }
     Context c = requireContext();
     // Push messages can come late, twice or out of order: one sent before what was applied
     // last is dropped.
@@ -2515,7 +2534,8 @@ public final class LiveUpdatesBridge {
   }
 
   static void emit(String event, String id) {
-    if (event.equals("ended") || event.equals("dismissed")) {
+    boolean over = event.equals("ended") || event.equals("dismissed");
+    if (over) {
       synchronized (known) {
         known.remove(id);
       }
@@ -2523,10 +2543,13 @@ public final class LiveUpdatesBridge {
     List<EventListener> listeners;
     synchronized (actionLock) {
       listeners = new ArrayList<>(eventListeners.values());
-      // Kept for the app's engine until it observes.
+      // Kept for the app's engine until it observes; not once it is over (a key that starts again
+      // is a new start).
       if (event.equals("started") && !appEngineIn(eventListeners)) {
         keptStarts.add(id);
         while (keptStarts.size() > MAX_KEPT_STARTS) keptStarts.remove(0);
+      } else if (over) {
+        keptStarts.removeAll(java.util.Collections.singleton(id));
       }
     }
     for (EventListener l : listeners) l.onEvent(event + ":" + id);
@@ -3062,8 +3085,45 @@ public final class LiveUpdatesBridge {
   }
 
   /**
+   * Renames the channel of the content {@code json} to its {@code channelName} when the app passes
+   * one that differs from the channel's name, such as after the user changed the language (Android
+   * allows renaming a channel), also when the call then fails. Only for the app's own calls: not
+   * for remote payloads, and not for posts of schedules and ended content, whose name may be out
+   * of date. A channel that does not exist yet gets its name when the first post creates it.
+   */
+  private static void nameChannel(Context c, String json) throws JSONException {
+    if (Build.VERSION.SDK_INT >= 26) nameChannel(c, new JSONObject(json));
+  }
+
+  @RequiresApi(26)
+  private static void nameChannel(Context c, JSONObject content) {
+    String name = channelName(content);
+    if (name == null) return;
+    NotificationManager manager = manager(c);
+    NotificationChannel channel =
+        manager.getNotificationChannel(content.optString("channelId", DEFAULT_CHANNEL));
+    if (channel == null || name.equals(String.valueOf(channel.getName()))) return;
+    // Creating it again with its id changes its name and description, and its importance only to
+    // a lower one: keep its importance and description, which are the user's to change, and its
+    // group.
+    NotificationChannel renamed =
+        new NotificationChannel(channel.getId(), name, channel.getImportance());
+    renamed.setDescription(channel.getDescription());
+    renamed.setGroup(channel.getGroup());
+    manager.createNotificationChannel(renamed);
+  }
+
+  /** The {@code channelName} of {@code content}; {@code null} when it has none or a blank one. */
+  @Nullable
+  private static String channelName(JSONObject content) {
+    String name = optString(content, "channelName");
+    return name == null || name.trim().isEmpty() ? null : name;
+  }
+
+  /**
    * Remote payloads may only use the default channel or channels that already
-   * exist, so a server cannot create arbitrary channels on the device.
+   * exist, so a server cannot create arbitrary channels on the device. A new channel gets the
+   * {@code channelName} of local content, else "Live updates"; {@link #nameChannel} renames it.
    *
    * <p>{@code ended}: final content of an ended update, no longer ongoing or promoted (its public
    * version too). {@code tap}: what a tap on the notification and on its public version opens,
@@ -3085,10 +3145,11 @@ public final class LiveUpdatesBridge {
         channelId = DEFAULT_CHANNEL;
       }
       if (manager.getNotificationChannel(channelId) == null) {
+        String name = remote ? null : channelName(content);
         manager.createNotificationChannel(
             new NotificationChannel(
                 channelId,
-                remote ? "Live updates" : content.optString("channelName", "Live updates"),
+                name == null ? "Live updates" : name,
                 NotificationManager.IMPORTANCE_DEFAULT));
       }
       b = new Notification.Builder(c, channelId);
@@ -3602,12 +3663,19 @@ public final class LiveUpdatesBridge {
     for (int i = 0; i < actions.length(); i++) {
       JSONObject a = actions.optJSONObject(i);
       if (a == null) continue;
-      String actionId = a.optString("id");
+      String actionId = optString(a, "id");
+      // Its presses could not be told apart, and Dart drops them: such as remote content without
+      // the id.
+      if (actionId == null || actionId.isEmpty()) {
+        Log.w(LOG_TAG, "A button without an id was left out");
+        continue;
+      }
       PendingIntent pi;
       if (a.optBoolean("opensApp", false)) {
         Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
         if (launch == null) continue;
-        launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        // Added to the launch intent's flags, which start a new task.
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         launch
             .putExtra(EXTRA_UPDATE_ID, id)
             .putExtra(EXTRA_ACTION_ID, actionId)
@@ -3649,7 +3717,8 @@ public final class LiveUpdatesBridge {
   private static PendingIntent tapIntent(Context c, String id, JSONObject content, boolean keyed) {
     Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
     if (launch == null) return null;
-    launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    // Added to the launch intent's flags, which start a new task.
+    launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     launch.putExtra(EXTRA_UPDATE_ID, id).putExtra(EXTRA_TOKEN, intentToken(c));
     // The tap carries the key itself: an ended notification is gone by the
     // time the app handles its tap, and with it the marker keyFor() reads.

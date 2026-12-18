@@ -496,6 +496,26 @@ void main() {
     ]);
   });
 
+  test('buttons with the same id', () {
+    const content = LiveUpdateContent(
+      title: 'T',
+      actions: [
+        LiveUpdateAction(id: 'call', title: 'Call'),
+        LiveUpdateAction(id: 'call', title: 'Call again'),
+      ],
+    );
+    expect(content.check().map((i) => (i.code, i.severity)), [
+      (LiveUpdateIssueCode.duplicateActionId, LiveUpdateIssueSeverity.warning),
+    ]);
+  });
+
+  test('a button with an empty id is a mistake in the code', () {
+    expect(
+      () => LiveUpdateAction(id: ''.trim(), title: 'Call'),
+      throwsA(isA<AssertionError>()),
+    );
+  });
+
   test('buttons and chip text that Android cuts', () {
     final content = LiveUpdateContent(
       title: 'T',

@@ -52,6 +52,13 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
     registeringPlugins = true
     registrant?(engine)
     registeringPlugins = false
+    // Also when the app registers no plugins for this engine: the bridge
+    // knows it as the background handler's engine, and drops what its
+    // isolate registered when it goes away.
+    if let registrar = engine.registrar(forPlugin: "LiveUpdatesBackgroundEngine") {
+      registrar.publish(LiveUpdatesEngineWatcher(engineId: registrar.engineIdentifier))
+      LiveUpdatesBridge.engineAttached(registrar.engineIdentifier, background: true)
+    }
     self.engine = engine
     let work = DispatchWorkItem { stop(run: run, timedOut: true) }
     timeoutWork = work
@@ -75,8 +82,9 @@ public final class LiveUpdatesBackgroundRunner: NSObject {
   /// queued again. When the handler finished, presses still queued get a
   /// new run; after a timeout only presses no run took do (see
   /// `LiveUpdatesBridge.runsAgain`). Their intents keep waiting for the new
-  /// run, which ends before they run out of time; the others wait for the
-  /// next press or listener. Does nothing for a run that already stopped.
+  /// run, which ends before they stop waiting (see
+  /// `LiveUpdatesBridge.runTime`); the others wait for the next press or
+  /// listener. Does nothing for a run that already stopped.
   private static func stop(run: Int, timedOut: Bool) {
     // That run already stopped (and maybe another started).
     guard engine != nil, run == currentRun else { return }

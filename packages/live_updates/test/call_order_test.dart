@@ -28,7 +28,11 @@ class _GatedPlatform extends NoopLiveUpdatesPlatform {
   Future<String> start(
     LiveUpdateContent content, {
     LiveUpdatePush push = LiveUpdatePush.none,
-  }) async => 'id-${content.title}';
+  }) async {
+    // Only starts whose title says so wait for the test.
+    if (content.title.startsWith('slow')) await _run('start ${content.title}');
+    return 'id-${content.title}';
+  }
 
   @override
   Future<String?> startOrUpdate(
@@ -70,6 +74,33 @@ class _GatedPlatform extends NoopLiveUpdatesPlatform {
 
   @override
   Future<void> endAll({bool forgetDismissed = false}) => _run('endAll');
+
+  @override
+  Future<void> schedule(
+    String key,
+    LiveUpdateContent content, {
+    required DateTime at,
+    LiveUpdatePush push = LiveUpdatePush.none,
+    AndroidScheduleOptions android = const AndroidScheduleOptions(),
+  }) => _run('schedule ${content.title}');
+
+  @override
+  Future<void> reschedule(
+    String key, {
+    required DateTime at,
+    LiveUpdateContent? content,
+  }) => _run('reschedule ${content?.title}');
+
+  @override
+  Future<List<(String, DateTime)>> scheduled() async => [
+    ('k1', DateTime(2030)),
+  ];
+
+  @override
+  Future<void> cancelScheduled(String key) => _run('cancelScheduled $key');
+
+  @override
+  Future<void> cancelAllScheduled() => _run('cancelAllScheduled');
 }
 
 LiveUpdateContent _c(String title) => LiveUpdateContent(title: title);
@@ -226,5 +257,73 @@ void main() {
       'start update 3',
       'done update 3',
     ]);
+  });
+  test('endAll waits for a start that is not awaited, and starts after it '
+      'wait for endAll', () async {
+    final started = LiveUpdates.start(_c('slow a'));
+    final all = LiveUpdates.endAll(includeScheduled: false);
+    final later = LiveUpdates.start(_c('slow b'));
+    await pumpEventQueue();
+    expect(platform.log, ['start start slow a']);
+    platform.open('start slow a');
+    await pumpEventQueue();
+    expect(platform.log.last, 'start endAll');
+    platform.open('endAll');
+    await pumpEventQueue();
+    expect(platform.log.last, 'start start slow b');
+    platform.open('start slow b');
+    await Future.wait([started, all, later]);
+    expect(platform.log, [
+      'start start slow a',
+      'done start slow a',
+      'start endAll',
+      'done endAll',
+      'start start slow b',
+      'done start slow b',
+    ]);
+  });
+
+  test('schedule calls of a key run in the order they were made', () async {
+    final update = LiveUpdates.startOrUpdate('k1', _c('1'));
+    final scheduled = LiveUpdates.schedule('k1', _c('2'), at: DateTime(2030));
+    // A handle for the same key, as findScheduled returns.
+    final handle = (await LiveUpdates.findScheduled('k1'))!;
+    final moved = handle.reschedule(content: _c('3'));
+    final cancelled = LiveUpdates.cancelScheduled('k1');
+    await pumpEventQueue();
+    expect(platform.log, ['start startOrUpdate 1']);
+    platform
+      ..open('startOrUpdate 1')
+      ..open('schedule 2')
+      ..open('reschedule 3')
+      ..open('cancelScheduled k1');
+    await Future.wait([update, scheduled, moved, cancelled]);
+    expect(platform.log, [
+      'start startOrUpdate 1',
+      'done startOrUpdate 1',
+      'start schedule 2',
+      'done schedule 2',
+      'start reschedule 3',
+      'done reschedule 3',
+      'start cancelScheduled k1',
+      'done cancelScheduled k1',
+    ]);
+  });
+
+  test('cancelAllScheduled waits for earlier schedules, and later ones for '
+      'it', () async {
+    final first = LiveUpdates.schedule('k1', _c('1'), at: DateTime(2030));
+    final all = LiveUpdates.cancelAllScheduled();
+    final later = LiveUpdates.schedule('k2', _c('2'), at: DateTime(2030));
+    await pumpEventQueue();
+    expect(platform.log, ['start schedule 1']);
+    platform.open('schedule 1');
+    await pumpEventQueue();
+    expect(platform.log.last, 'start cancelAllScheduled');
+    platform.open('cancelAllScheduled');
+    await pumpEventQueue();
+    expect(platform.log.last, 'start schedule 2');
+    platform.open('schedule 2');
+    await Future.wait([first, all, later]);
   });
 }

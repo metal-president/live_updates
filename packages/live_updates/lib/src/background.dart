@@ -50,6 +50,30 @@ Future<void> liveUpdatesBackgroundMain() async {
   );
 }
 
+/// Whether this isolate is running the background action handler
+/// ([runBackgroundActions]).
+bool _inBackgroundRun = false;
+bool _warnedAboutListening = false;
+
+/// Reports in debug builds, once per run, that presses do not reach
+/// `LiveUpdates.onAction` or `LiveUpdate.actions` inside the background
+/// action handler: the plugin ignores those listeners there, so that the
+/// handler's engine (such as code it shares with the app) does not take the
+/// presses meant for the app.
+void warnIfListeningInBackground() {
+  assert(() {
+    if (_inBackgroundRun && !_warnedAboutListening) {
+      _warnedAboutListening = true;
+      debugPrint(
+        'live_updates: LiveUpdates.onAction and LiveUpdate.actions get no '
+        'presses inside the background action handler, which gets each '
+        'press as its argument.',
+      );
+    }
+    return true;
+  }());
+}
+
 /// Runs the handler that [resolve] finds for the stored handle on every
 /// queued press, one at a time, until the queue is empty, then reports done.
 /// Each press is reported handled once its handler returned (or threw): the
@@ -63,6 +87,8 @@ Future<void> runBackgroundActions(
   LiveUpdatesPlatform platform,
   Function? Function(int raw) resolve,
 ) async {
+  _inBackgroundRun = true;
+  _warnedAboutListening = false;
   try {
     final raw = await platform.backgroundActionHandler();
     final handler = raw == null ? null : resolve(raw);
@@ -92,6 +118,7 @@ Future<void> runBackgroundActions(
   } on Object catch (error) {
     debugPrint('live_updates: background actions failed: $error');
   } finally {
+    _inBackgroundRun = false;
     await platform.backgroundActionsDone();
   }
 }

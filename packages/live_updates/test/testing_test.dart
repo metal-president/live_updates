@@ -500,11 +500,11 @@ void main() {
   test('a remote start shows a key the user dismissed', () async {
     final u = (await LiveUpdates.startOrUpdate('k', _content))!;
     fake.simulateState(u.id, LiveUpdateState.dismissed);
-    // The first start was kept for the first listener.
-    final started = LiveUpdates.onStarted.take(2).toList();
+    // The first start is not kept for the first listener: it is over.
+    final started = LiveUpdates.onStarted.take(1).toList();
     final remote = fake.simulateRemoteStart(_next, key: 'k');
     expect(remote.id, isNot(u.id));
-    expect((await started).map((u) => u.id), [u.id, remote.id]);
+    expect((await started).map((u) => u.id), [remote.id]);
     expect(await LiveUpdates.stateOf('k'), LiveUpdateState.active);
   });
 

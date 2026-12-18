@@ -715,9 +715,12 @@ final class LiveUpdateAction {
     this.icon,
     this.iosIcon,
     this.androidIcon,
-  });
+  }) : assert(id != '', 'The id of a button must not be empty');
 
-  /// Identifier delivered with the press.
+  /// Identifier delivered with the press. Must not be empty, and should
+  /// differ from the ids of the other buttons of the content (see
+  /// [LiveUpdateIssueCode.duplicateActionId]). On Android, a remote payload's
+  /// button without an id is left out.
   final String id;
 
   /// Button label.
@@ -1487,7 +1490,7 @@ final class AndroidLiveUpdateOptions {
   /// Creates Android options.
   const AndroidLiveUpdateOptions({
     this.channelId = defaultChannelId,
-    this.channelName = 'Live updates',
+    this.channelName,
     this.smallIcon,
     this.shortCriticalText,
     this.color,
@@ -1514,8 +1517,20 @@ final class AndroidLiveUpdateOptions {
   /// Notification channel id. The channel is created on first use.
   final String channelId;
 
-  /// Notification channel name shown in system settings.
-  final String channelName;
+  /// Name of the notification channel, shown in the system settings.
+  ///
+  /// The first live update on a channel creates it with this name ("Live
+  /// updates" when `null` or blank). When [LiveUpdates.start],
+  /// [LiveUpdates.startOrUpdate], [LiveUpdate.update] or [LiveUpdate.end]
+  /// passes a name that differs from the channel's, the channel is renamed;
+  /// `null` or a blank name keeps its name. Only the name changes: the
+  /// importance and the other settings of a channel are the user's. Pass
+  /// the name in the user's language, and again after the language changes.
+  ///
+  /// Remote payloads create the default channel as "Live updates" and never
+  /// rename a channel, and neither do scheduled updates when they are shown.
+  /// See the README for a channel that a remote `start` may create first.
+  final String? channelName;
 
   /// Small icon of the notification on Android, used instead of
   /// [LiveUpdateContent.icon]. The system shows it in the status bar, in the
@@ -2090,7 +2105,8 @@ final class AndroidScheduleOptions {
 
   /// How late after the scheduled time Android may show the update when
   /// it does not use an exact alarm. Android may stretch short windows
-  /// (by default to at least ten minutes) to save battery.
+  /// (by default to at least ten minutes) to save battery. [Duration.zero]
+  /// is the shortest window: it does not ask for an exact alarm.
   final Duration window;
 
   @override

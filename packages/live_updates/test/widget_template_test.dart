@@ -96,4 +96,118 @@ void main() {
     );
     expect(layout, isNot(contains('(state: context.state')));
   });
+
+  test('every Dynamic Island region switches on the layout', () {
+    final layout = File('lib/src/cli/ios_widget/LiveActivityWidget.swift.tmpl')
+        .readAsStringSync();
+    // Like the Lock Screen, each region has a `switch state.layout` whose
+    // default is the building block, so a layout of your own can replace
+    // any region.
+    for (final call in [
+      'LiveUpdatesLockScreen(state: state, activityID: context.activityID)',
+      'LiveUpdatesExpandedLeading(state: state)',
+      'LiveUpdatesExpandedTrailing(state: state)',
+      'LiveUpdatesExpandedCenter(state: state)',
+      'LiveUpdatesExpandedBottom(state: state, activityID: context.activityID)',
+      'LiveUpdatesCompactLeading(state: state)',
+      'LiveUpdatesCompactTrailing(state: state)',
+      'LiveUpdatesMinimal(state: state)',
+    ]) {
+      expect(
+        RegExp(
+          r'switch state\.layout \{\n(?:\s*//[^\n]*\n)*\s*default:\n'
+          r'(?:\s*//[^\n]*\n)*\s*'
+          '${RegExp.escape(call)}'
+          r'\n\s*\}',
+        ).allMatches(layout),
+        hasLength(1),
+        reason: call,
+      );
+    }
+  });
+
+  test('the action intents build with Swift 6 and miss no quick result', () {
+    final intent = File('lib/src/cli/ios_widget/ActionIntent.swift.tmpl')
+        .readAsStringSync();
+    // Swift 6 rejects mutable static state (a Runner in Swift 6 mode).
+    expect(intent, isNot(contains('static var')));
+    expect('static let title'.allMatches(intent), hasLength(2));
+    expect('static let isDiscoverable'.allMatches(intent), hasLength(2));
+    expect(intent, contains('static let authenticationPolicy'));
+    // The observer is registered before the press is handed over:
+    // notifications(named:) observes only once it is iterated.
+    expect(intent, isNot(contains('notifications(named:')));
+    final observe = intent.indexOf('addObserver(');
+    expect(observe, isNot(-1));
+    expect(observe, lessThan(intent.indexOf('enqueueAction:actionId:')));
+    expect(intent, contains('removeObserver('));
+    // Runs that ended before the press was handed over do not count.
+    final arm = intent.indexOf(r'armed.withLock { $0 = true }');
+    expect(arm, greaterThan(observe));
+    expect(arm, lessThan(intent.indexOf('enqueueAction:actionId:')));
+    // The example's copy is the template.
+    expect(
+      File('example/ios/LiveUpdatesWidget/LiveUpdatesActionIntent.swift')
+          .readAsStringSync(),
+      intent,
+    );
+  });
+
+  test('the building blocks are listed as stable or marked internal', () {
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    final attributes = File(
+      'ios/live_updates/Sources/live_updates/LiveUpdatesAttributes.swift',
+    ).readAsStringSync();
+    final intents = File('lib/src/cli/ios_widget/ActionIntent.swift.tmpl')
+        .readAsStringSync();
+    final doc = File('doc/ios-building-blocks.md').readAsStringSync();
+    // Top-level types of the plugin's widget files with their doc comments
+    // (not private ones, which a layout file cannot use).
+    final types = [
+      for (final file in [views, attributes, intents])
+        ...RegExp(
+          r'((?:^///[^\n]*\n)*)(?:@available[^\n]*\n)?'
+          r'^(?:public )?(struct|enum|class) (\w+)',
+          multiLine: true,
+        ).allMatches(file),
+    ];
+    expect(types.length, greaterThan(40));
+    for (final t in types) {
+      final name = t.group(3)!;
+      final internal = t.group(1)!.contains('Internal:');
+      // `Name`, `Name(...)` or `Name.member`, not a file name.
+      final listed = RegExp(
+        '`$name'
+        r'(`|\(|\.(?!swift))',
+      ).hasMatch(doc);
+      expect(
+        internal != listed,
+        isTrue,
+        reason:
+            '$name must be listed in doc/ios-building-blocks.md or have '
+            'an "Internal:" doc comment, not both',
+      );
+    }
+    // Every name the list gives exists.
+    // Not file names (LiveUpdatesViews.swift).
+    for (final m in RegExp(r'`(LiveUpdates\w+)\b(?!\.swift)').allMatches(doc)) {
+      final name = m.group(1)!;
+      expect(
+        RegExp('(struct|enum|class) $name\\b').hasMatch(views) ||
+            RegExp('(struct|enum|class) $name\\b').hasMatch(attributes),
+        isTrue,
+        reason: name,
+      );
+    }
+    for (final m in RegExp(r'`(?:state\.)?(liveUpdates\w+)').allMatches(doc)) {
+      final name = m.group(1)!;
+      expect(
+        RegExp('(func|var) $name\\b').hasMatch(views) ||
+            RegExp('(func|var) $name\\b').hasMatch(attributes),
+        isTrue,
+        reason: name,
+      );
+    }
+  });
 }

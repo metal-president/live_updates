@@ -488,6 +488,11 @@ void main() {
     expect(options.removeAtEnd, isFalse);
     expect(options, isNot(const AndroidLiveUpdateOptions(maxDuration: null)));
     expect(options, isNot(const AndroidLiveUpdateOptions(removeAtEnd: true)));
+    expect(options, isNot(const AndroidLiveUpdateOptions(separator: ' | ')));
+    expect(
+      const AndroidLiveUpdateOptions(separator: ' | ').hashCode,
+      const AndroidLiveUpdateOptions(separator: ' | ').hashCode,
+    );
   });
 
   test('events name the update by a short stand-in, not its id', () {

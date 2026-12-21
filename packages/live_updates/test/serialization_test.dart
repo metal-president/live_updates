@@ -38,6 +38,8 @@ void main() {
       'alert': {'title': 'a', 'body': 'b'},
       'channelId': 'live_updates',
       'shortCriticalText': 'ETA',
+      // A color for Android alone: not iOS's.
+      'tintArgb': null,
       'colorArgb': 0xFF112233,
       'whenEpochMillis': 42,
       'showChronometer': false,
@@ -342,6 +344,52 @@ void main() {
       ).toJson()['removeAtCountdownEnd'],
       isFalse,
     );
+  });
+
+  test('the Android separator is sent only when it is not the default', () {
+    expect(const AndroidLiveUpdateOptions().separator, ' \u00b7 ');
+    expect(
+      const LiveUpdateContent(
+        title: 't',
+        android: AndroidLiveUpdateOptions(),
+      ).toJson().containsKey('androidSeparator'),
+      isFalse,
+    );
+    expect(
+      const LiveUpdateContent(
+        title: 't',
+        android: AndroidLiveUpdateOptions(separator: ' | '),
+      ).toJson()['androidSeparator'],
+      ' | ',
+    );
+  });
+
+  test('an Android-only color is not read as the iOS color', () {
+    // iOS reads colorArgb when tintArgb is absent (a push may send only
+    // the shared colorArgb), so a color for Android alone sends an explicit
+    // null tintArgb.
+    const red = Color(0xFFFF0000);
+    const blue = Color(0xFF0000FF);
+    Map<String, Object?> json({Color? shared, Color? ios, Color? android}) =>
+        LiveUpdateContent(
+          title: 't',
+          color: shared,
+          ios: ios == null ? null : IosLiveUpdateOptions(color: ios),
+          android: android == null
+              ? null
+              : AndroidLiveUpdateOptions(color: android),
+        ).toJson();
+    final onlyAndroid = json(android: red);
+    expect(onlyAndroid.containsKey('tintArgb'), isTrue);
+    expect(onlyAndroid['tintArgb'], isNull);
+    expect(onlyAndroid['colorArgb'], red.toARGB32());
+    expect(json(shared: red)['tintArgb'], red.toARGB32());
+    expect(json(shared: red)['colorArgb'], red.toARGB32());
+    expect(json(ios: blue, android: red)['tintArgb'], blue.toARGB32());
+    expect(json(shared: blue, android: red)['tintArgb'], blue.toARGB32());
+    expect(json().containsKey('tintArgb'), isFalse);
+    expect(json().containsKey('colorArgb'), isFalse);
+    expect(json(ios: blue).containsKey('colorArgb'), isFalse);
   });
 
   test('a shared alert maps to both platforms', () {

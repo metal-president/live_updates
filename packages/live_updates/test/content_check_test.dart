@@ -290,6 +290,147 @@ void main() {
     );
   });
 
+  test('every layout fallback that leaves a choice out is reported', () {
+    // The fallbacks listed in the README ("Fallbacks"): each choice that is
+    // not shown as chosen gets an issue.
+    final cases = <String, (LiveUpdateContent, LiveUpdateIssueCode)>{
+      'a layout without its data shows the standard one': (
+        const LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(layout: IosLiveUpdateLayout.journey),
+        ),
+        LiveUpdateIssueCode.layoutDataMissing,
+      ),
+      'a secondary row without its data': (
+        const LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(secondaryRow: IosLiveUpdateRow.stepper),
+        ),
+        LiveUpdateIssueCode.secondaryRowNotShown,
+      ),
+      'a secondary row with a layout other than standard or timer': (
+        const LiveUpdateContent(
+          title: 'T',
+          metrics: [LiveUpdateMetric.integer('Stops', 2)],
+          ios: IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.metrics,
+            secondaryRow: IosLiveUpdateRow.metrics,
+          ),
+        ),
+        LiveUpdateIssueCode.secondaryRowNotShown,
+      ),
+      for (final (name, ios) in const [
+        ('compactLeading', IosLiveUpdateOptions(compactLeading: _timer)),
+        ('compactTrailing', IosLiveUpdateOptions(compactTrailing: _timer)),
+        ('minimal', IosLiveUpdateOptions(minimal: _timer)),
+        ('expandedLeading', IosLiveUpdateOptions(expandedLeading: _timer)),
+        ('expandedTrailing', IosLiveUpdateOptions(expandedTrailing: _timer)),
+        (
+          'lockScreenTrailing',
+          IosLiveUpdateOptions(lockScreenTrailing: _timer),
+        ),
+      ])
+        '$name without its data shows the default': (
+          LiveUpdateContent(title: 'T', ios: ios),
+          LiveUpdateIssueCode.islandContentMissing,
+        ),
+      'expandedLeading ignores the title': (
+        const LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(expandedLeading: IosIslandContent.title),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ),
+      'expandedTrailing ignores the title': (
+        const LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(expandedTrailing: IosIslandContent.title),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ),
+      'the same choice on both sides of the expanded island': (
+        const LiveUpdateContent(
+          title: 'T',
+          body: 'B',
+          ios: IosLiveUpdateOptions(
+            expandedLeading: IosIslandContent.body,
+            expandedTrailing: IosIslandContent.body,
+          ),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ),
+      'lockScreenTrailing ignores the title': (
+        const LiveUpdateContent(
+          title: 'T',
+          ios: IosLiveUpdateOptions(lockScreenTrailing: IosIslandContent.title),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ),
+      'lockScreenTrailing ignores the progress': (
+        const LiveUpdateContent(
+          title: 'T',
+          progress: .5,
+          ios: IosLiveUpdateOptions(
+            lockScreenTrailing: IosIslandContent.progress,
+          ),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ),
+      'lockScreenTrailing with a layout other than the standard one': (
+        const LiveUpdateContent(
+          title: 'T',
+          body: 'B',
+          steps: LiveUpdateSteps(['A', 'B'], current: 0),
+          ios: IosLiveUpdateOptions(
+            layout: IosLiveUpdateLayout.stepper,
+            lockScreenTrailing: IosIslandContent.body,
+          ),
+        ),
+        LiveUpdateIssueCode.islandContentMissing,
+      ),
+    };
+    for (final MapEntry(key: name, value: (content, code)) in cases.entries) {
+      final issues = content.check();
+      expect(issues.map((i) => i.code), contains(code), reason: name);
+      expect(
+        issues.where((i) => i.code == code).every((i) => i.platforms == ios),
+        isTrue,
+        reason: name,
+      );
+    }
+    // Android: a separator it cannot use (empty, or longer than 10 UTF-16
+    // code units: an emoji counts as two or more) shows the default.
+    for (final bad in ['', '-' * 11, '\u{1F69A}' * 6]) {
+      final issues = LiveUpdateContent(
+        title: 'T',
+        android: AndroidLiveUpdateOptions(separator: bad),
+      ).check();
+      expect(
+        issues.where((i) => i.code == LiveUpdateIssueCode.invalidSeparator),
+        [
+          isA<LiveUpdateIssue>()
+              .having((i) => i.platforms, 'platforms', android)
+              .having(
+                (i) => i.severity,
+                'severity',
+                LiveUpdateIssueSeverity.warning,
+              ),
+        ],
+        reason: bad,
+      );
+    }
+    for (final good in [' | ', '-' * 10, '\u{1F69A}' * 5]) {
+      expect(
+        LiveUpdateContent(
+          title: 'T',
+          android: AndroidLiveUpdateOptions(separator: good),
+        ).check().map((i) => i.code),
+        isNot(contains(LiveUpdateIssueCode.invalidSeparator)),
+        reason: good,
+      );
+    }
+  });
+
   test('a secondary row needs its data and the standard or timer layout', () {
     final noData = _only(
       const LiveUpdateContent(
@@ -447,7 +588,7 @@ void main() {
     );
   });
 
-  test('custom layouts: never promoted, names and keys', () {
+  test('custom layouts: names and keys', () {
     final content = const LiveUpdateContent(
       title: 'T',
       extra: {'Bad Key': 'x', 'image_x': 'y', 'ok': 'z'},
@@ -456,7 +597,6 @@ void main() {
       ),
     );
     expect(_codes(content), [
-      LiveUpdateIssueCode.customLayoutNotPromoted,
       LiveUpdateIssueCode.invalidCustomLayoutName,
       LiveUpdateIssueCode.extraKeyNotShown,
       LiveUpdateIssueCode.extraKeyNotShown,
@@ -476,6 +616,17 @@ void main() {
         ),
       ).check().map((i) => i.code),
       [LiveUpdateIssueCode.extraKeyNotShown],
+    );
+    // A custom layout is shown as an ongoing notification in every mode,
+    // without a report.
+    expect(
+      const LiveUpdateContent(
+        title: 'T',
+        android: AndroidLiveUpdateOptions(
+          customLayout: AndroidCustomLayout('live_update_courier'),
+        ),
+      ).check(),
+      isEmpty,
     );
     // Without a custom layout, extra keys go to iOS only.
     expect(
@@ -941,3 +1092,5 @@ void main() {
     );
   });
 }
+
+const _timer = IosIslandContent.timer;

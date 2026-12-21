@@ -271,7 +271,8 @@ void main() {
         paused.copyWith(body: 'Paused'),
         version: 16,
       );
-      expect(withBody.subText, '12:34');
+      expect(withBody.contentText, 'Paused · 12:34');
+      expect(withBody.subText, isNull);
     });
   });
 
@@ -284,10 +285,10 @@ void main() {
         steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
       );
       // Android 16+ shows the sub text above the content text: the caption
-      // follows the body, as on iOS.
+      // and the detail follow the body, as on iOS.
       final s = AndroidPreviewState.of(content, version: 16);
-      expect(s.contentText, 'b · c');
-      expect(s.subText, '2/3 B');
+      expect(s.contentText, 'b · c · 2/3 B');
+      expect(s.subText, isNull);
       expect(s.progressAt(DateTime(2030)), .5);
       // Without a body, the caption is the content text.
       final noBody = AndroidPreviewState.of(
@@ -298,8 +299,53 @@ void main() {
         ),
         version: 16,
       );
-      expect(noBody.contentText, 'c');
-      expect(noBody.subText, '2/3 B');
+      expect(noBody.contentText, 'c · 2/3 B');
+      expect(noBody.subText, isNull);
+      // The separator of the Android options, if it is 1 to 10 UTF-16 code
+      // units.
+      expect(
+        AndroidPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            body: 'b',
+            caption: 'c',
+            steps: LiveUpdateSteps(['A', 'B', 'C'], current: 1),
+            journey: LiveUpdateJourney(from: 'X', to: 'Y'),
+            android: AndroidLiveUpdateOptions(separator: ' | '),
+          ),
+          version: 16,
+        ).contentText,
+        'b | c | 2/3 B | X → Y',
+      );
+      for (final bad in ['', '-' * 11]) {
+        expect(
+          AndroidPreviewState.of(
+            LiveUpdateContent(
+              title: 't',
+              body: 'b',
+              caption: 'c',
+              android: AndroidLiveUpdateOptions(separator: bad),
+            ),
+            version: 16,
+          ).contentText,
+          'b · c',
+        );
+      }
+      // The public version keeps it for the paused time.
+      expect(
+        AndroidPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            body: 'secret',
+            timer: LiveUpdateTimer.paused(Duration(minutes: 1)),
+            publicContent: LiveUpdatePublicContent(title: 't', body: 'p'),
+            android: AndroidLiveUpdateOptions(separator: ' | '),
+          ),
+          version: 16,
+          hidden: true,
+        ).contentText,
+        'p | 01:00',
+      );
       final classic = AndroidPreviewState.of(
         const LiveUpdateContent(
           title: 't',
@@ -333,6 +379,28 @@ void main() {
       final s16 = AndroidPreviewState.of(content, version: 16);
       expect(s16.contentText, 'Distance: 2.5 km · Stops: 2');
       expect(s16.progressAt(DateTime(2030)), .3);
+      // A paused timer or stopwatch shows its time; a running one is left
+      // out.
+      expect(
+        AndroidPreviewState.of(
+          LiveUpdateContent(
+            title: 't',
+            metrics: [
+              const LiveUpdateMetric.pausedTimer(
+                'Left',
+                Duration(minutes: 12, seconds: 34),
+              ),
+              const LiveUpdateMetric.pausedStopwatch(
+                'Run',
+                Duration(hours: 1, minutes: 1, seconds: 1),
+              ),
+              LiveUpdateMetric.timer('ETA', DateTime(2030)),
+            ],
+          ),
+          version: 16,
+        ).contentText,
+        'Left: 12:34 · Run: 1:01:01',
+      );
       final s17 = AndroidPreviewState.of(content, version: 17);
       expect(s17.metricStyle, isTrue);
       expect(s17.contentText, isNull);
@@ -858,9 +926,7 @@ void main() {
       );
     });
 
-    testWidgets('the sub text is in the header with a progress bar', (
-      tester,
-    ) async {
+    testWidgets('the caption and the detail follow the body', (tester) async {
       await _pump(
         tester,
         const LiveUpdateContent(
@@ -872,13 +938,31 @@ void main() {
         ),
         LiveUpdatePreviewSurface.androidNotification,
       );
-      // In the header, above the title; the caption follows the body.
-      expect(find.text('App · A → B'), findsOneWidget);
-      expect(find.text('Body · Caption'), findsOneWidget);
+      // Below the title, as on iOS; the header keeps only the app name.
+      expect(find.text('App'), findsOneWidget);
+      expect(find.text('Body · Caption · A → B'), findsOneWidget);
       expect(
-        tester.getRect(find.text('App · A → B')).bottom,
-        lessThanOrEqualTo(tester.getRect(find.text('Order')).top),
+        tester.getRect(find.text('Body · Caption · A → B')).top,
+        greaterThanOrEqualTo(tester.getRect(find.text('Order')).bottom),
       );
+    });
+
+    testWidgets('with MetricStyle the sub text is in the header', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const LiveUpdateContent(
+          title: 'Order',
+          body: 'Body',
+          caption: 'Caption',
+          metrics: [LiveUpdateMetric.integer('Stops', 2)],
+        ),
+        LiveUpdatePreviewSurface.androidNotification,
+        android: 17,
+      );
+      // Android 17 shows it in the title line, above the metrics.
+      expect(find.text('App · Caption'), findsOneWidget);
     });
 
     testWidgets('a long sub text is cut, not the header time', (tester) async {
@@ -887,13 +971,15 @@ void main() {
         LiveUpdateContent(
           title: 'Order',
           body: 'Body',
-          progress: .5,
+          caption: 'C' * 80,
+          metrics: const [LiveUpdateMetric.integer('Stops', 2)],
           journey: LiveUpdateJourney(from: 'A' * 60, to: 'B' * 60),
           timer: LiveUpdateTimer.countdown(
             DateTime.now().add(const Duration(minutes: 15)),
           ),
         ),
         LiveUpdatePreviewSurface.androidNotification,
+        android: 17,
       );
       final time = find.textContaining(RegExp(r'^ · \d'));
       expect(time, findsOneWidget);

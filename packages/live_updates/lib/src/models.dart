@@ -27,7 +27,7 @@ final class LiveUpdateContent {
     this.actions = const [],
     this.timer,
     this.metrics = const [],
-    this.criticalMetric,
+    @experimental this.criticalMetric,
     this.steps,
     this.journey,
     this.extra = const {},
@@ -159,6 +159,7 @@ final class LiveUpdateContent {
   /// Index in [metrics] of the most important one, which Android may show in
   /// the status bar chip of a promoted Live Update. Defaults to the first;
   /// ignored when out of range.
+  @experimental
   final int? criticalMetric;
 
   /// Stages of a process and the current one, such as an order going from
@@ -227,7 +228,8 @@ final class LiveUpdateContent {
   /// Android: an alarm makes the update stale and shows [endedContent] as a
   /// regular notification (no longer ongoing or promoted, so the user can
   /// swipe it away); it is on time with exact alarms
-  /// ([LiveUpdates.canScheduleExactly]), otherwise within ten minutes.
+  /// ([LiveUpdates.canScheduleExactly]), otherwise within ten minutes, or
+  /// later while the device is in Doze.
   /// [AndroidLiveUpdateOptions.removeAtEnd] removes the notification at
   /// this time instead, and [AndroidLiveUpdateOptions.maxDuration] limits
   /// how long it is shown.
@@ -309,7 +311,7 @@ final class LiveUpdateContent {
     List<LiveUpdateAction>? actions,
     LiveUpdateTimer? timer,
     List<LiveUpdateMetric>? metrics,
-    int? criticalMetric,
+    @experimental int? criticalMetric,
     LiveUpdateSteps? steps,
     LiveUpdateJourney? journey,
     Map<String, String>? extra,
@@ -369,7 +371,7 @@ final class LiveUpdateContent {
     bool actions = false,
     bool timer = false,
     bool metrics = false,
-    bool criticalMetric = false,
+    @experimental bool criticalMetric = false,
     bool steps = false,
     bool journey = false,
     bool extra = false,
@@ -901,7 +903,7 @@ final class LiveUpdateIcon {
   ///
   /// Android release builds remove resources that the app's own code does
   /// not reference, so list the drawables you name here in a keep file (see
-  /// the README).
+  /// [Android icons](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/usage.md#android-icons)).
   const LiveUpdateIcon.native(String this.name)
     : assetName = null,
       symbolName = null;
@@ -993,8 +995,11 @@ final class LiveUpdateImage {
   /// must stay on HTTPS). The images of one call, downloads and resizing
   /// together, have 8 seconds: a slower download fails the call with a
   /// [LiveUpdateException] (an image of [LiveUpdateContent.extraImages] is
-  /// left out instead). For a slow source, download the image yourself and
-  /// pass it with [LiveUpdateImage.file] or [LiveUpdateImage.memory].
+  /// left out instead). It is downloaded again on every call that passes
+  /// it, so the call fails while the device is offline. For a slow source,
+  /// or a picture that stays the same across updates, download the image
+  /// yourself and pass it with [LiveUpdateImage.file] or
+  /// [LiveUpdateImage.memory].
   const LiveUpdateImage.network(Uri this.url, {this.maxDimension = 256})
     : assert(maxDimension > 0, 'maxDimension must be positive'),
       assetName = null,
@@ -1220,7 +1225,8 @@ final class IosLiveUpdateOptions {
   /// Needs a layout file (`<name>LiveActivity.swift`) of layout version 2,
   /// which `dart run live_updates:create ios` writes from 0.5.7 on. A layout
   /// file written before keeps the icon; `LiveUpdates.diagnose()` reports
-  /// it, and the README section "Upgrading the layout file" shows the change.
+  /// it, and [Upgrading the layout file](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#upgrading-the-layout-file)
+  /// shows the change.
   final IosIslandContent? expandedLeading;
 
   /// What the generated widget shows on the trailing side of the expanded
@@ -1499,8 +1505,8 @@ final class AndroidLiveUpdateOptions {
     this.when,
     this.showChronometer = false,
     this.mode = AndroidLiveUpdateMode.liveUpdate,
-    this.bodySemanticStyle,
-    this.progressSemanticStyle,
+    @experimental this.bodySemanticStyle,
+    @experimental this.progressSemanticStyle,
     this.progressSegments = const [],
     this.progressPoints = const [],
     this.progressTrackerIcon,
@@ -1509,7 +1515,7 @@ final class AndroidLiveUpdateOptions {
     this.maxDuration = const Duration(hours: 8),
     this.removeAtEnd = false,
     this.removeAtCountdownEnd = true,
-    this.customLayout,
+    @experimental this.customLayout,
     this.separator = defaultSeparator,
   });
 
@@ -1536,7 +1542,8 @@ final class AndroidLiveUpdateOptions {
   ///
   /// Remote payloads create the default channel as "Live updates" and never
   /// rename a channel, and neither do scheduled updates when they are shown.
-  /// See the README for a channel that a remote `start` may create first.
+  /// See [Android limits](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/platform-limits.md#android-limits) for a
+  /// channel that a remote `start` may create first.
   final String? channelName;
 
   /// Small icon of the notification on Android, used instead of
@@ -1580,10 +1587,12 @@ final class AndroidLiveUpdateOptions {
   /// picks the actual color, and only applies it to promoted Live Updates.
   /// Not visible on Android 17 when [LiveUpdateContent.metrics] are set,
   /// because the body is not shown.
+  @experimental
   final LiveUpdateSemanticStyle? bodySemanticStyle;
 
   /// Semantic color of the progress bar (Android 17+, promoted Live Updates).
   /// Used when there are no [progressSegments].
+  @experimental
   final LiveUpdateSemanticStyle? progressSemanticStyle;
 
   /// Parts of the progress bar, such as the stages of a delivery (Android
@@ -1651,8 +1660,8 @@ final class AndroidLiveUpdateOptions {
 
   /// Shows the notification with layouts of your own (XML files in
   /// `res/layout`) instead of the system template, which the app fills
-  /// by view id. See [AndroidCustomLayout] and "Customizing the Android
-  /// notification" in the README.
+  /// by view id. See [AndroidCustomLayout] and
+  /// [Customizing the Android notification](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/custom-layouts.md#customizing-the-android-notification).
   ///
   /// Android never promotes a notification with a custom layout to a Live
   /// Update, so it shows as a regular ongoing notification in every [mode],
@@ -1665,6 +1674,7 @@ final class AndroidLiveUpdateOptions {
   /// [LiveUpdateContent.publicContent] keeps the system template. A layout
   /// that cannot be found shows the system template, with a warning in the
   /// log.
+  @experimental
   final AndroidCustomLayout? customLayout;
 
   /// What Android puts between the parts of the notification text, such as
@@ -1788,7 +1798,9 @@ final class AndroidLiveUpdateOptions {
 ///
 /// `dart run live_updates:create android` writes a pair of layouts
 /// to start from. The release build's resource shrinker removes layouts
-/// that are only used by name; see the README to keep them.
+/// that are only used by name; see
+/// [Release builds](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/custom-layouts.md#release-builds) to keep them.
+@experimental
 @immutable
 final class AndroidCustomLayout {
   /// Uses the layout named [collapsed], and [expanded] (if given) when the
@@ -1856,8 +1868,11 @@ enum AndroidLockScreenVisibility {
 @immutable
 final class AndroidProgressSegment {
   /// Creates a segment with a relative [length] (greater than 0).
-  const AndroidProgressSegment(this.length, {this.color, this.semanticStyle})
-    : assert(length > 0);
+  const AndroidProgressSegment(
+    this.length, {
+    this.color,
+    @experimental this.semanticStyle,
+  }) : assert(length > 0);
 
   /// Length relative to the other segments.
   final int length;
@@ -1866,6 +1881,7 @@ final class AndroidProgressSegment {
   final Color? color;
 
   /// Semantic color (Android 17+, promoted Live Updates); wins over [color].
+  @experimental
   final LiveUpdateSemanticStyle? semanticStyle;
 
   @override
@@ -1884,8 +1900,11 @@ final class AndroidProgressSegment {
 @immutable
 final class AndroidProgressPoint {
   /// Creates a point at [position], between 0 and 1 of the bar.
-  const AndroidProgressPoint(this.position, {this.color, this.semanticStyle})
-    : assert(position >= 0 && position <= 1);
+  const AndroidProgressPoint(
+    this.position, {
+    this.color,
+    @experimental this.semanticStyle,
+  }) : assert(position >= 0 && position <= 1);
 
   /// Position between 0 (start) and 1 (end).
   final double position;
@@ -1894,6 +1913,7 @@ final class AndroidProgressPoint {
   final Color? color;
 
   /// Semantic color (Android 17+, promoted Live Updates); wins over [color].
+  @experimental
   final LiveUpdateSemanticStyle? semanticStyle;
 
   @override
@@ -1932,6 +1952,7 @@ enum AndroidLiveUpdateMode {
 /// actual color so that it stays consistent across apps.
 ///
 /// New values may be added in minor releases.
+@experimental
 enum LiveUpdateSemanticStyle {
   /// Neutral, informational content.
   info,
@@ -1985,7 +2006,7 @@ final class LiveUpdateMetric {
     this.label,
     int this.value, {
     this.unit,
-    this.semanticStyle,
+    @experimental this.semanticStyle,
   }) : kind = LiveUpdateMetricKind.integer,
        fractionDigits = null;
 
@@ -1997,7 +2018,7 @@ final class LiveUpdateMetric {
     double this.value, {
     this.unit,
     this.fractionDigits = 1,
-    this.semanticStyle,
+    @experimental this.semanticStyle,
   }) : kind = LiveUpdateMetricKind.decimal,
        assert(fractionDigits == null || fractionDigits >= 0);
 
@@ -2006,22 +2027,25 @@ final class LiveUpdateMetric {
     this.label,
     String this.value, {
     this.unit,
-    this.semanticStyle,
+    @experimental this.semanticStyle,
   }) : kind = LiveUpdateMetricKind.text,
        fractionDigits = null;
 
   /// A countdown to [end].
-  const LiveUpdateMetric.timer(this.label, DateTime end, {this.semanticStyle})
-    : kind = LiveUpdateMetricKind.timer,
-      value = end,
-      unit = null,
-      fractionDigits = null;
+  const LiveUpdateMetric.timer(
+    this.label,
+    DateTime end, {
+    @experimental this.semanticStyle,
+  }) : kind = LiveUpdateMetricKind.timer,
+       value = end,
+       unit = null,
+       fractionDigits = null;
 
   /// Time elapsed since [start].
   const LiveUpdateMetric.stopwatch(
     this.label,
     DateTime start, {
-    this.semanticStyle,
+    @experimental this.semanticStyle,
   }) : kind = LiveUpdateMetricKind.stopwatch,
        value = start,
        unit = null,
@@ -2031,7 +2055,7 @@ final class LiveUpdateMetric {
   const LiveUpdateMetric.pausedTimer(
     this.label,
     Duration remaining, {
-    this.semanticStyle,
+    @experimental this.semanticStyle,
   }) : kind = LiveUpdateMetricKind.pausedTimer,
        value = remaining,
        unit = null,
@@ -2041,7 +2065,7 @@ final class LiveUpdateMetric {
   const LiveUpdateMetric.pausedStopwatch(
     this.label,
     Duration elapsed, {
-    this.semanticStyle,
+    @experimental this.semanticStyle,
   }) : kind = LiveUpdateMetricKind.pausedStopwatch,
        value = elapsed,
        unit = null,
@@ -2092,6 +2116,7 @@ final class LiveUpdateMetric {
   final int? fractionDigits;
 
   /// Semantic color of the value on a promoted Android 17 Live Update.
+  @experimental
   final LiveUpdateSemanticStyle? semanticStyle;
 
   @override
@@ -2139,7 +2164,8 @@ enum LiveUpdateState {
 /// its manifest (this package does not), and from Android 14 on the user
 /// has to allow it, as it is denied by default for most apps (see
 /// [LiveUpdates.canScheduleExactly] and [LiveUpdates.openExactAlarmSettings]).
-/// Without it the update is shown within [window] after the scheduled time.
+/// Without it the update is shown within [window] after the scheduled time,
+/// or later while the device is in Doze.
 @immutable
 final class AndroidScheduleOptions {
   /// Creates Android scheduling options.

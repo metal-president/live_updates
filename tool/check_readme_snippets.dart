@@ -1,5 +1,6 @@
-// Extracts the Dart code blocks of the package READMEs into compilable files
-// so that `flutter analyze` catches examples that no longer compile.
+// Extracts the Dart code blocks of the package READMEs, their doc/ guides and
+// the example pages into compilable files so that `flutter analyze` catches
+// examples that no longer compile.
 //
 // Usage, from the repository root:
 //
@@ -20,6 +21,22 @@ import 'dart:io';
 const _readmes = [
   'packages/live_updates/README.md',
   'packages/live_updates_fcm/README.md',
+  'packages/live_updates_fcm/example/example.md',
+];
+
+/// Every Markdown file in these directories is checked too.
+const _docDirs = ['packages/live_updates/doc', 'packages/live_updates_fcm/doc'];
+
+List<String> _sources() => [
+  ..._readmes,
+  for (final dir in _docDirs.where((d) => Directory(d).existsSync()))
+    ...(Directory(dir)
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.path)
+        .where((p) => p.endsWith('.md'))
+        .toList()
+      ..sort()),
 ];
 
 /// The workspace resolves both packages here; build/ is ignored by git.
@@ -31,7 +48,9 @@ const _imports = '''
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/testing.dart';
 import 'package:live_updates_fcm/live_updates_fcm.dart';
 ''';
 
@@ -41,6 +60,7 @@ const _stubs = '''
 // ignore_for_file: type=lint
 import 'package:flutter/widgets.dart';
 import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/testing.dart';
 
 final dynamic api = Object();
 final dynamic router = Object();
@@ -49,6 +69,15 @@ final DateTime eta = DateTime.now();
 final DateTime startedAt = DateTime.now();
 const LiveUpdateContent content = LiveUpdateContent(title: '');
 const String channelIdFromYourServer = '';
+const String key = '';
+const List<String> orderKeys = [];
+final Set<String> dismissedKeys = {};
+final FakeLiveUpdates fake = FakeLiveUpdates();
+Future<void> trackOrder(String orderId) async {}
+
+class MyApp extends App {
+  const MyApp({super.key});
+}
 
 class App extends StatelessWidget {
   const App({super.key});
@@ -79,8 +108,13 @@ void main() {
   File('${out.path}/_stubs.dart').writeAsStringSync(_stubs);
 
   var count = 0;
-  for (final readme in _readmes) {
-    final package = readme.split('/')[1];
+  for (final readme in _sources()) {
+    final package = readme
+        .split('/')
+        .skip(1)
+        .join('_')
+        .replaceAll(RegExp(r'\.md$'), '')
+        .replaceAll(RegExp(r'[^\w]'), '_');
     final lines = File(readme).readAsLinesSync();
     var skipNext = false;
     for (var i = 0; i < lines.length; i++) {
@@ -111,7 +145,7 @@ void main() {
       count++;
     }
   }
-  stdout.writeln('Wrote $count README snippets to $_outDir.');
+  stdout.writeln('Wrote $count snippets to $_outDir.');
 }
 
 String _wrap(String code, String readme, int line) {

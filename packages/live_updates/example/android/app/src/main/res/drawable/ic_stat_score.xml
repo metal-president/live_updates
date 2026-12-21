@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon of the match score recipe: one color with transparency. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M2,12A10,10 0 1,0 22,12A10,10 0 1,0 2,12ZM12,8L15.8,10.8L14.4,15.2H9.6L8.2,10.8Z" />
+</vector>

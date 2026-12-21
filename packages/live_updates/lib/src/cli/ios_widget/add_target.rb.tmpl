@@ -227,8 +227,8 @@ def ensure_preview_settings(project, target)
     conditions = (own.nil? ? inherited : Array(own).join(' ').gsub('$(inherited)', inherited)).split
     unless optimization == '-Onone' && conditions.include?('DEBUG')
       puts "#{where}: Xcode previews need SWIFT_OPTIMIZATION_LEVEL -Onone and DEBUG in " \
-           'SWIFT_ACTIVE_COMPILATION_CONDITIONS; kept your settings (see "Xcode previews" ' \
-           'in the live_updates README).'
+           'SWIFT_ACTIVE_COMPILATION_CONDITIONS; kept your settings (see "Xcode previews": ' \
+           'https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/previews.md#xcode-previews).'
     end
   end
   added
@@ -297,13 +297,13 @@ def pod_settings_kept_reason(target, ios_dir, ext_dir)
          .match?(/^\s*target\s*\(?\s*(?::|['"])#{name}(?=['"\s)]|\z)/)
     return "The Podfile has a target #{target.name}, so its #{keys} were left as they are. " \
            'Make sure they bring in only its own pods, not those of Runner (see "Manual ' \
-           'setup" in the live_updates README).'
+           'setup": https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#manual-setup).'
   end
   imports = non_system_imports(ext_dir)
   return nil if imports.empty?
   "#{target.name} imports #{imports.join(', ')}, so its #{keys} were left as they are. If " \
     'it inherits the pods of Runner and fails to build, set only what it needs (see ' \
-    '"Manual setup" in the live_updates README).'
+    '"Manual setup": https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#manual-setup).'
 end
 
 def ensure_pod_settings(project, target, ios_dir, ext_dir)

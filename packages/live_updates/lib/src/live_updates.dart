@@ -499,7 +499,7 @@ abstract final class LiveUpdates {
   /// unlock with [LiveUpdateAction.requiresUnlock], and keep server-side
   /// actions idempotent and authorized. On iOS, plugins that use platform channels are
   /// only available to it if the app registers them for background engines
-  /// (see the README).
+  /// (see [Handling presses while the app is not running](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/usage.md#handling-presses-while-the-app-is-not-running)).
   ///
   /// ```dart
   /// @pragma('vm:entry-point')
@@ -736,7 +736,8 @@ abstract final class LiveUpdates {
   ///
   /// Android: an alarm posts the notification. It is on time only with
   /// exact alarms ([canScheduleExactly], [AndroidScheduleOptions]),
-  /// otherwise within [AndroidScheduleOptions.window]. Schedules survive
+  /// otherwise within [AndroidScheduleOptions.window], or later while the
+  /// device is in Doze. Schedules survive
   /// reboots, app updates and time zone changes. A force-stopped app gets no
   /// alarms; the plugin sets them again the next time the app starts and
   /// shows overdue ones then.

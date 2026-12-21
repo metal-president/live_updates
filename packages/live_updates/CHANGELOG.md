@@ -292,7 +292,8 @@
 - A custom layout with the default `AndroidLiveUpdateMode.liveUpdate` no
   longer logs a warning, and `check()` no longer reports it: a custom
   layout is an ongoing notification in every mode.
-  `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated.
+  `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated and will be
+  removed in 0.9.0.
 - **Behavior change (iOS pushes):** a push whose `content-state` has no
   `tintArgb` takes the accent color from `colorArgb`, the shared color
   that Android reads, once `dart run live_updates:create ios` updated the

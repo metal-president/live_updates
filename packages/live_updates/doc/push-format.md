@@ -176,7 +176,8 @@ Exactly one of these keys; with several, the first in this order is used.
 
 ### Metric
 
-The format of metrics is experimental on Android 17 (see
+Metrics and these keys are stable. Their `semanticStyle` and how Android
+17 shows them (`MetricStyle`) are experimental (see
 [Stability](stability.md#experimental-apis)).
 
 | Key | Value |
@@ -186,7 +187,7 @@ The format of metrics is experimental on Android 17 (see
 | `value` | required; depends on the type |
 | `unit` | string, for `integer` and `decimal` |
 | `fractionDigits` | whole number, for `decimal` |
-| `semanticStyle` | [semantic style](#semantic-style) |
+| `semanticStyle` | [semantic style](#semantic-style) (experimental) |
 
 | `type` | `value` |
 | --- | --- |
@@ -255,7 +256,7 @@ uses `alert` in `aps`.
 | --- | --- |
 | `length` | whole number, required: the segment's share of the bar |
 | `colorArgb` | color |
-| `semanticStyle` | [semantic style](#semantic-style), wins over `colorArgb` |
+| `semanticStyle` | [semantic style](#semantic-style), wins over `colorArgb` (experimental) |
 
 ### Progress point
 
@@ -263,7 +264,7 @@ uses `alert` in `aps`.
 | --- | --- |
 | `position` | number, required: where on the bar |
 | `colorArgb` | color |
-| `semanticStyle` | [semantic style](#semantic-style), wins over `colorArgb` |
+| `semanticStyle` | [semantic style](#semantic-style), wins over `colorArgb` (experimental) |
 
 ### Island content
 

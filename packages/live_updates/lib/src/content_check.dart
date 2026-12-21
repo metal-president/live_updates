@@ -62,7 +62,7 @@ enum LiveUpdateIssueCode {
   /// says.
   @Deprecated(
     'No longer reported: a custom layout is an ongoing notification in every '
-    'mode.',
+    'mode. It will be removed in 0.9.0.',
   )
   customLayoutNotPromoted,
 

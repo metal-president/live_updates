@@ -7,10 +7,11 @@ import 'recipe.dart';
 ///
 /// [goalBy] makes a sound with this post, for the update that reports a
 /// goal; other updates, such as a new period, stay silent. Scores usually
-/// come from a server: send this content in a push (see "Remote updates" in
-/// the README) so that it arrives while the app is not running; frequent
-/// pushes on iOS need `NSSupportsLiveActivitiesFrequentUpdates` (see
-/// "Platform limits").
+/// come from a server: send this content in a push (see
+/// `doc/remote-updates.md`) so that it arrives while the app is not
+/// running; frequent pushes on iOS need
+/// `NSSupportsLiveActivitiesFrequentUpdates` (see
+/// `doc/platform-limits.md`).
 LiveUpdateContent matchScoreContent({
   required String home,
   required String away,

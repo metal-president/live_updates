@@ -14,6 +14,8 @@ version.
   example 0.8.0), never with a patch version.
 - **Deprecations:** an API that is replaced is marked `@Deprecated` with
   what to use instead, and stays until at least the next major version.
+  Before 1.0.0, a deprecated API may be removed in the next minor version,
+  with a note in the CHANGELOG.
 - **Lowest versions:** raising the lowest supported Flutter, Dart, iOS or
   Android version is done in a minor version and noted in the CHANGELOG.
 - **Behavior:** fixing a bug can change what users see, for example a
@@ -33,8 +35,9 @@ change in a minor version, with a note in the CHANGELOG:
   [Fill the Android layouts](custom-layouts.md#fill-the-android-layouts)),
   and the layouts that `dart run live_updates:create android` writes.
 - Android 17 metrics and semantic colors: how Android shows `metrics`
-  with `MetricStyle`, the chip's `criticalMetric`, the semantic styles,
-  and the push format of `metrics` (see [Push payload format](push-format.md)).
+  with `MetricStyle`, the chip's `criticalMetric` and the semantic styles,
+  also their keys in pushes (`criticalMetric` and every `semanticStyle`,
+  see [Push payload format](push-format.md)).
 
 <!-- experimental-api -->
 - `AndroidCustomLayout`
@@ -48,8 +51,10 @@ change in a minor version, with a note in the CHANGELOG:
 - `LiveUpdateMetric.semanticStyle`
 <!-- /experimental-api -->
 
-`LiveUpdateMetric` itself and `LiveUpdateContent.metrics` are stable: the
-iOS metrics layout uses them too.
+`LiveUpdateMetric` itself and `LiveUpdateContent.metrics` are stable, as
+is their push format (`metrics` with the keys `label`, `type`, `value`,
+`unit` and `fractionDigits`, their types and units): the iOS metrics
+layout uses them too.
 
 The analyzer reports each use of these APIs with the
 `experimental_member_use` warning. Add `// ignore: experimental_member_use`
@@ -84,8 +89,9 @@ and `LiveUpdateDiagnosticStatus`.
 The keys and values that your server sends are listed in
 [Push payload format](push-format.md). From 1.0.0, a minor version may add
 keys (older versions of the package ignore them), and only a major version
-changes or removes one. The keys of `metrics` follow the experimental
-rules above.
+changes or removes one. The keys marked "(experimental)" there
+(`criticalMetric`, every `semanticStyle`, and the custom layout names)
+follow the experimental rules above.
 
 ## The generated iOS widget
 

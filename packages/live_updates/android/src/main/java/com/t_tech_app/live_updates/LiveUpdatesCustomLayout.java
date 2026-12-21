@@ -30,6 +30,13 @@ import org.json.JSONObject;
  *   <li>{@code live_update_timer}: the timer, as a chronometer (stopped for a paused timer; gone
  *       without one)
  *   <li>{@code live_update_image}: image (gone without one)
+ *   <li>{@code live_update_metric_<0-2>_label} and {@code _value}: label and value with its unit
+ *       of the metric at that position (a paused timer as its time; gone for a running timer
+ *       and without one)
+ *   <li>{@code live_update_step_current} and {@code live_update_step_position}: the current
+ *       stage's label and "2/4" (gone without two or more stages)
+ *   <li>{@code live_update_journey_from}, {@code _to}, {@code _from_detail} and {@code
+ *       _to_detail}: the journey (gone without one, the details without their value)
  *   <li>{@code live_update_extra_<key>}: {@code extra[key]} (made visible)
  *   <li>{@code live_update_extra_image_<key>}: {@code extraImages[key]} (made visible)
  * </ul>
@@ -46,7 +53,17 @@ final class LiveUpdatesCustomLayout {
   static final String ID_PROGRESS = "live_update_progress";
   static final String ID_TIMER = "live_update_timer";
   static final String ID_IMAGE = "live_update_image";
+  static final String ID_METRIC_PREFIX = "live_update_metric_";
+  static final String ID_STEP_CURRENT = "live_update_step_current";
+  static final String ID_STEP_POSITION = "live_update_step_position";
+  static final String ID_JOURNEY_FROM = "live_update_journey_from";
+  static final String ID_JOURNEY_TO = "live_update_journey_to";
+  static final String ID_JOURNEY_FROM_DETAIL = "live_update_journey_from_detail";
+  static final String ID_JOURNEY_TO_DETAIL = "live_update_journey_to_detail";
   static final String ID_EXTRA_PREFIX = "live_update_extra_";
+
+  /** Metrics with views ({@code live_update_metric_0_label} to {@code _2_value}). */
+  static final int MAX_METRICS = 3;
   static final String ID_EXTRA_IMAGE_PREFIX = "live_update_extra_image_";
 
   /** Prefix of the layouts that remote payloads may use (and that the keep file keeps). */
@@ -101,13 +118,7 @@ final class LiveUpdatesCustomLayout {
     int expanded = expandedName == null ? collapsed : layout(c, expandedName, remote);
     // A missing expanded layout: the collapsed one there too.
     if (expanded == 0) expanded = collapsed;
-    if (!ended && "liveUpdate".equals(LiveUpdatesBridge.androidMode(content))) {
-      warnOnce(
-          "Custom layout \""
-              + name
-              + "\": custom layouts are never promoted to Live Updates; it is shown as an"
-              + " ongoing notification (set AndroidLiveUpdateMode.ongoing to say so).");
-    }
+    // Never promoted: an ongoing notification in every mode, as documented.
     Images images = new Images(c);
     RemoteViews small = new RemoteViews(c.getPackageName(), collapsed);
     bind(c, small, content, ended, images);
@@ -260,6 +271,37 @@ final class LiveUpdatesCustomLayout {
       }
     }
 
+    org.json.JSONArray metrics = content.optJSONArray("metrics");
+    for (int i = 0; i < MAX_METRICS; i++) {
+      JSONObject m = metrics == null ? null : metrics.optJSONObject(i);
+      String value = m == null ? null : LiveUpdatesBridge.metricText(m);
+      String label = value == null ? null : m.optString("label");
+      text(c, v, ID_METRIC_PREFIX + i + "_label", label);
+      text(c, v, ID_METRIC_PREFIX + i + "_value", value);
+    }
+
+    JSONObject steps = content.optJSONObject("steps");
+    java.util.List<String> labels =
+        steps == null ? java.util.Collections.emptyList() : LiveUpdatesBridge.stepLabels(steps);
+    boolean hasSteps = labels.size() >= 2;
+    int current = hasSteps ? Math.max(0, Math.min(steps.optInt("current", 0), labels.size() - 1)) : 0;
+    text(c, v, ID_STEP_CURRENT, hasSteps ? labels.get(current) : null);
+    text(c, v, ID_STEP_POSITION, hasSteps ? (current + 1) + "/" + labels.size() : null);
+
+    JSONObject journey = content.optJSONObject("journey");
+    String from = journey == null ? null : LiveUpdatesBridge.optString(journey, "from");
+    String to = journey == null ? null : LiveUpdatesBridge.optString(journey, "to");
+    boolean hasJourney = from != null && to != null && !from.isEmpty() && !to.isEmpty();
+    text(c, v, ID_JOURNEY_FROM, hasJourney ? from : null);
+    text(c, v, ID_JOURNEY_TO, hasJourney ? to : null);
+    text(
+        c,
+        v,
+        ID_JOURNEY_FROM_DETAIL,
+        hasJourney ? LiveUpdatesBridge.optString(journey, "fromDetail") : null);
+    text(
+        c, v, ID_JOURNEY_TO_DETAIL, hasJourney ? LiveUpdatesBridge.optString(journey, "toDetail") : null);
+
     JSONObject extra = content.optJSONObject("extra");
     for (Iterator<String> it = extra == null ? null : extra.keys(); it != null && it.hasNext(); ) {
       String key = it.next();
@@ -300,6 +342,21 @@ final class LiveUpdatesCustomLayout {
       v.setImageViewBitmap(id, bitmap);
       v.setViewVisibility(id, View.VISIBLE);
       pictures++;
+    }
+  }
+
+  /**
+   * Sets view {@code name} to {@code text}, cut as in the notification text, or hides it when the
+   * text is null or empty.
+   */
+  private static void text(Context c, RemoteViews v, String name, @Nullable String text) {
+    int id = id(c, name);
+    if (id == 0) return;
+    if (text == null || text.isEmpty()) {
+      v.setViewVisibility(id, View.GONE);
+    } else {
+      v.setTextViewText(id, LiveUpdatesBridge.clip(text));
+      v.setViewVisibility(id, View.VISIBLE);
     }
   }
 

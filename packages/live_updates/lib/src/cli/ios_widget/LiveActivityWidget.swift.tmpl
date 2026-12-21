@@ -46,29 +46,54 @@ struct {{name}}LiveActivity: Widget {
       .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
     } dynamicIsland: { context in
       let state = context.state.liveUpdatesShown(isStale: context.isStale)
+      // Each region switches on the layout like the Lock Screen: add a case
+      // for a layout of your own where it should look different, and keep
+      // the building block as the default.
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          // IosLiveUpdateOptions.expandedLeading chooses what appears here.
-          LiveUpdatesExpandedLeading(state: state)
+          switch state.layout {
+          default:
+            // IosLiveUpdateOptions.expandedLeading chooses what appears here.
+            LiveUpdatesExpandedLeading(state: state)
+          }
         }
         DynamicIslandExpandedRegion(.trailing) {
-          LiveUpdatesExpandedTrailing(state: state)
+          switch state.layout {
+          default:
+            LiveUpdatesExpandedTrailing(state: state)
+          }
         }
         DynamicIslandExpandedRegion(.center) {
-          LiveUpdatesExpandedCenter(state: state)
+          switch state.layout {
+          default:
+            LiveUpdatesExpandedCenter(state: state)
+          }
         }
         DynamicIslandExpandedRegion(.bottom) {
-          LiveUpdatesExpandedBottom(state: state, activityID: context.activityID)
+          switch state.layout {
+          // case "name": MyBottom(state: state)
+          default:
+            LiveUpdatesExpandedBottom(state: state, activityID: context.activityID)
+          }
         }
       } compactLeading: {
-        // IosLiveUpdateOptions.compactLeading chooses what appears here.
-        LiveUpdatesCompactLeading(state: state)
+        switch state.layout {
+        default:
+          // IosLiveUpdateOptions.compactLeading chooses what appears here.
+          LiveUpdatesCompactLeading(state: state)
+        }
       } compactTrailing: {
-        // IosLiveUpdateOptions.compactTrailing chooses what appears here.
-        LiveUpdatesCompactTrailing(state: state)
+        switch state.layout {
+        default:
+          // IosLiveUpdateOptions.compactTrailing chooses what appears here.
+          LiveUpdatesCompactTrailing(state: state)
+        }
       } minimal: {
-        // IosLiveUpdateOptions.minimal chooses what appears here.
-        LiveUpdatesMinimal(state: state)
+        switch state.layout {
+        default:
+          // IosLiveUpdateOptions.minimal chooses what appears here.
+          LiveUpdatesMinimal(state: state)
+        }
       }
       .keylineTint(state.liveUpdatesKeylineTint)
       .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))

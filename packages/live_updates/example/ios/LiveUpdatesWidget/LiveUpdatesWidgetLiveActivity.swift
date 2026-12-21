@@ -49,29 +49,58 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
       .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
     } dynamicIsland: { context in
       let state = context.state.liveUpdatesShown(isStale: context.isStale)
+      // Each region switches on the layout like the Lock Screen: add a case
+      // for a layout of your own where it should look different, and keep
+      // the building block as the default.
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          // IosLiveUpdateOptions.expandedLeading chooses what appears here.
-          LiveUpdatesExpandedLeading(state: state)
+          switch state.layout {
+          default:
+            // IosLiveUpdateOptions.expandedLeading chooses what appears here.
+            LiveUpdatesExpandedLeading(state: state)
+          }
         }
         DynamicIslandExpandedRegion(.trailing) {
-          LiveUpdatesExpandedTrailing(state: state)
+          switch state.layout {
+          default:
+            LiveUpdatesExpandedTrailing(state: state)
+          }
         }
         DynamicIslandExpandedRegion(.center) {
-          LiveUpdatesExpandedCenter(state: state)
+          switch state.layout {
+          default:
+            LiveUpdatesExpandedCenter(state: state)
+          }
         }
         DynamicIslandExpandedRegion(.bottom) {
-          LiveUpdatesExpandedBottom(state: state, activityID: context.activityID)
+          switch state.layout {
+          // case "name": MyBottom(state: state)
+          // example-only:begin
+          case "delivery":
+            ExampleDeliveryIslandBottom(state: state, activityID: context.activityID)
+          // example-only:end
+          default:
+            LiveUpdatesExpandedBottom(state: state, activityID: context.activityID)
+          }
         }
       } compactLeading: {
-        // IosLiveUpdateOptions.compactLeading chooses what appears here.
-        LiveUpdatesCompactLeading(state: state)
+        switch state.layout {
+        default:
+          // IosLiveUpdateOptions.compactLeading chooses what appears here.
+          LiveUpdatesCompactLeading(state: state)
+        }
       } compactTrailing: {
-        // IosLiveUpdateOptions.compactTrailing chooses what appears here.
-        LiveUpdatesCompactTrailing(state: state)
+        switch state.layout {
+        default:
+          // IosLiveUpdateOptions.compactTrailing chooses what appears here.
+          LiveUpdatesCompactTrailing(state: state)
+        }
       } minimal: {
-        // IosLiveUpdateOptions.minimal chooses what appears here.
-        LiveUpdatesMinimal(state: state)
+        switch state.layout {
+        default:
+          // IosLiveUpdateOptions.minimal chooses what appears here.
+          LiveUpdatesMinimal(state: state)
+        }
       }
       .keylineTint(state.liveUpdatesKeylineTint)
       .widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))
@@ -111,6 +140,9 @@ struct LiveUpdatesWidgetLiveActivity: Widget {
     LiveUpdatesAttributes.ContentState.previewStepper
     LiveUpdatesAttributes.ContentState.previewJourney
     LiveUpdatesAttributes.ContentState.previewCaption
+    // example-only:begin
+    LiveUpdatesAttributes.ContentState.previewDelivery
+    // example-only:end
   }
 
   @available(iOS 17.0, *)
@@ -186,6 +218,40 @@ struct ExampleDeliveryLayout: View {
         Text(value).font(.subheadline.weight(.semibold)).lineLimit(1)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+/// The bottom of the expanded Dynamic Island for the "delivery" layout: the
+/// courier's status in place of the body, the progress bar and the buttons
+/// (the expanded island is short). While the system hides private data, the
+/// building block shows the public content. Like the layout above, it shows
+/// the `progress` the app sends; the app leaves the sides of the island to
+/// the icon and the countdown, so the bar shows the progress once.
+struct ExampleDeliveryIslandBottom: View {
+  let state: LiveUpdatesAttributes.ContentState
+  let activityID: String
+  @Environment(\.redactionReasons) private var redactionReasons
+  @Environment(\.isLuminanceReduced) private var luminanceReduced
+
+  var body: some View {
+    if state.liveUpdatesShowsPublic(redactionReasons) {
+      LiveUpdatesExpandedBottom(state: state, activityID: activityID)
+    } else {
+      let palette = LiveUpdatesPalette(state, luminanceReduced: luminanceReduced)
+      VStack(alignment: .leading, spacing: 6) {
+        if let status = state.extra["status"] ?? state.body {
+          Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+        if state.progress != nil {
+          LiveUpdatesProgressBar(state: state)
+        }
+        LiveUpdatesActionButtons(
+          actions: state.actions, activityID: activityID,
+          background: palette.buttonBackground, foreground: palette.buttonForeground,
+          border: palette.buttonBorder, borderWidth: palette.buttonBorderWidth)
+      }
+      .tint(palette.tint)
     }
   }
 }

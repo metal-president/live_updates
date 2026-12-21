@@ -398,6 +398,7 @@ final class AndroidPreviewState {
                 progressSemanticStyle: p.keepProgress
                     ? a.progressSemanticStyle
                     : null,
+                separator: a.separator,
               ),
       );
     }
@@ -501,46 +502,43 @@ final class AndroidPreviewState {
   }
 
   /// Text lines: the body, the caption and the text made from steps,
-  /// journey and metrics. The first is the content text (with the caption
-  /// after the body, see [contentText]); the others are the sub text
-  /// ([styled]) or more lines of the expanded notification.
+  /// journey and metrics. Android 16+ ([styled]) joins them in the content
+  /// text, below the title as on iOS (see [contentText]); otherwise the
+  /// first is the content text and the others are the sub text (with
+  /// `MetricStyle`) or more lines of the expanded notification.
   List<String> get lines => [
     if (content.body case final b? when b.isNotEmpty) b,
     if (content.caption case final c? when c.isNotEmpty) _clip(c),
     ?detail,
   ];
 
-  /// Whether the caption follows the body in the content text: Android 16+
-  /// ([styled]) shows the sub text above the content text, so the caption
-  /// comes after the body as on iOS. Not with `MetricStyle`, which shows no
-  /// content text.
-  bool get _captionAfterBody =>
-      styled &&
-      !metricStyle &&
-      !_custom &&
-      (content.body?.isNotEmpty ?? false) &&
-      (content.caption?.isNotEmpty ?? false);
+  /// What goes between the parts of the text
+  /// ([AndroidLiveUpdateOptions.separator], at most 10 UTF-16 code units).
+  String get separator => switch (content.android?.separator) {
+    final s? when s.isNotEmpty && s.length <= 10 => s,
+    _ => AndroidLiveUpdateOptions.defaultSeparator,
+  };
 
-  /// The first of [lines], followed by the caption when
-  /// [_captionAfterBody]; `MetricStyle` shows none.
+  /// Whether all [lines] are the content text: Android 16+ ([styled]) shows
+  /// the sub text above the content text, so they follow each other below
+  /// the title instead. Not with `MetricStyle`, which shows no content text.
+  bool get _joined => styled && !metricStyle && !_custom;
+
+  /// [lines] joined by [separator] on Android 16+, else the first of them;
+  /// `MetricStyle` shows none.
   String? get contentText => metricStyle
       ? null
-      : _captionAfterBody
-      ? lines.take(2).join(' · ')
+      : _joined
+      ? (lines.isEmpty ? null : lines.join(separator))
       : lines.firstOrNull;
 
-  /// The rest of [lines] (the sub text); not with a custom layout. With
-  /// `MetricStyle`, which shows no content text, all of them but the body.
+  /// The sub text: with `MetricStyle`, which shows no content text, all of
+  /// [lines] but the body; never with a custom layout.
   String? get subText {
+    if (!styled || !metricStyle || _custom) return null;
     final hasBody = content.body?.isNotEmpty ?? false;
-    final rest = lines.skip(
-      _captionAfterBody
-          ? 2
-          : metricStyle && !hasBody
-          ? 0
-          : 1,
-    );
-    return styled && !_custom && rest.isNotEmpty ? rest.join(' · ') : null;
+    final rest = lines.skip(hasBody ? 1 : 0);
+    return rest.isNotEmpty ? rest.join(separator) : null;
   }
 
   bool get _custom => content.android?.customLayout != null;
@@ -580,11 +578,12 @@ final class AndroidPreviewState {
   /// The time of a paused timer, which has no chronometer; `null` for any
   /// other timer.
   String? get pausedTimer => switch (content.timer?.pausedTime) {
-    final d? => formatDuration(d.isNegative ? Duration.zero : d),
+    final d? => formatElapsed(d),
     null => null,
   };
 
-  /// The paused timer, "2/4 Preparing", "From → To" and metrics as text.
+  /// The paused timer, "2/4 Preparing", "From → To" and metrics as text
+  /// (paused timers with their time; running ones are left out).
   String? get detail {
     if (_custom) return null;
     final parts = <String>[?pausedTimer];
@@ -604,6 +603,12 @@ final class AndroidPreviewState {
           (LiveUpdateMetricKind.decimal, final num n) when n.isFinite =>
             formatDecimal(n, m.fractionDigits ?? 1),
           (LiveUpdateMetricKind.text, final String s) => _clip(s),
+          (
+            LiveUpdateMetricKind.pausedTimer ||
+                LiveUpdateMetricKind.pausedStopwatch,
+            final Duration d,
+          ) =>
+            formatElapsed(d),
           _ => null,
         };
         if (text == null) continue;
@@ -611,7 +616,7 @@ final class AndroidPreviewState {
         parts.add('${_clip(m.label)}: $text$unit');
       }
     }
-    return parts.isEmpty ? null : parts.join(' · ');
+    return parts.isEmpty ? null : parts.join(separator);
   }
 
   static String _clip(String s) => clipText(s, maxDetail);
@@ -676,6 +681,16 @@ String formatDuration(Duration d) {
   final s = d.inSeconds % 60;
   String two(int v) => v.toString().padLeft(2, '0');
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${d.inMinutes}:${two(s)}';
+}
+
+/// [d] as Android writes an elapsed time (`DateUtils.formatElapsedTime`):
+/// "01:05" or "1:01:05".
+String formatElapsed(Duration d) {
+  if (d.isNegative) d = Duration.zero;
+  final h = d.inHours;
+  String two(int v) => v.toString().padLeft(2, '0');
+  final ms = '${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+  return h > 0 ? '$h:$ms' : ms;
 }
 
 /// How far [now] is from [start] to [end], from 0 to 1.

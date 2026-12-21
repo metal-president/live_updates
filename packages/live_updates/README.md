@@ -1404,7 +1404,6 @@ LiveUpdateContent(
   },
   ios: const IosLiveUpdateOptions(layout: IosLiveUpdateLayout.custom('delivery')),
   android: const AndroidLiveUpdateOptions(
-    mode: AndroidLiveUpdateMode.ongoing,
     customLayout: AndroidCustomLayout(
       'live_update_delivery',
       expanded: 'live_update_delivery_expanded',
@@ -1468,8 +1467,8 @@ LiveUpdateContent(
 
 | Option | iOS | Android |
 | --- | --- | --- |
-| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | On Android 16+ (Live Update and ongoing modes), it follows the body on the same line ("On the way · 2 items, paid"), after the body as on iOS (Android shows the sub text above the body, in the header or on a line of its own: [source][android-notification-header], [source][android-metric-style]), and a long body can cut it off; without a body it is the notification text. Android 17 `MetricStyle` shows no notification text, so with it the caption is the sub text, in the header line of a Live Update ([source][android-metric-style]). In classic mode and on Android 15 and earlier, it is the notification text without a body, otherwise another line of the expanded notification. A custom layout shows it in `live_update_caption`. |
-| `IosLiveUpdateOptions.secondaryRow` | The metrics, stepper or journey as a row below the standard layout (or the header of the timer layout), above the buttons. | Not available: Android already shows the metrics, steps and journey (as text, progress segments or Android 17 `MetricStyle`). |
+| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | On Android 16+ (Live Update and ongoing modes), it follows the body on the line below the title, as on iOS, and the steps, journey and metrics as text follow it ("On the way · 2 items, paid · 2/4 Preparing"), joined by `AndroidLiveUpdateOptions.separator` (default " · "; 1 to 10 UTF-16 code units, so an emoji counts as two or more). Android shows the sub text above the body, in the header or on a line of its own ([source][android-notification-header], [source][android-metric-style]), so it is not used there. The collapsed notification shows one line, so a long body can cut off what follows; expanded, the text wraps (to fewer lines with a progress bar). Without a body the caption comes first. Android 17 `MetricStyle` shows no notification text, so with it the caption is the sub text, in the header line of a Live Update ([source][android-metric-style]). In classic mode and on Android 15 and earlier, it is the notification text without a body, otherwise another line of the expanded notification. A custom layout shows it in `live_update_caption`. |
+| `IosLiveUpdateOptions.secondaryRow` | The metrics, stepper or journey as a row below the standard layout (or the header of the timer layout), above the buttons. | Not available: Android already shows the metrics, steps and journey (as text after the body and the caption, progress segments or Android 17 `MetricStyle`). |
 | `IosLiveUpdateOptions.expandedLeading` | What the leading side of the expanded Dynamic Island shows (default: the icon). Needs layout version 2 ([Upgrading the layout file](#upgrading-the-layout-file)). | Not available (no Dynamic Island). |
 | `IosLiveUpdateOptions.expandedTrailing` | What the trailing side of the expanded Dynamic Island shows (default: the timer, else the progress in percent). | Not available (no Dynamic Island). |
 | `IosLiveUpdateOptions.lockScreenTrailing` | What the standard layout shows next to the title (default: the timer). | Not available: live_updates uses the system notification templates (the timer is the notification's chronometer). |
@@ -1555,8 +1554,31 @@ default: LiveUpdatesLockScreen(state: state, activityID: context.activityID)
 }
 ```
 
-The case draws the Lock Screen view. The Dynamic Island keeps the building
-blocks, which you can replace in the same file.
+The case draws the Lock Screen view. Each Dynamic Island region of the
+generated file has the same switch, with its building block as the
+default, so a region that should look different for this layout gets a
+case of its own:
+
+```swift
+} compactTrailing: {
+  switch state.layout {
+  case "delivery": LiveUpdatesNarrowText(text: state.extra["eta"] ?? state.title)
+  default:
+    // IosLiveUpdateOptions.compactTrailing chooses what appears here.
+    LiveUpdatesCompactTrailing(state: state)
+  }
+}
+```
+
+Keep the compact and minimal views small: iOS 27 can limit the island in
+width (for example in landscape), and `LiveUpdatesNarrowText` leaves its
+text out then, as the building blocks do. A layout file generated before
+0.8.0 calls the building blocks directly in each region; wrap a region in
+the switch when you need it (the layout version stays the same).
+
+The views and helpers your layout file can use, and which of them stay
+stable, are listed in
+[doc/ios-building-blocks.md](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-building-blocks.md).
 
 #### Fill the iOS layout
 
@@ -1575,7 +1597,11 @@ blocks, which you can replace in the same file.
 | `LiveUpdatesImages.url(state.extraImages["<key>"])` | `extraImages['<key>']` |
 
 `metrics`, `steps` and `journey` are there too, and the building blocks in
-`LiveUpdatesViews.swift` can be part of your layout.
+`LiveUpdatesViews.swift` can be part of your layout. `extra` holds text
+only: pass numbers and times that your layout should show or count as
+`metrics` (`state.metrics`), where a timer or stopwatch is counted by the
+system (`LiveUpdatesMetricsRow` shows them, or read `metric.type` and
+`metric.number` in a view of your own).
 
 #### iOS notes
 
@@ -1639,7 +1665,6 @@ Name the generated layouts in the content:
 
 ```dart
 android: const AndroidLiveUpdateOptions(
-  mode: AndroidLiveUpdateMode.ongoing,
   customLayout: AndroidCustomLayout(
     'live_update_custom',
     expanded: 'live_update_custom_expanded',
@@ -1661,11 +1686,16 @@ The plugin fills the views by id; a layout can leave out any of them:
 | `live_update_progress` | `ProgressBar` | `progress`, else how far the time of a countdown with a start is (hidden without either) |
 | `live_update_timer` | `Chronometer` | `timer`, counting down or up, or stopped at the time of a paused timer (hidden without one or once a countdown is over) |
 | `live_update_image` | `ImageView` | `image` (hidden without one) |
+| `live_update_metric_0_label` to `live_update_metric_2_label` | `TextView` | the label of the first, second or third of `metrics` (hidden without that metric or its value) |
+| `live_update_metric_0_value` to `live_update_metric_2_value` | `TextView` | its value with the unit, such as "4.2 km", or the time of a paused timer or stopwatch (hidden for a running timer or stopwatch, which text cannot count: use `live_update_timer` with `timer`) |
+| `live_update_step_current` | `TextView` | the label of the current stage of `steps` (hidden without two or more stages) |
+| `live_update_step_position` | `TextView` | the current stage of `steps`, such as "2/4" (hidden as above) |
+| `live_update_journey_from`, `live_update_journey_to` | `TextView` | `journey.from` and `journey.to` (hidden without a journey) |
+| `live_update_journey_from_detail`, `live_update_journey_to_detail` | `TextView` | `journey.fromDetail` and `journey.toDetail` (hidden without one) |
 | `live_update_extra_<key>` | `TextView` | `extra['<key>']`, made visible |
 | `live_update_extra_image_<key>` | `ImageView` | `extraImages['<key>']`, made visible |
 
-`metrics`, `steps` and `journey` are not filled in. A
-`live_update_extra_*` view keeps its layout text while the content has no
+A `live_update_extra_*` view keeps its layout text while the content has no
 value for it, so give it `android:visibility="gone"`, as the generated
 layouts do.
 
@@ -1673,9 +1703,8 @@ layouts do.
 
 - **Never promoted:** Android does not promote a notification with custom
   views to a Live Update ([Platform limits](#platform-limits)). It is shown
-  as an ongoing notification in every mode, so use
-  `AndroidLiveUpdateMode.ongoing`; with the default `liveUpdate` the plugin
-  logs a warning. There is no status bar chip, and the progress styles,
+  as an ongoing notification in every mode, the default `liveUpdate`
+  included, so `mode` can stay as it is. There is no status bar chip, and the progress styles,
   `metrics` (`MetricStyle`), `shortCriticalText` and the large icon are not
   used. The timer appears only in `live_update_timer`, not in the header.
   Buttons, the tap route, the small icon, `color`, the timeouts and
@@ -1696,8 +1725,9 @@ layouts do.
 - **Ended and stale:** after `end`, and from `endAt` on, the layout shows
   the final or ended content without progress or running timer (a paused
   timer stays). `endedContent`
-  fills only the title, body and image, so the `live_update_extra_*` views
-  fall back to the layout (hidden in the generated layouts). Final content
+  fills only the title, body and image: the views of metrics, steps and
+  the journey are hidden, and the `live_update_extra_*` views fall back to
+  the layout (hidden in the generated layouts). Final content
   uses its own `android` options: pass `customLayout` there too
   (`copyWith` keeps it).
 - **Remote updates:** `androidLayout` and `androidExpandedLayout` in
@@ -2287,7 +2317,9 @@ Send pushes with `apns-push-type: liveactivity` and topic
   (`tintArgb`, `backgroundArgb`, `foregroundArgb`, `buttonBackgroundArgb`,
   `buttonForegroundArgb`, `buttonBorderArgb`) are 32-bit ARGB integers,
   unsigned (`4294901760` for opaque red) or signed as on Android
-  (`-65536`). `buttonBorderWidth` is in points (0.5 to 4). Other
+  (`-65536`). Without `tintArgb`, the accent color is `colorArgb`, the
+  color Android reads, so one key can color both; `"tintArgb": null`
+  keeps the default accent. `buttonBorderWidth` is in points (0.5 to 4). Other
   keys include `route`, `actions`, `extra`, `publicContent` (see
   [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)),
   the icons (`icon`, `iosIcon`, `islandIcon`, each an object such as

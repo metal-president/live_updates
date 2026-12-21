@@ -143,16 +143,20 @@ public class LiveUpdatesCustomLayoutTest {
   }
 
   @Test
-  public void liveUpdateModeLogsOnceThatItIsNotPromoted() throws Exception {
+  public void liveUpdateModeShowsTheLayoutAsOngoingWithoutAWarning() throws Exception {
+    // A custom layout is never promoted: it is an ongoing notification in
+    // every mode, as documented, so the default mode logs nothing.
     ShadowLog.clear();
     String json = "{\"title\":\"Order\"," + LAYOUT + "}";
     String id = LiveUpdatesBridge.start(json);
     LiveUpdatesBridge.update(id, json);
-    long warnings =
+    Notification n = shown(id);
+    assertEquals(DECORATED, n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertTrue((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
+    assertFalse(n.extras.getBoolean("android.requestPromotedOngoing"));
+    assertFalse(
         ShadowLog.getLogsForTag("live_updates").stream()
-            .filter(l -> l.msg.contains("never promoted"))
-            .count();
-    assertEquals(1, warnings);
+            .anyMatch(l -> l.msg.contains("promoted")));
     // The empty-title warning is not for custom layouts.
     ShadowLog.clear();
     LiveUpdatesBridge.handleRemotePayload(
@@ -164,6 +168,100 @@ public class LiveUpdatesCustomLayoutTest {
     assertFalse(
         ShadowLog.getLogsForTag("live_updates").stream()
             .anyMatch(l -> l.msg.contains("title is empty")));
+  }
+
+  @Test
+  public void metricsStepsAndTheJourneyHaveTheirOwnViews() throws Exception {
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Trip\","
+                + "\"metrics\":[{\"label\":\"Stops\",\"type\":\"integer\",\"value\":2},"
+                + "{\"label\":\"ETA\",\"type\":\"timer\",\"value\":4102444800000},"
+                + "{\"label\":\"Dist\",\"type\":\"decimal\",\"value\":4.25,\"unit\":\"km\"},"
+                + "{\"label\":\"Gate\",\"type\":\"text\",\"value\":\"B12\"}],"
+                + "\"steps\":{\"labels\":[\"Ordered\",\"Preparing\",\"On the way\",\"Here\"],"
+                + "\"current\":1},"
+                + "\"journey\":{\"from\":\"Tokyo\",\"to\":\"Osaka\",\"toDetail\":\"12:30\"},"
+                + LAYOUT
+                + "}");
+    View root = inflate(shown(id).contentView);
+    assertEquals("Stops", text(root, "live_update_metric_0_label"));
+    assertEquals("2", text(root, "live_update_metric_0_value"));
+    assertEquals(View.VISIBLE, visibility(root, "live_update_metric_0_value"));
+    // A running timer metric is counted by no text: its views are hidden.
+    assertEquals(View.GONE, visibility(root, "live_update_metric_1_label"));
+    assertEquals(View.GONE, visibility(root, "live_update_metric_1_value"));
+    assertEquals("Dist", text(root, "live_update_metric_2_label"));
+    assertEquals("4.2 km", text(root, "live_update_metric_2_value"));
+    assertEquals("Preparing", text(root, "live_update_step_current"));
+    assertEquals("2/4", text(root, "live_update_step_position"));
+    assertEquals(View.VISIBLE, visibility(root, "live_update_step_current"));
+    assertEquals("Tokyo", text(root, "live_update_journey_from"));
+    assertEquals("Osaka", text(root, "live_update_journey_to"));
+    assertEquals(View.GONE, visibility(root, "live_update_journey_from_detail"));
+    assertEquals("12:30", text(root, "live_update_journey_to_detail"));
+    assertEquals(View.VISIBLE, visibility(root, "live_update_journey_to_detail"));
+    // A paused timer metric shows its time; without data the views hide.
+    root =
+        inflate(
+            shown(
+                    LiveUpdatesBridge.start(
+                        "{\"title\":\"Run\",\"metrics\":[{\"label\":\"Left\","
+                            + "\"type\":\"pausedTimer\",\"value\":754000}],"
+                            + "\"steps\":{\"labels\":[\"Only\"],\"current\":0},"
+                            + "\"journey\":{\"from\":\"A\",\"to\":\"\"},"
+                            + LAYOUT
+                            + "}"))
+                .contentView);
+    assertEquals("Left", text(root, "live_update_metric_0_label"));
+    assertEquals("12:34", text(root, "live_update_metric_0_value"));
+    // Long texts are cut to 80 characters, as in the notification text.
+    String longText = new String(new char[100]).replace('\0', 'x');
+    root =
+        inflate(
+            shown(
+                    LiveUpdatesBridge.start(
+                        "{\"title\":\"Long\",\"metrics\":[{\"label\":\""
+                            + longText
+                            + "\",\"type\":\"integer\",\"value\":1}],"
+                            + "\"steps\":{\"labels\":[\"A\",\""
+                            + longText
+                            + "\"],\"current\":1},"
+                            + "\"journey\":{\"from\":\""
+                            + longText
+                            + "\",\"to\":\"B\"},"
+                            + LAYOUT
+                            + "}"))
+                .contentView);
+    assertEquals(80, text(root, "live_update_metric_0_label").length());
+    assertEquals(80, text(root, "live_update_step_current").length());
+    assertEquals(80, text(root, "live_update_journey_from").length());
+    root =
+        inflate(
+            shown(
+                    LiveUpdatesBridge.start(
+                        "{\"title\":\"Run\",\"metrics\":[{\"label\":\"Left\","
+                            + "\"type\":\"pausedTimer\",\"value\":754000}],"
+                            + "\"steps\":{\"labels\":[\"Only\"],\"current\":0},"
+                            + "\"journey\":{\"from\":\"A\",\"to\":\"\"},"
+                            + LAYOUT
+                            + "}"))
+                .contentView);
+    for (String name :
+        new String[] {
+          "live_update_metric_1_label",
+          "live_update_metric_1_value",
+          "live_update_metric_2_label",
+          "live_update_metric_2_value",
+          "live_update_step_current",
+          "live_update_step_position",
+          "live_update_journey_from",
+          "live_update_journey_to",
+          "live_update_journey_from_detail",
+          "live_update_journey_to_detail",
+        }) {
+      assertEquals(name, View.GONE, visibility(root, name));
+    }
   }
 
   @Test

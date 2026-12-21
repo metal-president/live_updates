@@ -1275,12 +1275,12 @@ public class LiveUpdatesBridgeTest {
     assertTrue(n.getTimeoutAfter() > 3_600_000);
     assertEquals("12:34", n.getShortCriticalText());
     assertEquals("12:34", text(n, Notification.EXTRA_TEXT));
-    // With a body the time is the sub text; the app's chip text wins.
+    // With a body the time follows it; the app's chip text wins.
     LiveUpdatesBridge.update(
         id, "{\"title\":\"Run\",\"body\":\"Paused\",\"timerPaused\":60,\"shortCriticalText\":\"Rest\"}");
     n = shown(id);
-    assertEquals("Paused", text(n, Notification.EXTRA_TEXT));
-    assertEquals("01:00", text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals("Paused \u00b7 01:00", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
     assertEquals("Rest", n.getShortCriticalText());
     // Not a time to show: no timer.
     assertEquals(-1, LiveUpdatesBridge.pausedTimerMillis(new JSONObject("{\"timerPaused\":\"x\"}")));
@@ -1327,7 +1327,8 @@ public class LiveUpdatesBridgeTest {
     long now = System.currentTimeMillis();
     String times =
         "\"timerStart\":" + (now / 1000.0 - 900) + ",\"timerEnd\":" + (now / 1000.0 + 2700);
-    String id = LiveUpdatesBridge.start("{\"title\":\"Parking\"," + times + "}");
+    String id =
+        LiveUpdatesBridge.start("{\"title\":\"Parking\",\"body\":\"Level 2\"," + times + "}");
     LiveUpdatesBridge.forgetPostsInProcess(id);
     LiveUpdatesBridge.end(id, null, -1);
     Notification n = shown(id);
@@ -1335,6 +1336,9 @@ public class LiveUpdatesBridgeTest {
     assertFalse(
         Notification.Builder.recoverBuilder(app, n).getStyle() instanceof Notification.ProgressStyle);
     assertEquals(0, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX));
+    // Without the bar, the text wraps when expanded, as in a notification
+    // posted without progress.
+    assertEquals("Level 2", text(n, Notification.EXTRA_BIG_TEXT));
     // A bar of its own stays, as in the ended content.
     id = LiveUpdatesBridge.start("{\"title\":\"Parking\",\"progress\":0.5," + times + "}");
     LiveUpdatesBridge.forgetPostsInProcess(id);
@@ -1571,10 +1575,18 @@ public class LiveUpdatesBridgeTest {
                 + "{\"label\":\"Dist\",\"type\":\"decimal\",\"value\":4.25,\"unit\":\"km\"},"
                 + "{\"label\":\"ETA\",\"type\":\"timer\",\"value\":1}]}");
     Notification n = shown(id);
-    assertEquals("On time", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    // Below the title with the body, as on iOS; not in the header, which
+    // cuts it off.
     assertEquals(
-        "A \u2192 B \u00b7 Home: 2 \u00b7 Dist: 4.2 km",
-        n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString());
+        "On time \u00b7 A \u2192 B \u00b7 Home: 2 \u00b7 Dist: 4.2 km", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    // A paused timer or stopwatch shows its time; a running one is left out.
+    LiveUpdatesBridge.update(
+        id,
+        "{\"title\":\"Trip\",\"metrics\":[{\"label\":\"Left\",\"type\":\"pausedTimer\","
+            + "\"value\":754000},{\"label\":\"Run\",\"type\":\"pausedStopwatch\","
+            + "\"value\":3661000},{\"label\":\"ETA\",\"type\":\"timer\",\"value\":1}]}");
+    assertEquals("Left: 12:34 \u00b7 Run: 1:01:01", text(shown(id), Notification.EXTRA_TEXT));
   }
 
   @Test
@@ -1947,14 +1959,70 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
-  public void liveUpdatesWithoutProgressKeepTheSubText() throws Exception {
-    // Android 16+ (not classic): unchanged, the detail stays the sub text.
+  public void liveUpdatesShowTheDetailBelowTheTitle() throws Exception {
+    // Android 16+ (not classic): the detail follows the body in the text,
+    // below the title as on iOS; the expanded notification wraps it.
     String id =
         LiveUpdatesBridge.start(
             "{\"title\":\"Trip\",\"body\":\"On time\",\"journey\":{\"from\":\"A\",\"to\":\"B\"}}");
     Notification n = shown(id);
-    assertEquals("A \u2192 B", n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString());
-    assertEquals(null, n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+    assertEquals("On time \u00b7 A \u2192 B", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals(
+        "android.app.Notification$BigTextStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals("On time \u00b7 A \u2192 B", text(n, Notification.EXTRA_BIG_TEXT));
+    // The body alone wraps too.
+    n = shown(LiveUpdatesBridge.start("{\"title\":\"Trip\",\"body\":\"On time\"}"));
+    assertEquals(
+        "android.app.Notification$BigTextStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals("On time", text(n, Notification.EXTRA_BIG_TEXT));
+    // No text: no style.
+    n = shown(LiveUpdatesBridge.start("{\"title\":\"Trip\"}"));
+    assertEquals(null, n.extras.getString(Notification.EXTRA_TEMPLATE));
+    // With a progress bar (ProgressStyle) the text is one line.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"body\":\"On time\",\"progress\":0.5,"
+                    + "\"steps\":{\"labels\":[\"A\",\"B\",\"C\"],\"current\":1}}"));
+    assertEquals(
+        "android.app.Notification$ProgressStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals("On time \u00b7 2/3 B", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+  }
+
+  @Test
+  public void theSeparatorJoinsTheParts() throws Exception {
+    String parts =
+        "\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
+            + "\"steps\":{\"labels\":[\"A\",\"B\",\"C\"],\"current\":1},"
+            + "\"journey\":{\"from\":\"A\",\"to\":\"B\"}";
+    Notification n = shown(LiveUpdatesBridge.start("{" + parts + ",\"androidSeparator\":\" | \"}"));
+    assertEquals("On time | Order #1234 | 2/3 B | A \u2192 B", text(n, Notification.EXTRA_TEXT));
+    // Classic: one line each, the detail joined by the separator.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{" + parts + ",\"androidSeparator\":\" | \",\"androidMode\":\"classic\"}"));
+    assertEquals(
+        "On time\nOrder #1234\n2/3 B | A \u2192 B", text(n, Notification.EXTRA_BIG_TEXT));
+    // Empty, too long or not a string: the default.
+    for (String bad : new String[] {"\"\"", "\"" + "-----------" + "\"", "3", "null"}) {
+      n = shown(LiveUpdatesBridge.start("{" + parts + ",\"androidSeparator\":" + bad + "}"));
+      assertEquals(
+          bad,
+          "On time \u00b7 Order #1234 \u00b7 2/3 B \u00b7 A \u2192 B",
+          text(n, Notification.EXTRA_TEXT));
+    }
+    // The public version (lock screen) keeps it for the paused time.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Run\",\"body\":\"Secret\",\"timerPaused\":60,"
+                    + "\"androidSeparator\":\" | \","
+                    + "\"publicContent\":{\"title\":\"Run\",\"body\":\"Paused\"}}"));
+    assertEquals("Secret | 01:00", text(n, Notification.EXTRA_TEXT));
+    assertEquals("Paused | 01:00", text(n.publicVersion, Notification.EXTRA_TEXT));
   }
 
   private static String text(Notification n, String key) {
@@ -1965,16 +2033,15 @@ public class LiveUpdatesBridgeTest {
   @Test
   public void liveUpdatesShowTheCaptionAfterTheBody() throws Exception {
     // Android 16+ (liveUpdate, ongoing) shows the sub text above the text:
-    // the caption follows the body in the text (below the body, as on iOS),
-    // the detail is the sub text.
+    // the caption and the detail follow the body in the text (below the
+    // body, as on iOS).
     Notification n =
         shown(
             LiveUpdatesBridge.start(
                 "{\"title\":\"Trip\",\"body\":\"On time\",\"caption\":\"Order #1234\","
                     + "\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
-    assertEquals("On time \u00b7 Order #1234", text(n, Notification.EXTRA_TEXT));
-    assertEquals("A \u2192 B", text(n, Notification.EXTRA_SUB_TEXT));
-    assertEquals(null, text(n, Notification.EXTRA_BIG_TEXT));
+    assertEquals("On time \u00b7 Order #1234 \u00b7 A \u2192 B", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
     // The same with a progress bar (ProgressStyle) and without a detail.
     n =
         shown(
@@ -1989,8 +2056,8 @@ public class LiveUpdatesBridgeTest {
             LiveUpdatesBridge.start(
                 "{\"title\":\"Trip\",\"caption\":\"Order #1234\",\"progress\":0.5,"
                     + "\"androidMode\":\"ongoing\",\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
-    assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
-    assertEquals("A \u2192 B", text(n, Notification.EXTRA_SUB_TEXT));
+    assertEquals("Order #1234 \u00b7 A \u2192 B", text(n, Notification.EXTRA_TEXT));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
     // The caption alone is the text, without a sub text.
     n = shown(LiveUpdatesBridge.start("{\"title\":\"Trip\",\"caption\":\"Order #1234\"}"));
     assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
@@ -2047,6 +2114,14 @@ public class LiveUpdatesBridgeTest {
         "android.app.Notification$MetricStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
     assertEquals("Order #1234 \u00b7 2/3 B", text(n, Notification.EXTRA_SUB_TEXT));
     assertEquals("Order #1234", text(n, Notification.EXTRA_TEXT));
+    // The separator applies there too.
+    n =
+        shown(
+            LiveUpdatesBridge.start(
+                "{\"title\":\"Trip\",\"caption\":\"Order #1234\",\"androidSeparator\":\" | \","
+                    + "\"steps\":{\"labels\":[\"A\",\"B\",\"C\"],\"current\":1},"
+                    + "\"metrics\":[{\"label\":\"Stops\",\"type\":\"integer\",\"value\":3}]}"));
+    assertEquals("Order #1234 | 2/3 B", text(n, Notification.EXTRA_SUB_TEXT));
     // Without valid metrics (no MetricStyle), the caption follows the body.
     n =
         shown(

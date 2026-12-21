@@ -1701,6 +1701,22 @@ struct LayoutOptionTests {
     #expect(built == decoded)
   }
 
+  @Test func theSharedColorIsTheTintWithoutATint() throws {
+    // A push may send only the shared colorArgb (also Android's color).
+    #expect(try decode(#"{"title":"T","colorArgb":-65536}"#).tintArgb == 0xFFFF_0000)
+    // tintArgb wins, also when it is null (a color for Android only).
+    #expect(try decode(#"{"title":"T","tintArgb":255,"colorArgb":-65536}"#).tintArgb == 255)
+    #expect(try decode(#"{"title":"T","tintArgb":null,"colorArgb":-65536}"#).tintArgb == nil)
+    // A tintArgb of the wrong type is left out, as before.
+    #expect(try decode(#"{"title":"T","tintArgb":"red","colorArgb":-65536}"#).tintArgb == nil)
+    #expect(try decode(#"{"title":"T","colorArgb":"red"}"#).tintArgb == nil)
+    // Encoded again, the state keeps it as tintArgb.
+    let state = try decode(#"{"title":"T","colorArgb":-65536}"#)
+    let json = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
+    #expect(json.contains("\"tintArgb\":4294901760"))
+    #expect(!json.contains("colorArgb"))
+  }
+
   @Test func colorsOfTheWrongTypeOrBeyond32BitsAreLeftOut() throws {
     let state = try decode(
       #"{"title":"T","tintArgb":"red","backgroundArgb":1.5,"#

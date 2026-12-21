@@ -291,7 +291,7 @@ void main() {
   });
 
   test('every layout fallback that leaves a choice out is reported', () {
-    // The fallbacks listed in the README ("Fallbacks"): each choice that is
+    // The fallbacks listed in doc/layouts.md ("Fallbacks"): each choice that is
     // not shown as chosen gets an issue.
     final cases = <String, (LiveUpdateContent, LiveUpdateIssueCode)>{
       'a layout without its data shows the standard one': (

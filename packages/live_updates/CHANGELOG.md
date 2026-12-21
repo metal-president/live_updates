@@ -270,6 +270,47 @@
   `LiveUpdates.pushToStartTokens` and `LiveUpdate.pushTokens` remain; the
   types `LiveUpdateToken` and `LiveUpdateTokenType` are now part of this
   package (`live_updates_fcm` uses them).
+- **Behavior change:** Android 16+ (Live Update and ongoing modes): the
+  text of the steps, the journey, the metrics and a paused timer follows
+  the body and the caption in the notification text, on the line below
+  the title, as iOS shows them below the body. Before, it was the sub text,
+  which Android shows above the body (in the header), where it was cut
+  off. Expanded, the text now wraps (to fewer lines with a progress bar),
+  also once a bar made from a countdown is gone after the end. With
+  Android 17 `MetricStyle`, which shows no notification text, it stays the
+  sub text. In every mode, paused timer and stopwatch metrics now show
+  their time in the text as well.
+- New `AndroidLiveUpdateOptions.separator` (`androidSeparator` in remote
+  payloads): what Android puts between the parts of the notification text,
+  `" · "` by default. `check()` reports one it cannot use (empty, or longer
+  than 10 UTF-16 code units) as `LiveUpdateIssueCode.invalidSeparator`.
+- Android custom layouts fill views for metrics
+  (`live_update_metric_0_label` to `live_update_metric_2_value`), steps
+  (`live_update_step_current`, `live_update_step_position`) and the journey
+  (`live_update_journey_from`, `_to`, `_from_detail`, `_to_detail`), each
+  text cut to 80 characters as in the notification text.
+- A custom layout with the default `AndroidLiveUpdateMode.liveUpdate` no
+  longer logs a warning, and `check()` no longer reports it: a custom
+  layout is an ongoing notification in every mode.
+  `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated.
+- **Behavior change (iOS pushes):** a push whose `content-state` has no
+  `tintArgb` takes the accent color from `colorArgb`, the shared color
+  that Android reads, once `dart run live_updates:create ios` updated the
+  widget files. A server that sends `colorArgb` for Android alone (also
+  from the `toJson()` of 0.7.x) now colors iOS too; send
+  `"tintArgb": null` to keep the default accent. `toJson()` now does so
+  with a color for Android alone.
+- iOS: the button intents build in a Runner that uses the Swift 6 language
+  mode (`static let` instead of `static var`), and they observe the end of
+  the background action handler's run before handing the press over, so a
+  run that ends right away cannot leave the button's intent waiting the
+  full 30 seconds. Run `dart run live_updates:create ios`
+  again to update `LiveUpdatesActionIntent.swift`.
+- iOS: a new layout file has a `switch state.layout` in every Dynamic
+  Island region, so a layout of your own can replace any region; older
+  files keep working. `doc/ios-building-blocks.md` lists the building
+  blocks and helpers a layout file can rely on; the others say "Internal:"
+  in their doc comment.
 - **Upgrade note (iOS):** layout version 3. Taps on updates without a
   `route` reach `onTap` once the layout file passes the activity id to the
   tap URL (both `.widgetURL` lines; see "Upgrading the layout file" in the

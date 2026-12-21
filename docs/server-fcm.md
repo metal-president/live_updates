@@ -49,10 +49,11 @@ sensitive content: `{"title": ..., "body": ..., "keepProgress": true,
 "keepTimer": true}`), `endAt` (seconds since 1970) with `endedContent`
 (`{"title": ..., "body": ..., "icon": {...}}`, shown from `endAt` on; its
 `image` is a file name like `image`), Android options such as `channelId`,
-`shortCriticalText`, `colorArgb` (the accent color), `progressSegments`,
+`shortCriticalText`, `colorArgb` (the accent color; also on iOS without `tintArgb`, so send `"tintArgb": null` for a color for Android alone), `progressSegments`, `androidSeparator` (between the
+parts of the notification text, `" · "` by default),
 `"androidLockScreenVisibility": "secret"` or `androidLayout` / `androidExpandedLayout` (a custom layout of
-the app, which shows `extra` values; see "Customizing the Android
-notification" in the package README), and the iOS options `layout` /
+the app, which shows `extra` values, metrics, steps and the journey; see
+"Customizing the Android notification" in the package README), and the iOS options `layout` /
 `compactLeading` / `compactTrailing` / `minimal` / `expandedLeading` /
 `expandedTrailing` /
 `lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /

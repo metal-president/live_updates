@@ -1922,7 +1922,15 @@ class _AndroidNotification extends StatelessWidget {
                     else if (state.contentText case final text?)
                       Text(
                         text,
-                        maxLines: expanded ? 4 : 1,
+                        // Fewer lines next to a progress bar: two with
+                        // Android 16+'s progress style, else one.
+                        maxLines: !expanded
+                            ? 1
+                            : progress == null
+                            ? 4
+                            : state.styled
+                            ? 2
+                            : 1,
                         overflow: TextOverflow.ellipsis,
                         style: _ios(14, colors.secondary),
                       ),

@@ -46,7 +46,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     public var compactLeading: String?
     /// What the minimal Dynamic Island shows (`IosLiveUpdateOptions.minimal`).
     public var minimal: String?
-    /// Accent color as ARGB (`IosLiveUpdateOptions.color`).
+    /// Accent color as ARGB (`IosLiveUpdateOptions.color`, else
+    /// `LiveUpdateContent.color`). A push without `tintArgb` sets it from the
+    /// shared `colorArgb`.
     public var tintArgb: Int?
     /// Lock Screen background as ARGB (`IosLiveUpdateOptions.backgroundColor`).
     public var backgroundArgb: Int?
@@ -193,7 +195,16 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       compactTrailing = Self.lenient(c, .compactTrailing)
       compactLeading = Self.lenient(c, .compactLeading)
       minimal = Self.lenient(c, .minimal)
-      tintArgb = Self.argb(c, .tintArgb)
+      // A push may send only the shared colorArgb (Android's key): it is the
+      // tint when tintArgb is absent. A tintArgb that is present wins, even
+      // null (a color for Android alone).
+      if c.contains(.tintArgb) {
+        tintArgb = Self.argb(c, .tintArgb)
+      } else {
+        tintArgb = (try? decoder.container(keyedBy: SharedKeys.self)).flatMap {
+          Self.argb($0, .colorArgb)
+        }
+      }
       backgroundArgb = Self.argb(c, .backgroundArgb)
       foregroundArgb = Self.argb(c, .foregroundArgb)
       layout = Self.lenient(c, .layout)
@@ -241,6 +252,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
     ) -> T? {
       (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil
     }
+
+    /// Keys a push may send that are not stored in the state.
+    private enum SharedKeys: String, CodingKey { case colorArgb }
 
     private static func argb<Key: CodingKey>(
       _ c: KeyedDecodingContainer<Key>, _ key: Key
@@ -553,6 +567,8 @@ public struct LiveUpdatesSteps: Codable, Hashable {
 }
 
 /// Decodes a `T`, or `nil` when the value does not decode.
+///
+/// Internal: a part of the decoding, which may change in any release.
 struct LiveUpdatesLossy<T: Decodable>: Decodable {
   let value: T?
 

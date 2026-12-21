@@ -28,8 +28,13 @@ extension LiveUpdateContentJson on LiveUpdateContent {
     if (timer?.pausedTime case final d?)
       'timerPaused': d.isNegative ? 0 : d.inMilliseconds / 1000,
     // Each platform's own color wins. Not one key: 'colorArgb' holds the
-    // Android color, 'tintArgb' the iOS one.
-    'tintArgb': ?(ios?.color ?? color)?.toARGB32(),
+    // Android color, 'tintArgb' the iOS one. iOS reads 'colorArgb' when
+    // 'tintArgb' is absent (a push may send only the shared color), so a
+    // color for Android alone comes with an explicit null 'tintArgb'.
+    if ((ios?.color ?? color)?.toARGB32() case final tint?)
+      'tintArgb': tint
+    else if (android?.color != null)
+      'tintArgb': null,
     'colorArgb': ?(android?.color ?? color)?.toARGB32(),
     if (metrics.isNotEmpty) 'metrics': [for (final m in metrics) m.toJson()],
     'criticalMetric': ?criticalMetric,
@@ -155,6 +160,8 @@ extension LiveUpdateContentJson on LiveUpdateContent {
         },
       if (a.removeAtEnd) 'removeAtEnd': true,
       if (!a.removeAtCountdownEnd) 'removeAtCountdownEnd': false,
+      if (a.separator != AndroidLiveUpdateOptions.defaultSeparator)
+        'androidSeparator': a.separator,
       'androidLayout': ?a.customLayout?.collapsed,
       'androidExpandedLayout': ?a.customLayout?.expanded,
     },

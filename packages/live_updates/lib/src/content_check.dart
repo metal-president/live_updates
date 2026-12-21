@@ -57,8 +57,13 @@ enum LiveUpdateIssueCode {
   /// [LiveUpdateContent.extraImages] that a custom layout cannot show.
   extraKeyNotShown,
 
-  /// Android: a custom layout with [AndroidLiveUpdateMode.liveUpdate];
-  /// Android never promotes a custom layout.
+  /// No longer reported: a custom layout shows as an ongoing notification
+  /// in every [AndroidLiveUpdateMode], as [AndroidLiveUpdateOptions.customLayout]
+  /// says.
+  @Deprecated(
+    'No longer reported: a custom layout is an ongoing notification in every '
+    'mode.',
+  )
   customLayoutNotPromoted,
 
   /// [LiveUpdateContent.progress] outside 0 to 1 (clamped), or not a finite
@@ -114,6 +119,10 @@ enum LiveUpdateIssueCode {
   /// Buttons with the same [LiveUpdateAction.id]: their presses cannot be
   /// told apart.
   duplicateActionId,
+
+  /// Android: an [AndroidLiveUpdateOptions.separator] that is empty or longer
+  /// than 10 UTF-16 code units, so the default is shown.
+  invalidSeparator,
 }
 
 /// How much a [LiveUpdateIssue] matters.
@@ -476,14 +485,14 @@ List<LiveUpdateIssue> checkContent(
   if (titleWarning(content) case final w?) {
     add(LiveUpdateIssueCode.untitledLiveUpdate, warning, _android, w);
   }
-  if (custom != null && mode == AndroidLiveUpdateMode.liveUpdate) {
+  if (android?.separator case final s? when s.isEmpty || s.length > 10) {
     add(
-      LiveUpdateIssueCode.customLayoutNotPromoted,
-      info,
+      LiveUpdateIssueCode.invalidSeparator,
+      warning,
       _android,
-      'Android never promotes a notification with a custom layout to a Live '
-      'Update; it shows a regular ongoing notification. Use '
-      'AndroidLiveUpdateMode.ongoing to say so.',
+      'separator is empty or longer than 10 UTF-16 code units (an emoji '
+      'counts as two or more); Android shows the default '
+      '"${AndroidLiveUpdateOptions.defaultSeparator}".',
     );
   }
   if (content.actions.length > 3) {
@@ -670,8 +679,10 @@ final _storedName = 'lu_${'0' * 32}.png';
 int estimatedIosPayloadBytes(LiveUpdateContent content, {String? key}) {
   final json = content.toJson();
   final state = <String, Object?>{
+    // Not a null value (an Android-only color's tintArgb): it is not
+    // encoded.
     for (final k in _contentStateKeys)
-      if (json.containsKey(k)) k: json[k],
+      if (json[k] != null) k: json[k],
     // Encoded even when empty.
     'actions': [
       for (final a in (json['actions'] as List<Object?>?) ?? const [])

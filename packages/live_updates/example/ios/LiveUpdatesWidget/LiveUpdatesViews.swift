@@ -146,6 +146,9 @@ struct LiveUpdatesStandardRow: View {
 
 /// The trailing side of the standard row's title: "timer", "body",
 /// "caption", "icon" or "extra:<key>" (`liveUpdatesLockScreenTrailing`).
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesLockScreenItem: View {
   let state: LiveUpdatesAttributes.ContentState
   let content: String
@@ -270,6 +273,9 @@ struct LiveUpdatesMetricsRow: View {
 }
 
 /// The value of one metric, with its unit. Timers are counted by the system.
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesMetricValue: View {
   let metric: LiveUpdatesMetric
 
@@ -381,6 +387,9 @@ struct LiveUpdatesExpandedCenter: View {
 }
 
 /// The layout file of this widget extension (`<name>LiveActivity.swift`).
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 enum LiveUpdatesLayoutFile {
   /// The layout file's layout version, which `create ios` records in this
   /// extension's Info.plist (`LiveUpdatesLayoutVersion`) when it runs; 1
@@ -707,6 +716,9 @@ struct LiveUpdatesPalette {
 
 /// One small item of the Dynamic Island: "progress", "timer", "title",
 /// "body", "caption", "icon" or "extra:<key>".
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesIslandItem: View {
   let state: LiveUpdatesAttributes.ContentState
   let content: String?
@@ -901,6 +913,9 @@ struct LiveUpdatesActionButtons: View {
 /// The border of a button (`IosLiveUpdateOptions.buttonBorderColor`), drawn
 /// inside its edge. Nothing without a `color`. Taps go through to the
 /// button.
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesButtonBorder: ViewModifier {
   let color: Color?
   var width: CGFloat = 1
@@ -932,6 +947,9 @@ struct LiveUpdatesButtonBorder: ViewModifier {
 /// `icon`). Without an icon, or when it cannot be found, only the title.
 /// `foreground` (`IosLiveUpdateOptions.buttonForegroundColor`) colors the
 /// title and symbol icons; `nil` keeps the button style's color.
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesActionLabel: View {
   let action: LiveUpdatesAction
   var foreground: Color? = nil
@@ -1059,6 +1077,9 @@ struct LiveUpdatesIconView: View {
 }
 
 /// `picture` filling the largest square that fits, cut to a circle.
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesCircle<Picture: View>: View {
   let picture: Picture
 
@@ -1075,6 +1096,9 @@ struct LiveUpdatesCircle<Picture: View>: View {
 }
 
 /// A `LiveUpdatesIcon` looked up in this extension.
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
 struct LiveUpdatesIconImage {
   let view: Image
   let isSymbol: Bool

@@ -678,7 +678,7 @@ final class $LiveUpdatesBridge$RouteListener$Type$
 /// shortCriticalText, colorArgb, whenEpochMillis, showChronometer, androidMode,
 /// bodySemanticStyle, progressSemanticStyle, progressSegments, progressPoints,
 /// progressTrackerIcon, timeoutAfterMillis, alert, androidLockScreenVisibility,
-/// androidLayout, androidExpandedLayout} and the timer
+/// androidSeparator, androidLayout, androidExpandedLayout} and the timer
 /// ({@code timerStart} and/or {@code timerEnd}, seconds since 1970, or {@code timerPaused}, the
 /// seconds a paused timer shows). On Android 16+ progress uses
 /// Notification.ProgressStyle and promotion to a Live Update is

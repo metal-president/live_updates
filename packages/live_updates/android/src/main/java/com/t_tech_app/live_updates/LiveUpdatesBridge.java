@@ -46,7 +46,7 @@ import org.json.JSONObject;
  * shortCriticalText, colorArgb, whenEpochMillis, showChronometer, androidMode,
  * bodySemanticStyle, progressSemanticStyle, progressSegments, progressPoints,
  * progressTrackerIcon, timeoutAfterMillis, alert, androidLockScreenVisibility,
- * androidLayout, androidExpandedLayout} and the timer
+ * androidSeparator, androidLayout, androidExpandedLayout} and the timer
  * ({@code timerStart} and/or {@code timerEnd}, seconds since 1970, or {@code timerPaused}, the
  * seconds a paused timer shows). On Android 16+ progress uses
  * {@link Notification.ProgressStyle} and promotion to a Live Update is
@@ -1840,7 +1840,14 @@ public final class LiveUpdatesBridge {
     // A bar made from the time of a countdown with a start would stop where
     // it is: none, as in the ended content.
     if (copy.extras.getBoolean(EXTRA_TIMER_PROGRESS, false)) {
-      if (template != null && template.endsWith("ProgressStyle")) b.setStyle(null);
+      if (template != null && template.endsWith("ProgressStyle")) {
+        // The text wraps when expanded, as without a progress style.
+        CharSequence text = copy.extras.getCharSequence(Notification.EXTRA_TEXT);
+        b.setStyle(
+            text == null || text.length() == 0
+                ? null
+                : new Notification.BigTextStyle().bigText(text));
+      }
       b.setProgress(0, 0, false);
     }
     requestPromotedOngoing(b, false);
@@ -3313,6 +3320,7 @@ public final class LiveUpdatesBridge {
     String mode = androidMode(content);
     boolean metrics = false;
     boolean styled = false;
+    boolean progressStyled = false;
     if (custom != null) {
       LiveUpdatesCustomLayout.apply(b, custom);
     } else if (Build.VERSION.SDK_INT >= 36 && !"classic".equals(mode)) {
@@ -3328,6 +3336,7 @@ public final class LiveUpdatesBridge {
         b.setShortCriticalText(pausedTimerText(paused));
       }
       if (!metrics && (hasProgress || stepCount >= 2)) {
+        progressStyled = true;
         b.setStyle(
             progressStyle(
                 c, content, hasProgress ? fraction : (double) currentStep / (stepCount - 1)));
@@ -3341,42 +3350,51 @@ public final class LiveUpdatesBridge {
       b.setProgress(stepCount - 1, currentStep, false);
     }
     // The body, the caption and the steps, journey and (unless MetricStyle
-    // shows them) metrics as text: the first available is the content text.
-    // The others are the sub text on Android 16+ (liveUpdate, ongoing),
-    // except a caption after a body: Android shows the sub text above the
-    // content text (in the header, or the title line), while iOS shows
-    // the caption below the body, so there the caption follows the body in
-    // the content text (on one line; a long body can cut it off). MetricStyle
-    // shows no content text, so with it the caption is the sub text. The
-    // regular notification (classic, Android 15 and earlier) squeezes the sub
-    // text into the header, so there they become more lines of the expanded
-    // notification instead. A custom layout shows the caption in its own view.
+    // shows them) metrics as text, joined by the separator. On Android 16+
+    // (liveUpdate, ongoing) they are the content text, on the line below the
+    // title where iOS shows the body, the caption and the secondary row (the
+    // sub text would be above it, in the header or the title line, and cut
+    // off). The collapsed notification shows one line, so a long body can
+    // cut off what follows; the expanded notification shows more of it (it
+    // wraps the text without a progress style: BigTextStyle, which can be
+    // promoted). MetricStyle shows no content text, so with it all but the
+    // body are the sub text. The regular notification (classic, Android 15
+    // and earlier) squeezes the sub text into the header, so there they
+    // become more lines of the expanded notification instead. A custom
+    // layout shows each part in its own view.
     // A string only: a remote payload may send anything.
     Object captionValue = content.opt("caption");
     String caption =
         captionValue instanceof String && !((String) captionValue).isEmpty()
             ? clip((String) captionValue)
             : null;
-    String detail = custom != null ? null : detailText(content, !metrics);
-    List<String> lines = new ArrayList<>();
+    String separator = separator(content);
+    String detail = custom != null ? null : detailText(content, !metrics, separator);
+    List<CharSequence> lines = new ArrayList<>();
     boolean hasBody = body != null && !body.isEmpty();
-    if (hasBody) lines.add(body);
+    if (hasBody) lines.add(bodyText);
     if (caption != null) lines.add(caption);
     if (detail != null) lines.add(detail);
-    if (custom == null && styled && !metrics && hasBody && caption != null) {
-      b.setContentText(android.text.TextUtils.concat(bodyText, " · ", caption));
-      lines.remove(1);
-    }
-    if (custom == null && !hasBody && !lines.isEmpty()) b.setContentText(lines.get(0));
-    // MetricStyle shows no content text: without a body, the first line is
-    // the sub text too, or it would not show at all. It stays the content
-    // text for anything else that reads it, as the body does.
-    int firstSub = metrics && !hasBody ? 0 : 1;
-    if (custom == null && lines.size() > firstSub) {
-      if (styled) {
-        b.setSubText(android.text.TextUtils.join(" · ", lines.subList(firstSub, lines.size())));
-      } else {
-        b.setStyle(new Notification.BigTextStyle().bigText(android.text.TextUtils.join("\n", lines)));
+    if (custom == null && styled && !metrics) {
+      if (!lines.isEmpty()) {
+        CharSequence text = join(separator, lines);
+        b.setContentText(text);
+        if (!progressStyled) {
+          b.setStyle(new Notification.BigTextStyle().bigText(text));
+        }
+      }
+    } else if (custom == null) {
+      if (!hasBody && !lines.isEmpty()) b.setContentText(lines.get(0));
+      // MetricStyle shows no content text: without a body, the first line
+      // is the sub text too, or it would not show at all. It stays the
+      // content text for anything else that reads it, as the body does.
+      int firstSub = metrics && !hasBody ? 0 : 1;
+      if (lines.size() > firstSub) {
+        if (styled) {
+          b.setSubText(join(separator, lines.subList(firstSub, lines.size())));
+        } else {
+          b.setStyle(new Notification.BigTextStyle().bigText(join("\n", lines)));
+        }
       }
     }
     if (ended) {
@@ -3415,7 +3433,7 @@ public final class LiveUpdatesBridge {
   /** Keys of the full content that the public version keeps (the rest may be private). */
   private static final String[] PUBLIC_KEYS = {
     "channelId", "channelName", "androidSmallIcon", "icon", "colorArgb", "androidMode",
-    "requestPromotion", "route",
+    "requestPromotion", "route", "androidSeparator",
   };
 
   private static final String[] PUBLIC_PROGRESS_KEYS = {
@@ -3461,7 +3479,7 @@ public final class LiveUpdatesBridge {
     }
   }
 
-  private static List<String> stepLabels(JSONObject steps) {
+  static List<String> stepLabels(JSONObject steps) {
     List<String> labels = new ArrayList<>();
     org.json.JSONArray a = steps.optJSONArray("labels");
     for (int i = 0; a != null && i < a.length() && labels.size() < MAX_STEPS; i++) {
@@ -3478,13 +3496,42 @@ public final class LiveUpdatesBridge {
   /** Length of each segment made from steps, so {@code progress} keeps its resolution. */
   private static final int STEP_SEGMENT_LENGTH = 100;
 
+  /** Parts joined by {@code separator}, keeping their styles. */
+  private static CharSequence join(String separator, List<CharSequence> parts) {
+    android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder();
+    for (CharSequence part : parts) {
+      if (text.length() > 0) text.append(separator);
+      text.append(part);
+    }
+    return text;
+  }
+
+  /** The separator a {@code content} without its own uses. */
+  static final String DEFAULT_SEPARATOR = " \u00b7 ";
+
+  /** Longest {@code androidSeparator} used. */
+  private static final int MAX_SEPARATOR = 10;
+
+  /**
+   * {@code androidSeparator} (AndroidLiveUpdateOptions.separator): a string of 1 to 10 UTF-16
+   * code units, else the default " · ".
+   */
+  static String separator(JSONObject content) {
+    Object value = content.opt("androidSeparator");
+    return value instanceof String
+            && !((String) value).isEmpty()
+            && ((String) value).length() <= MAX_SEPARATOR
+        ? (String) value
+        : DEFAULT_SEPARATOR;
+  }
+
   /**
    * The time of a paused timer ("12:34", which has no chronometer), "2/4 Preparing", "From → To"
    * and, with {@code withMetrics}, "Label: value unit" for numbers and text (timers are left to
-   * the chronometer), joined with " · ". Null when there is nothing to show.
+   * the chronometer), joined with {@code separator}. Null when there is nothing to show.
    */
   @Nullable
-  static String detailText(JSONObject content, boolean withMetrics) {
+  static String detailText(JSONObject content, boolean withMetrics, String separator) {
     List<String> parts = new ArrayList<>();
     long paused = pausedTimerMillis(content);
     if (paused >= 0) parts.add(pausedTimerText(paused));
@@ -3505,32 +3552,50 @@ public final class LiveUpdatesBridge {
     org.json.JSONArray metrics = withMetrics ? content.optJSONArray("metrics") : null;
     for (int i = 0; metrics != null && i < metrics.length() && i < 3; i++) {
       JSONObject m = metrics.optJSONObject(i);
-      if (m == null) continue;
-      Object value = m.opt("value");
-      String type = m.optString("type");
-      String text;
-      if ("integer".equals(type) && value instanceof Number) {
-        text = String.valueOf(((Number) value).longValue());
-      } else if ("decimal".equals(type) && value instanceof Number) {
-        double d = ((Number) value).doubleValue();
-        if (Double.isNaN(d) || Double.isInfinite(d)) continue;
-        int digits = Math.max(0, Math.min(m.optInt("fractionDigits", 1), 6));
-        java.text.NumberFormat f = java.text.NumberFormat.getNumberInstance();
-        f.setMaximumFractionDigits(digits);
-        text = f.format(d);
-      } else if ("text".equals(type) && value instanceof String) {
-        text = clip((String) value);
-      } else {
-        continue;
-      }
-      String unit = optString(m, "unit");
-      parts.add(clip(m.optString("label")) + ": " + text + (unit == null ? "" : " " + clip(unit)));
+      String text = m == null ? null : metricText(m);
+      if (text == null) continue;
+      parts.add(clip(m.optString("label")) + ": " + text);
     }
     if (parts.isEmpty()) return null;
-    return android.text.TextUtils.join(" · ", parts);
+    return android.text.TextUtils.join(separator, parts);
   }
 
-  private static String clip(String text) {
+  /**
+   * The value of metric {@code m} as text: a number or text with its unit ("4.2 km"), or the time
+   * of a paused timer or stopwatch ("12:34"); null for a running timer (which text cannot count)
+   * or a value of the wrong type.
+   */
+  @Nullable
+  static String metricText(JSONObject m) {
+    Object value = m.opt("value");
+    String type = m.optString("type");
+    if ("pausedTimer".equals(type) || "pausedStopwatch".equals(type)) {
+      if (!(value instanceof Number)) return null;
+      double ms = ((Number) value).doubleValue();
+      if (Double.isNaN(ms) || Double.isInfinite(ms) || ms >= 1e12) return null;
+      return pausedTimerText((long) Math.max(0, ms));
+    }
+    String text;
+    if ("integer".equals(type) && value instanceof Number) {
+      text = String.valueOf(((Number) value).longValue());
+    } else if ("decimal".equals(type) && value instanceof Number) {
+      double d = ((Number) value).doubleValue();
+      if (Double.isNaN(d) || Double.isInfinite(d)) return null;
+      int digits = Math.max(0, Math.min(m.optInt("fractionDigits", 1), 6));
+      java.text.NumberFormat f = java.text.NumberFormat.getNumberInstance();
+      f.setMaximumFractionDigits(digits);
+      text = f.format(d);
+    } else if ("text".equals(type) && value instanceof String) {
+      text = clip((String) value);
+    } else {
+      return null;
+    }
+    String unit = optString(m, "unit");
+    return text + (unit == null ? "" : " " + clip(unit));
+  }
+
+  /** {@code text} cut to the 80 UTF-16 code units the notification text uses of each part. */
+  static String clip(String text) {
     if (text.length() <= MAX_DETAIL_TEXT) return text;
     int end = MAX_DETAIL_TEXT;
     // Do not split a surrogate pair.

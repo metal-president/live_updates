@@ -54,17 +54,19 @@ final class LiveUpdateContent {
   /// one line (also in the expanded Dynamic Island with the standard and
   /// timer layouts, unless an [IosLiveUpdateOptions.secondaryRow] is shown
   /// there), and [IosIslandContent.caption] shows it in a small Dynamic
-  /// Island area. Android: the notification text is the first of the body,
-  /// the caption and the text made from [steps], [journey] and [metrics];
-  /// on Android 16+ (except [AndroidLiveUpdateMode.classic]) the others are
-  /// the sub text, which Android shows above the notification text, so a
-  /// caption there follows the body in the notification text instead
-  /// ("body · caption"), after the body as on iOS; a long body can cut it
-  /// off there. Android 17 `MetricStyle` shows no notification text, so
-  /// with it the caption is the sub text, also without a body (not shown
-  /// in the expanded notification when Android does not promote it).
-  /// Otherwise the others are more lines of the expanded notification. A
-  /// custom layout shows it in the `TextView` with the id
+  /// Island area. Android 16+ (except [AndroidLiveUpdateMode.classic]):
+  /// it follows the body in the notification text, below the title as on
+  /// iOS, and the text made from [steps], [journey] and [metrics] follows
+  /// it ("body · caption · 2/4 Preparing"), joined by
+  /// [AndroidLiveUpdateOptions.separator]. The collapsed notification shows
+  /// one line, so a long body can cut off the caption; expanded, the text
+  /// wraps (to fewer lines with a progress bar). Android 17 `MetricStyle`
+  /// shows no notification text, so with it the caption is the sub text,
+  /// also without a body (not shown in the expanded notification when
+  /// Android does not promote it). In classic mode and on Android 15 and
+  /// earlier, the notification text is the first of the body, the caption
+  /// and that text, and the others are more lines of the expanded
+  /// notification. A custom layout shows it in the `TextView` with the id
   /// `live_update_caption`. Android uses at most 80 characters of it in the
   /// notification text (as for the text made from steps and the journey).
   ///
@@ -148,8 +150,8 @@ final class LiveUpdateContent {
   /// used). iOS shows them with [IosLiveUpdateLayout.metrics]; Android 17
   /// (except [AndroidLiveUpdateMode.classic]) shows them with `MetricStyle`
   /// instead of the progress bar (and without the body); otherwise Android
-  /// adds the number and text metrics to the text (use [timer] for a
-  /// countdown there).
+  /// adds the number and text metrics, and the time of paused timers and
+  /// stopwatches, to the text (use [timer] for a running countdown there).
   ///
   /// Keep labels short: Android recommends 10 characters or fewer.
   final List<LiveUpdateMetric> metrics;
@@ -1508,7 +1510,12 @@ final class AndroidLiveUpdateOptions {
     this.removeAtEnd = false,
     this.removeAtCountdownEnd = true,
     this.customLayout,
+    this.separator = defaultSeparator,
   });
+
+  /// The [separator] used when none is given: a middle dot with a space on
+  /// each side.
+  static const defaultSeparator = ' \u00b7 ';
 
   /// The channel id used when none is given: [channelId] and
   /// `LiveUpdates.diagnose(androidChannelId:)` default to it.
@@ -1648,9 +1655,9 @@ final class AndroidLiveUpdateOptions {
   /// notification" in the README.
   ///
   /// Android never promotes a notification with a custom layout to a Live
-  /// Update, so it shows as a regular ongoing notification in every [mode]
-  /// (use [AndroidLiveUpdateMode.ongoing] to say so); progress styles,
-  /// metrics, the status bar chip and [shortCriticalText] are not used.
+  /// Update, so it shows as a regular ongoing notification in every [mode],
+  /// the default one included; progress styles, `MetricStyle`, the status
+  /// bar chip and [shortCriticalText] are not used.
   /// Android 12+ draws the layout inside the system's notification frame
   /// (with the app icon and name); for apps that target Android 12+, the
   /// custom content of the collapsed notification is at most 48 dp high.
@@ -1659,6 +1666,28 @@ final class AndroidLiveUpdateOptions {
   /// that cannot be found shows the system template, with a warning in the
   /// log.
   final AndroidCustomLayout? customLayout;
+
+  /// What Android puts between the parts of the notification text, such as
+  /// `' | '` (default [defaultSeparator], `' · '`).
+  ///
+  /// The parts are the body, [LiveUpdateContent.caption], and as text the
+  /// paused time of the timer, the steps ("2/4 Preparing"), the journey
+  /// ("From → To") and the metrics ("Label: value unit"). On Android 16+
+  /// (Live Update and ongoing modes) they follow each other in that order on
+  /// the line below the title, where iOS shows the body, the caption and the
+  /// secondary row ("On the way · Order #1234 · 2/4 Preparing"). The
+  /// collapsed notification shows one line, so a long body can cut off what
+  /// follows; expanded, the text wraps (to fewer lines with a progress
+  /// bar). Android 17 `MetricStyle` shows no notification text: the caption
+  /// and the rest are the sub text then, in the header line. In classic
+  /// mode and on Android 15 and earlier, the body and the caption are lines
+  /// of their own and the separator joins the rest. A custom layout shows
+  /// each part in its own view instead.
+  ///
+  /// At most 10 UTF-16 code units (an emoji counts as two or more); an
+  /// empty or longer one shows the default, and [LiveUpdateContent.check]
+  /// reports it ([LiveUpdateIssueCode.invalidSeparator]).
+  final String separator;
 
   @override
   bool operator ==(Object other) =>
@@ -1681,12 +1710,20 @@ final class AndroidLiveUpdateOptions {
       other.maxDuration == maxDuration &&
       other.removeAtEnd == removeAtEnd &&
       other.removeAtCountdownEnd == removeAtCountdownEnd &&
-      other.customLayout == customLayout;
+      other.customLayout == customLayout &&
+      other.separator == separator;
 
   @override
   int get hashCode => Object.hash(
     // Nested: Object.hash takes at most 20 values.
-    Object.hash(channelId, channelName, smallIcon, shortCriticalText, color),
+    Object.hash(
+      channelId,
+      channelName,
+      smallIcon,
+      shortCriticalText,
+      color,
+      separator,
+    ),
     when,
     showChronometer,
     mode,
@@ -1723,16 +1760,28 @@ final class AndroidLiveUpdateOptions {
 ///   countdown is over.
 /// * `live_update_image` (`ImageView`): [LiveUpdateContent.image]; hidden
 ///   without one.
+/// * `live_update_metric_0_label` to `live_update_metric_2_label` and
+///   `live_update_metric_0_value` to `live_update_metric_2_value`
+///   (`TextView`): the label and the value with its unit of the first three
+///   [LiveUpdateContent.metrics] by position; a paused timer or stopwatch
+///   shows its time. Hidden without that metric and for a running timer or
+///   stopwatch, which text cannot count.
+/// * `live_update_step_current` and `live_update_step_position`
+///   (`TextView`): the label of the current stage of
+///   [LiveUpdateContent.steps] and its position, such as "2/4"; hidden
+///   without two or more stages.
+/// * `live_update_journey_from`, `live_update_journey_to`,
+///   `live_update_journey_from_detail` and `live_update_journey_to_detail`
+///   (`TextView`): [LiveUpdateContent.journey]; hidden without one, the
+///   details also without their value.
 /// * `live_update_extra_<key>` (`TextView`): the value of
 ///   [LiveUpdateContent.extra] for `<key>`, made visible (keys starting
 ///   with `image_` are left out).
 /// * `live_update_extra_image_<key>` (`ImageView`): the picture of
 ///   [LiveUpdateContent.extraImages] for `<key>`, made visible.
 ///
-/// Metrics, steps and the journey are not filled in: pass what the layout
-/// should show in [LiveUpdateContent.extra]. Views of extra values keep
-/// what the layout defines while the content has no value for them, so
-/// give them `android:visibility="gone"`.
+/// Views of extra values keep what the layout defines while the content has
+/// no value for them, so give them `android:visibility="gone"`.
 ///
 /// Remote payloads can only use layouts whose name starts with
 /// `live_update_`.

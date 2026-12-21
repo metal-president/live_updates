@@ -8,7 +8,7 @@ APNs key uploaded to Firebase for iOS).
 ```dart
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:live_updates/live_updates.dart';
 import 'package:live_updates_fcm/live_updates_fcm.dart';
 
@@ -38,7 +38,12 @@ Future<void> main() async {
   );
   await FirebaseMessaging.instance.register();
 
-  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Ready')))));
+  runApp(
+    const Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(child: Text('Ready')),
+    ),
+  );
 }
 
 Future<void> sendToServer(Map<String, Object?> token) async {
@@ -56,10 +61,16 @@ The server then sends data messages such as:
     "data": {
       "live_updates_event": "update",
       "live_updates_id": "order-1234",
-      "live_updates_content": "{\"title\":\"Order #1234\",\"progress\":0.6}"
+      "live_updates_content": "{\"title\":\"Order #1234\",\"progress\":0.6}",
+      "live_updates_timestamp": "1893455400"
     }
   }
 }
 ```
 
-See the package README for the full message format and the iOS tokens.
+`live_updates_timestamp` is when your server sent the message, in seconds;
+with it, a message that arrives late does not replace a newer one. See the
+package [README](https://pub.dev/packages/live_updates_fcm) for the iOS
+tokens, and
+[Push payload format](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/push-format.md)
+for every key of the content.

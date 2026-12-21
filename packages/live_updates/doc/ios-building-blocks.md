@@ -60,7 +60,7 @@ generated layout file passes it.
 
 | Building block | What it shows |
 | --- | --- |
-| `LiveUpdatesTimerText(state:alignment:)` | The timer, counted by the system; `alignment` defaults to `.trailing`. |
+| `LiveUpdatesTimerText(state:alignment:digits:)` | The timer, counted by the system; `alignment` defaults to `.trailing`. `digits: true` counts a stopwatch in digits ("1:05") where the system might spell it out in a narrow space, such as the Dynamic Island. |
 | `LiveUpdatesProgressBar(state:circular:)` | The progress (or the time of a countdown with a start) as a bar, or as a ring with `circular: true`. |
 | `LiveUpdatesActionButtons(actions:activityID:background:foreground:border:borderWidth:)` | The buttons; pass `state.actions` and the colors of a `LiveUpdatesPalette`. |
 | `LiveUpdatesPhoto(name:circle:)` | A picture stored by the app (`state.image`, `state.extraImages["key"]`), or `nil` when there is none. |

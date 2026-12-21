@@ -256,8 +256,17 @@ layouts do.
   height (see [Platform limits](platform-limits.md)). Use the notification
   text appearances (such as
   `@android:style/TextAppearance.Material.Notification.Title`, as the
-  generated layouts do) and no background color. Images are scaled down to
-  at most 512 pixels in the layouts.
+  generated layouts do) and no background color.
+- **Text size:** text sizes in `sp` grow with the user's font size. Give
+  each `TextView` a line limit (`singleLine` or `maxLines`) and
+  `ellipsize="end"`, as the generated layouts do, so that a long text ends
+  with an ellipsis instead of being cut, and check the layout at the
+  largest font size.
+- **Pictures:** each picture counts toward the size of the notification
+  in every layout that shows it (collapsed and expanded), so keep
+  `extraImages` few and small. The layouts show a picture at most 512
+  pixels on its longest side: a larger `maxDimension` only makes the stored
+  file larger.
 - **Lock screen:** the public version made from `publicContent` keeps the
   system template.
 - **Ended and stale:** after `end`, and from `endAt` on, the layout shows

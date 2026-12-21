@@ -283,10 +283,11 @@ passing check does not promise that the system shows every update (the
 From 1.0.0 the package follows [semantic versioning](https://semver.org):
 breaking changes come only in a major version, and deprecated APIs stay
 until at least the next major version. APIs marked `@experimental` (Android
-custom layouts, Android 17 metrics and semantic colors) may change in a
-minor version. Raising the lowest Flutter, Dart, iOS or Android version is
-done in a minor version and noted in the CHANGELOG. Before 1.0.0, breaking
-changes come with a new minor version, never in a patch release. The
+custom layouts, how Android 17 shows metrics, and semantic colors) may change
+in a minor version. Raising the lowest Flutter, Dart, iOS or Android version
+is done in a minor version and noted in the CHANGELOG. Before 1.0.0, breaking
+changes come with a new minor version, never in a patch release, and a
+deprecated API may be removed in the next minor version. The
 details, including the push payload format and the generated widget files,
 are in [Stability](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/stability.md).
 

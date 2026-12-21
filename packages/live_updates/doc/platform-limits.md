@@ -155,6 +155,13 @@ differently.
   posts a new value ([source][android-progress-style]), so the bar of a
   countdown with a `start` shows how far the time was at the latest post;
   iOS fills it as time passes.
+- **Text with a progress bar:** a regular notification (classic mode, and
+  every mode on Android 15 and earlier) with a progress bar shows the bar
+  instead of the text line when collapsed, from Android 12; the text shows
+  when the notification is expanded. Android 7 to 11 show the text next to
+  the title. (`Notification.Builder.applyStandardTemplate` in
+  [Android 16][android-16-notification], [15][android-15-notification] and
+  [11][android-11-notification])
 - **Duration:** on Android 8.0 and later, a live update is removed 8 hours
   after it started by default, as on iOS, even if the app is not running; later updates do not
   reset it (`AndroidLiveUpdateOptions.maxDuration`; `null` for no limit).
@@ -191,6 +198,9 @@ differently.
 [android-timeout-after]: https://developer.android.com/reference/android/app/Notification.Builder#setTimeoutAfter(long)
 [android-chronometer]: https://developer.android.com/reference/android/app/Notification.Builder#setUsesChronometer(boolean)
 [android-progress-style]: https://developer.android.com/reference/android/app/Notification.ProgressStyle
+[android-16-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/app/Notification.java
+[android-15-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/core/java/android/app/Notification.java
+[android-11-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/core/java/android/app/Notification.java
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications

@@ -150,10 +150,11 @@ upward, oldest first.
   longer needed next to `customLayout` (a custom layout is an ongoing
   notification in every mode, without a warning), and
   `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated, as `check()`
-  no longer reports it, and will be removed in 0.9.0. Metrics, steps and the journey now fill views of
-  their own (`live_update_metric_0_value` and others, see
-  [Fill the Android layouts](custom-layouts.md#fill-the-android-layouts)), so a
-  layout can show them without passing them in `extra`.
+  no longer reports it, and will be removed in 0.9.0. Metrics, steps and
+  the journey now fill views of their own (`live_update_metric_0_value` and
+  others, see
+  [Fill the Android layouts](custom-layouts.md#fill-the-android-layouts)),
+  so a layout can show them without passing them in `extra`.
 - **Experimental APIs:** `AndroidCustomLayout`,
   `AndroidLiveUpdateOptions.customLayout`, `criticalMetric` and the
   semantic styles (`LiveUpdateSemanticStyle` and the `semanticStyle`

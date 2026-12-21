@@ -14,19 +14,24 @@ of your app would.
 
 | Recipe | iOS layout | What it shows | What it changes |
 | --- | --- | --- | --- |
-| [Delivery](../example/lib/recipes/delivery.dart) | `stepper` | the stages of the order, a countdown to the arrival | a new stage; "Delivered" with an alert |
+| [Delivery](../example/lib/recipes/delivery.dart) | `stepper` | the stages of the order; a countdown to the arrival in the Dynamic Island and on Android | a new stage; "Delivered" with an alert |
 | [Ride](../example/lib/recipes/ride.dart) | `journey` | pickup and destination, the vehicle in the caption, Call and Cancel buttons | the trip starts (alert) and goes on |
 | [Cooking timer](../example/lib/recipes/cooking_timer.dart) | `metrics` | the time left and the current step | Pause and Resume buttons |
 | [Parking](../example/lib/recipes/parking.dart) | `timer` | a large countdown to the end of the paid time | a button that adds 30 minutes |
 | [Workout](../example/lib/recipes/workout.dart) | `metrics` | time, distance, heart rate | more distance; Pause, Resume and Finish buttons |
-| [Match score](../example/lib/recipes/match_score.dart) | `metrics` | both scores, the period in the caption | a goal (alert), the next period |
+| [Match score](../example/lib/recipes/match_score.dart) | `metrics` | both scores, the period in the caption, the score in the Dynamic Island | a goal (alert), the next period |
 | [Train trip](../example/lib/recipes/train_trip.dart) | `journey` | the stations with their times, the platform and seat in the caption | departure, a delay, the arrival |
 
 ## What they have in common
 
 - **Let the system count.** Countdowns and stopwatches are a
   `LiveUpdateTimer` or a timer metric, so nothing is posted every second.
-  A paused timer is a `LiveUpdateMetric.pausedTimer` or `pausedStopwatch`.
+  A paused timer is `LiveUpdateTimer.paused`, or a
+  `LiveUpdateMetric.pausedTimer` or `pausedStopwatch` in the metrics.
+- **Show each value once.** Android shows the body next to the metrics,
+  so a body that repeats a metric shows it twice. For a short value in the
+  Dynamic Island only, use `extra` with `IosIslandContent.extra`, as the
+  match score does.
 - **Post only what changes.** A new stage, a new estimate or a goal is one
   call to `LiveUpdates.startOrUpdate` with the same key. Fewer updates
   also mean fewer pushes when a server sends them (see

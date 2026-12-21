@@ -322,6 +322,29 @@
   them than the one tapped). Run `dart run live_updates:create ios` again
   after updating (the generated widget files changed; they also show
   paused timers and the progress bar of a countdown with a start).
+- iOS: the generated widget sizes the timer in the compact Dynamic Island to
+  its digits, with room for the hours a stopwatch can reach, so long times
+  are no longer cut, and a stopwatch counts in digits there (new
+  `LiveUpdatesTimerText(digits:)`) instead of shortened words. Where iOS 27
+  makes the island narrow (such as in landscape), the timer gives way to the
+  progress ring, or to nothing without a progress. The minimal island, which
+  has no room for the digits, shows the progress ring or the icon for
+  `IosIslandContent.timer`. The expanded island leaves more room for the
+  stepper and journey layouts next to two buttons and keeps the stepper and
+  journey rows clear of its corners. VoiceOver reads each metric with its
+  label, the stepper as "Step 2 of 4" with the stage, the journey as one
+  element and the island icon as the title, and skips the Lock Screen
+  thumbnail. Run `dart run live_updates:create ios` again to update the
+  widget files.
+- Android: the notification text no longer repeats a paused
+  `LiveUpdateTimer` when a paused metric shows the same time. On Android
+  17, an update that ends after the app's process restarted keeps its
+  metrics when none of them runs.
+- **Behavior change (Android 15 and earlier, and classic mode):** the
+  collapsed notification shows the body, the caption and the text made from
+  the steps, journey and metrics on one line, joined by
+  `AndroidLiveUpdateOptions.separator`, as Android 16+ does; before, it
+  showed only the first of them. Expanded, each stays on a line of its own.
 - `LiveUpdatesPlatform` (for implementers of the platform interface):
   `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
   a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are
@@ -358,7 +381,12 @@
 - The example app's Samples screen has recipes (delivery, ride, cooking
   timer, parking, workout, match score, train trip), each built from the
   built-in layouts; their code is in `example/lib/recipes/`. The example
-  shows push tokens in debug builds only.
+  shows push tokens in debug builds only. Its accent color reads at 4.5:1
+  on black and on white, its custom layout keeps each text on one line,
+  and its main screen scrolls with the largest text sizes.
+- **Docs:** contrast guidance for accent colors (`doc/layouts.md`), and
+  for Android custom layouts the text size, line limits and the memory
+  that pictures take (`doc/custom-layouts.md`).
 
 ## 0.7.6
 

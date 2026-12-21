@@ -8,7 +8,9 @@ enum DeliveryStage { ordered, preparing, onTheWay, delivered }
 const _stageLabels = ['Ordered', 'Preparing', 'On the way', 'Delivered'];
 
 /// Delivery tracking: the stages of the order (iOS stepper layout, Android
-/// 16+ progress segments) and a countdown to the estimated arrival.
+/// 16+ progress segments) and a countdown to the estimated arrival (in the
+/// Dynamic Island and on Android; the stepper layout on the iOS Lock Screen
+/// shows the stages only).
 ///
 /// The countdown is counted by the system, so only a new stage or a new
 /// [eta] needs an update. [endAt] switches the update to "Should have
@@ -73,7 +75,8 @@ class DeliveryRecipe extends Recipe {
 
   @override
   String get description =>
-      'Stages and a countdown (stepper layout). Next: the next stage';
+      'Stages (stepper layout), with a countdown in the Dynamic Island and '
+      'on Android. Next: the next stage';
 
   @override
   LiveUpdateContent content() =>

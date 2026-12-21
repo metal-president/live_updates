@@ -5,6 +5,11 @@ import 'recipe.dart';
 /// A match score: both scores side by side (iOS metrics layout, Android 17
 /// `MetricStyle`) and the period in the caption.
 ///
+/// The metrics already show the scores, so there is no body (Android would
+/// show it next to them). The Dynamic Island shows the short score from
+/// [LiveUpdateContent.extra] instead, which only a custom layout shows on
+/// Android.
+///
 /// [goalBy] makes a sound with this post, for the update that reports a
 /// goal; other updates, such as a new period, stay silent. Scores usually
 /// come from a server: send this content in a push (see
@@ -21,8 +26,8 @@ LiveUpdateContent matchScoreContent({
   String? goalBy,
 }) => LiveUpdateContent(
   title: '$home vs $away',
-  body: '$homeScore - $awayScore',
   caption: period,
+  extra: {'score': '$homeScore - $awayScore'},
   icon: const LiveUpdateIcon.symbol('sportscourt.fill'),
   route: '/match',
   metrics: [
@@ -38,7 +43,7 @@ LiveUpdateContent matchScoreContent({
   ios: const IosLiveUpdateOptions(
     layout: IosLiveUpdateLayout.metrics,
     compactLeading: IosIslandContent.icon,
-    compactTrailing: IosIslandContent.body,
+    compactTrailing: IosIslandContent.extra('score'),
   ),
   android: const AndroidLiveUpdateOptions(
     smallIcon: LiveUpdateIcon.native('ic_stat_score'),

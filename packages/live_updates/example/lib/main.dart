@@ -137,9 +137,9 @@ class _ExamplePageState extends State<ExamplePage> {
     // Sound once more when the order is delivered.
     alert: _progress >= 1 ? const LiveUpdateAlert() : null,
     // Accent for progress, buttons and the timer on both platforms:
-    // readable on the dark Dynamic Island and on light and dark Lock Screen
-    // cards.
-    color: const Color(0xFF3D5AFE),
+    // a contrast of about 4.6:1 on black (the Dynamic Island and dark Lock
+    // Screen cards) and on white (light cards).
+    color: const Color(0xFF4466FE),
     // Data for the metrics, stepper and journey layouts, sent only with the
     // layout that shows it so each one can be compared. Android shows the
     // same data its own way: metrics (Android 17), stages as progress
@@ -366,7 +366,9 @@ class _ExamplePageState extends State<ExamplePage> {
         ),
       ],
     ),
-    body: Column(
+    // One scroll view, so that every control stays reachable with the
+    // largest text sizes; the newest log lines come right after them.
+    body: ListView(
       children: [
         Wrap(
           spacing: 8,
@@ -427,14 +429,7 @@ class _ExamplePageState extends State<ExamplePage> {
           onChanged: (v) => setState(() => _push = v),
         ),
         const Divider(),
-        Expanded(
-          child: ListView(
-            children: [
-              for (final l in _log)
-                ListTile(dense: true, title: SelectableText(l)),
-            ],
-          ),
-        ),
+        for (final l in _log) ListTile(dense: true, title: SelectableText(l)),
       ],
     ),
   );

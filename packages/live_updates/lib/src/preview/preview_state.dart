@@ -266,6 +266,15 @@ final class IosPreviewState {
     const ['timer'],
   );
 
+  /// `LiveUpdatesMinimal`: the minimal island has no room for the timer's
+  /// digits, so a timer shows the ring, else the icon
+  /// (`liveUpdatesNarrowTimer(minimal: true)`).
+  String? get minimalShown {
+    final shown = pick(minimal, const ['progress', 'icon']);
+    if (shown != 'timer') return shown;
+    return hasProgress ? 'progress' : 'icon';
+  }
+
   /// `liveUpdatesExpandedLeading`.
   String? get expandedLeadingShown =>
       expandedLeading == 'title' ? null : pick(expandedLeading, const []);
@@ -502,10 +511,11 @@ final class AndroidPreviewState {
   }
 
   /// Text lines: the body, the caption and the text made from steps,
-  /// journey and metrics. Android 16+ ([styled]) joins them in the content
-  /// text, below the title as on iOS (see [contentText]); otherwise the
-  /// first is the content text and the others are the sub text (with
-  /// `MetricStyle`) or more lines of the expanded notification.
+  /// journey and metrics. They are joined in the content text, below the
+  /// title as on iOS (see [contentText]); with `MetricStyle` the first is
+  /// the content text and the others are the sub text. Before Android 16
+  /// and in classic mode, the expanded notification shows each on a line of
+  /// its own.
   List<String> get lines => [
     if (content.body case final b? when b.isNotEmpty) b,
     if (content.caption case final c? when c.isNotEmpty) _clip(c),
@@ -519,18 +529,13 @@ final class AndroidPreviewState {
     _ => AndroidLiveUpdateOptions.defaultSeparator,
   };
 
-  /// Whether all [lines] are the content text: Android 16+ ([styled]) shows
-  /// the sub text above the content text, so they follow each other below
-  /// the title instead. Not with `MetricStyle`, which shows no content text.
-  bool get _joined => styled && !metricStyle && !_custom;
-
-  /// [lines] joined by [separator] on Android 16+, else the first of them;
-  /// `MetricStyle` shows none.
+  /// [lines] joined by [separator] (the first of them with a custom
+  /// layout); `MetricStyle` shows none.
   String? get contentText => metricStyle
       ? null
-      : _joined
-      ? (lines.isEmpty ? null : lines.join(separator))
-      : lines.firstOrNull;
+      : _custom
+      ? lines.firstOrNull
+      : (lines.isEmpty ? null : lines.join(separator));
 
   /// The sub text: with `MetricStyle`, which shows no content text, all of
   /// [lines] but the body; never with a custom layout.
@@ -584,9 +589,29 @@ final class AndroidPreviewState {
 
   /// The paused timer, "2/4 Preparing", "From → To" and metrics as text
   /// (paused timers with their time; running ones are left out).
+  ///
+  /// The paused timer is left out when one of the first three metrics is a
+  /// paused timer of the same time, unless `MetricStyle` shows the metrics
+  /// next to a running one (which the ended look may drop).
   String? get detail {
     if (_custom) return null;
-    final parts = <String>[?pausedTimer];
+    final running = content.metrics.any(
+      (m) =>
+          m.kind == LiveUpdateMetricKind.timer ||
+          m.kind == LiveUpdateMetricKind.stopwatch,
+    );
+    final inMetric =
+        (!metricStyle || !running) &&
+        content.metrics
+            .take(3)
+            .any(
+              (m) =>
+                  (m.kind == LiveUpdateMetricKind.pausedTimer ||
+                      m.kind == LiveUpdateMetricKind.pausedStopwatch) &&
+                  m.value is Duration &&
+                  formatElapsed(m.value as Duration) == pausedTimer,
+            );
+    final parts = <String>[if (!inMetric) ?pausedTimer];
     if (stepCount >= 2) {
       parts.add(
         '${currentStep + 1}/$stepCount ${_clip(content.steps!.labels[currentStep])}',

@@ -61,10 +61,6 @@ final List<Recipe> recipes = [
   TripRecipe(),
 ];
 
-/// Formats [d] as `m:ss`, such as `4:05`.
-String minutesSeconds(Duration d) =>
-    '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
-
 /// Formats [time] as `HH:mm` in local time.
 String hhmm(DateTime time) {
   final t = time.toLocal();

@@ -45,6 +45,29 @@ Future<void> _pump(
 
 void main() {
   group('iOS state', () {
+    test('the minimal island shows a timer as the ring or the icon', () {
+      IosPreviewState minimal({double? progress}) => IosPreviewState.of(
+        LiveUpdateContent(
+          title: 't',
+          progress: progress,
+          timer: LiveUpdateTimer.countdown(DateTime(2030)),
+          ios: const IosLiveUpdateOptions(minimal: IosIslandContent.timer),
+        ),
+      );
+      expect(minimal().minimalShown, 'icon');
+      expect(minimal(progress: 0.5).minimalShown, 'progress');
+      // Other choices stay as they are.
+      expect(
+        IosPreviewState.of(
+          const LiveUpdateContent(
+            title: 't',
+            ios: IosLiveUpdateOptions(minimal: IosIslandContent.title),
+          ),
+        ).minimalShown,
+        'title',
+      );
+    });
+
     test('layouts fall back to standard without their data', () {
       for (final layout in [
         IosLiveUpdateLayout.timer,
@@ -273,6 +296,55 @@ void main() {
       );
       expect(withBody.contentText, 'Paused · 12:34');
       expect(withBody.subText, isNull);
+    });
+
+    test('Android 15 and classic mode: one line collapsed', () {
+      const content = LiveUpdateContent(
+        title: 'Order',
+        body: 'On the way',
+        caption: 'Order #1234',
+      );
+      final old = AndroidPreviewState.of(content, version: 15);
+      expect(old.contentText, 'On the way · Order #1234');
+      expect(old.lines, ['On the way', 'Order #1234']);
+    });
+
+    test('Android: a paused metric of the same time is not repeated', () {
+      const left = Duration(minutes: 12, seconds: 34);
+      LiveUpdateContent paused(List<LiveUpdateMetric> metrics) =>
+          LiveUpdateContent(
+            title: 'Pasta',
+            body: 'Paused',
+            timer: LiveUpdateTimer.paused(left),
+            metrics: metrics,
+          );
+      final same = paused([LiveUpdateMetric.pausedTimer('Left', left)]);
+      expect(
+        AndroidPreviewState.of(same, version: 16).contentText,
+        'Paused · Left: 12:34',
+      );
+      // Android 17: MetricStyle shows it.
+      expect(AndroidPreviewState.of(same, version: 17).subText, isNull);
+      // A clock time that reads the same is another value.
+      expect(
+        AndroidPreviewState.of(
+          paused([LiveUpdateMetric.text('Arrives', '12:34')]),
+          version: 16,
+        ).contentText,
+        'Paused · 12:34 · Arrives: 12:34',
+      );
+      // With a running metric, MetricStyle goes when the update ends after
+      // a restart, so the text keeps the time.
+      expect(
+        AndroidPreviewState.of(
+          paused([
+            LiveUpdateMetric.pausedTimer('Left', left),
+            LiveUpdateMetric.stopwatch('Total', DateTime(2030)),
+          ]),
+          version: 17,
+        ).subText,
+        '12:34',
+      );
     });
   });
 

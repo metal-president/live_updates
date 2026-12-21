@@ -1349,6 +1349,48 @@ public class LiveUpdatesBridgeTest {
   }
 
   @Test
+  @Config(sdk = 37)
+  public void afterARestartTheEndedLookKeepsMetricsThatDoNotRun() throws Exception {
+    // Paused and fixed metrics stay, with the paused time that the text left to them.
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Pasta\",\"body\":\"Paused\",\"timerPaused\":754,\"metrics\":["
+                + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000},"
+                + "{\"label\":\"Step\",\"type\":\"integer\",\"value\":2}]}");
+    assertEquals(
+        "android.app.Notification$MetricStyle",
+        shown(id).extras.getString(Notification.EXTRA_TEMPLATE));
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.end(id, null, -1);
+    Notification n = shown(id);
+    assertFalse((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
+    assertEquals(
+        "android.app.Notification$MetricStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    // A running time metric would keep counting: no metric style.
+    id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Run\",\"metrics\":["
+                + "{\"label\":\"Time\",\"type\":\"stopwatch\",\"value\":1000}]}");
+    assertEquals(
+        "android.app.Notification$MetricStyle",
+        shown(id).extras.getString(Notification.EXTRA_TEMPLATE));
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.end(id, null, -1);
+    assertNull(shown(id).extras.getString(Notification.EXTRA_TEMPLATE));
+    // Also when it comes after a metric that MetricStyle rejects.
+    id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Run\",\"metrics\":["
+                + "{\"label\":\"A\",\"type\":\"integer\",\"value\":\"x\"},"
+                + "{\"label\":\"B\",\"type\":\"integer\",\"value\":1},"
+                + "{\"label\":\"C\",\"type\":\"text\",\"value\":\"c\"},"
+                + "{\"label\":\"Time\",\"type\":\"stopwatch\",\"value\":1000}]}");
+    LiveUpdatesBridge.forgetPostsInProcess(id);
+    LiveUpdatesBridge.end(id, null, -1);
+    assertNull(shown(id).extras.getString(Notification.EXTRA_TEMPLATE));
+  }
+
+  @Test
   public void thePublicVersionNeedsBothKeepFlagsForTheTimeBar() throws Exception {
     JSONObject content =
         new JSONObject("{\"title\":\"T\",\"timerStart\":1000,\"timerEnd\":4600,\"timerPaused\":null}");
@@ -1587,6 +1629,47 @@ public class LiveUpdatesBridgeTest {
             + "\"value\":754000},{\"label\":\"Run\",\"type\":\"pausedStopwatch\","
             + "\"value\":3661000},{\"label\":\"ETA\",\"type\":\"timer\",\"value\":1}]}");
     assertEquals("Left: 12:34 \u00b7 Run: 1:01:01", text(shown(id), Notification.EXTRA_TEXT));
+    // A paused timer whose time a metric shows is not repeated.
+    LiveUpdatesBridge.update(
+        id,
+        "{\"title\":\"Trip\",\"body\":\"Paused\",\"timerPaused\":754,\"metrics\":["
+            + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000}]}");
+    assertEquals("Paused \u00b7 Left: 12:34", text(shown(id), Notification.EXTRA_TEXT));
+    // Another time is shown.
+    LiveUpdatesBridge.update(
+        id,
+        "{\"title\":\"Trip\",\"timerPaused\":60,\"metrics\":["
+            + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000}]}");
+    assertEquals("01:00 \u00b7 Left: 12:34", text(shown(id), Notification.EXTRA_TEXT));
+    // Also when the metrics are shown by MetricStyle instead of the text.
+    JSONObject content =
+        new JSONObject(
+            "{\"title\":\"Trip\",\"timerPaused\":754,\"metrics\":["
+                + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000}]}");
+    assertNull(LiveUpdatesBridge.detailText(content, false, " \u00b7 "));
+    // Not next to a running metric: the ended look after a restart drops MetricStyle.
+    assertEquals(
+        "12:34",
+        LiveUpdatesBridge.detailText(
+            new JSONObject(
+                "{\"title\":\"Trip\",\"timerPaused\":754,\"metrics\":["
+                    + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000},"
+                    + "{\"label\":\"Total\",\"type\":\"stopwatch\",\"value\":1000}]}"),
+            false,
+            " \u00b7 "));
+    assertEquals(
+        "12:34",
+        LiveUpdatesBridge.detailText(
+            new JSONObject("{\"title\":\"Trip\",\"timerPaused\":754}"), false, " \u00b7 "));
+    // A clock time that reads the same is another value.
+    assertEquals(
+        "12:34 \u00b7 Arrives: 12:34",
+        LiveUpdatesBridge.detailText(
+            new JSONObject(
+                "{\"title\":\"Trip\",\"timerPaused\":754,\"metrics\":["
+                    + "{\"label\":\"Arrives\",\"type\":\"text\",\"value\":\"12:34\"}]}"),
+            true,
+            " \u00b7 "));
   }
 
   @Test
@@ -1951,7 +2034,10 @@ public class LiveUpdatesBridgeTest {
     Notification n = shown(id);
     // Not in the header, where it would be cut off.
     assertEquals(null, n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
-    assertEquals("On the way", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    // Collapsed, one line with every part; expanded, a line each.
+    assertEquals(
+        "On the way \u00b7 Shop \u2192 Home",
+        n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
     assertEquals(
         "On the way\nShop \u2192 Home",
         n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString());
@@ -2143,7 +2229,8 @@ public class LiveUpdatesBridgeTest {
                 "{\"title\":\"Order\",\"body\":\"On the way\",\"caption\":\"Order #1234\","
                     + "\"androidMode\":\"classic\",\"journey\":{\"from\":\"Shop\",\"to\":\"Home\"}}"));
     assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
-    assertEquals("On the way", text(n, Notification.EXTRA_TEXT));
+    assertEquals(
+        "On the way \u00b7 Order #1234 \u00b7 Shop \u2192 Home", text(n, Notification.EXTRA_TEXT));
     assertEquals(
         "On the way\nOrder #1234\nShop \u2192 Home", text(n, Notification.EXTRA_BIG_TEXT));
     // Body and caption: two lines.

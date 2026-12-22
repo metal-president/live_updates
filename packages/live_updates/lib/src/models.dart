@@ -746,7 +746,9 @@ final class LiveUpdateAction {
   /// Requires the device to be unlocked before a background press is
   /// handled (Lock Screen presses ask for Face ID / passcode). Use it for
   /// destructive actions such as cancelling an order. Android 12+ and iOS;
-  /// ignored for [opensApp] buttons, which always open the app.
+  /// on Android 11 and earlier, which cannot require it, the button can be
+  /// pressed without unlocking the device. Ignored for [opensApp] buttons,
+  /// which always open the app.
   final bool requiresUnlock;
 
   /// Icon of the button on both platforms. [iosIcon] and [androidIcon]

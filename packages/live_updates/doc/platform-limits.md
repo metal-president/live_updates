@@ -162,6 +162,11 @@ differently.
   the title. (`Notification.Builder.applyStandardTemplate` in
   [Android 16][android-16-notification], [15][android-15-notification] and
   [11][android-11-notification])
+- **Buttons that require unlocking:** `requiresUnlock` asks Android to send
+  the press only on an unlocked device, a setting that Android 12 (API 31)
+  added ([source][android-action-authentication]). On Android 11 and
+  earlier the button can be pressed on the lock screen without unlocking,
+  and the press is handled.
 - **Duration:** on Android 8.0 and later, a live update is removed 8 hours
   after it started by default, as on iOS, even if the app is not running; later updates do not
   reset it (`AndroidLiveUpdateOptions.maxDuration`; `null` for no limit).
@@ -198,6 +203,7 @@ differently.
 [android-timeout-after]: https://developer.android.com/reference/android/app/Notification.Builder#setTimeoutAfter(long)
 [android-chronometer]: https://developer.android.com/reference/android/app/Notification.Builder#setUsesChronometer(boolean)
 [android-progress-style]: https://developer.android.com/reference/android/app/Notification.ProgressStyle
+[android-action-authentication]: https://developer.android.com/reference/android/app/Notification.Action.Builder#setAuthenticationRequired(boolean)
 [android-16-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/app/Notification.java
 [android-15-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/core/java/android/app/Notification.java
 [android-11-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/core/java/android/app/Notification.java

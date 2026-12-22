@@ -51,6 +51,12 @@ Every release of the packages in this repository follows these steps.
    the changelogs, open a PR and wait for all CI jobs to pass, then
    squash-merge.
    <!-- repo-specific: release-pr -->
+   Check that the constraint of `live_updates_fcm` on `live_updates`
+   (`^0.x.0`) includes the new version: tests in the workspace do not show
+   it. Check that each changelog has the version as its heading, that the
+   fcm changelog says which live_updates version it needs, and that
+   `doc/upgrading.md` has a section for the version with every change that
+   needs a change in apps.
    A release PR changes `pubspec.yaml`, so every CI job runs in full. The CI
    jobs are listed in [development.md](development.md#pull-requests-and-ci).
    Also start the Integration tests workflow by hand on the release branch

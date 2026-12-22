@@ -625,7 +625,7 @@ abstract final class LiveUpdates {
     } on Object catch (error) {
       // A missing key must not drop the update from the stream.
       debugPrint(
-        'live_updates: the key of ${logId(id)} could not be read ($error); calls '
+        'live_updates: the key of ${logId(id)} could not be read (${logError(error)}); calls '
         'through this LiveUpdate are not ordered with calls made with its '
         'key.',
       );

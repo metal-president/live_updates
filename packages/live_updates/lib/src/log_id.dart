@@ -17,3 +17,16 @@ String logId(String id) {
   final digest = Hmac(sha256, _key).convert(utf8.encode(id));
   return '#${digest.toString().substring(0, 8)}';
 }
+
+/// [error] as a log line shows it: only its type in release builds, where
+/// the logs of a device can be read, since its text can hold the app's data
+/// (a key, a route, a server's answer); its text in debug builds.
+/// [withText] overrides the build mode, for tests.
+String logError(Object error, {bool? withText}) {
+  var text = withText ?? false;
+  assert(() {
+    text = withText ?? true;
+    return true;
+  }());
+  return text ? '$error' : '${error.runtimeType}';
+}

@@ -84,6 +84,16 @@ upward, oldest first.
 - **Calls to one live update** run in the order they are made (see
   [Calls in order](usage.md#calls-in-order)): a call waits until the
   earlier calls to that update, and an `endAll` made before it, are done.
+- **Images:** preparing the images of one call takes at most 8 seconds;
+  a slower download fails the call. An image that cannot be read,
+  downloaded or decoded fails it with a `LiveUpdateException`: code that
+  caught `SocketException`, `FileSystemException` or other errors of the
+  file system, the connection or the decoder catches
+  `LiveUpdateException` instead.
+- **Background action handler:** a press whose handler had not returned
+  when its run stopped comes again in a later run (at most three runs).
+  Tell presses apart by `event.id`, and check `event.pressedAt` before
+  acting on one that may be out of date.
 - **Alerts:** replace `IosLiveUpdateOptions(alert: IosAlert(title: t,
   body: b, sound: s))` with `LiveUpdateContent(alert: LiveUpdateAlert(title:
   t, body: b, iosSound: s))`, and `AndroidLiveUpdateOptions(alert: true)`
@@ -110,6 +120,15 @@ upward, oldest first.
   `findScheduled` and `cancelScheduled` throw an `ArgumentError` for an
   empty key. Give every update a key that is not empty, such as
   `'order-$id'`; a `LiveUpdateAction` needs an id that is not empty too.
+- **Android remote `end`** no longer forgets that the user dismissed the
+  key, as on iOS: `startOrUpdate` with that key still shows nothing
+  afterwards (a remote `start` shows it again).
+- **Android remote messages that cannot be applied:**
+  `LiveUpdates.handleRemotePayload` throws a `LiveUpdateException` for a
+  message with `live_updates_event` that it cannot apply, instead of
+  returning `false`. Wrap a direct call, such as in a background message
+  handler, in `try`; `LiveUpdatesFcm.listen` passes the error to its
+  `onError`.
 - **Android remote messages (optional):** send `live_updates_timestamp`
   (seconds) with each message so that late ones are dropped (see
   [Remote updates](remote-updates.md)).

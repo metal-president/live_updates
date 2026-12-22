@@ -1,5 +1,6 @@
-## Unreleased
+## 0.8.0
 
+- Requires live_updates 0.8.0.
 - **Breaking:** `LiveUpdatesFcm.tokens()` gives `LiveUpdateToken`s of
   live_updates (`LiveUpdateToken`, `LiveUpdateTokenType`) instead of this
   package's `LiveUpdatesToken` and `LiveUpdatesTokenType`, which are

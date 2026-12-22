@@ -117,12 +117,16 @@ declares, and which of them you can remove, are listed in
 ### Start, update and end
 
 ```dart
+import 'package:flutter/foundation.dart';
 import 'package:live_updates/live_updates.dart';
 
 Future<void> trackOrder() async {
   if (!await LiveUpdates.requestPermission()) return;
 
-  final update = await LiveUpdates.start(
+  // One live update per key: after an app restart or a second tap, the
+  // same order updates the one shown instead of showing another.
+  final update = await LiveUpdates.startOrUpdate(
+    'order-1234',
     const LiveUpdateContent(
       title: 'Order #1234',
       body: 'Preparing',
@@ -131,13 +135,14 @@ Future<void> trackOrder() async {
       android: AndroidLiveUpdateOptions(shortCriticalText: '10 min'),
     ),
   );
+  if (update == null) return; // the user dismissed this key: nothing shows
 
   await update.update(
     const LiveUpdateContent(title: 'Order #1234', body: 'On the way', progress: 0.6),
   );
 
   // Lifecycle: stale (at endAt), ended, dismissed (e.g. swiped away).
-  update.states.listen((state) => print(state));
+  update.states.listen((state) => debugPrint('$state'));
 
   // The last content stays for 5 minutes: on the iOS Lock Screen, and on
   // Android as a regular notification the user can swipe away. Without
@@ -145,6 +150,9 @@ Future<void> trackOrder() async {
   await update.end(dismissAfter: const Duration(minutes: 5));
 }
 ```
+
+`LiveUpdates.start` shows a live update without a key, for one that the app
+shows once and never needs to find again.
 
 `LiveUpdates.start`, `startOrUpdate` and `schedule`, `LiveUpdate.update` and
 `ScheduledLiveUpdate.reschedule` throw a `LiveUpdateException` when the
@@ -166,7 +174,10 @@ reason a default branch.
 
 ```dart
 try {
-  await LiveUpdates.start(const LiveUpdateContent(title: 'Order #1234'));
+  await LiveUpdates.startOrUpdate(
+    'order-1234',
+    const LiveUpdateContent(title: 'Order #1234'),
+  );
 } on LiveUpdateException catch (e) {
   if (e.reason != LiveUpdateFailure.disabled) rethrow;
   await LiveUpdates.openSettings(); // check again when the app resumes

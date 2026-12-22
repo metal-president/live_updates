@@ -11,6 +11,35 @@ void main() {
     expect(example.readAsStringSync(), plugin.readAsStringSync());
   });
 
+  test('views that VoiceOver reads hide while content is hidden', () {
+    // Under redaction VoiceOver must not read the values of a view the
+    // system draws as placeholders (the public content is drawn unredacted,
+    // where the redaction reasons are empty).
+    final source = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    final structs = RegExp(
+      r'^(?:private )?struct (\w+)[^\n]*\{\n(.*?)^\}\n',
+      multiLine: true,
+      dotAll: true,
+    ).allMatches(source);
+    final unhidden = [
+      for (final m in structs)
+        if (RegExp(r'\.accessibility(Element|Label|Value)\(').hasMatch(m[2]!) &&
+            !RegExp(r'\.accessibilityHidden\([^)]*!redactionReasons\.isEmpty\)')
+                .hasMatch(m[2]!))
+          m[1],
+    ];
+    expect(unhidden, isEmpty);
+    expect(
+      [for (final m in structs) m[1]],
+      containsAll([
+        'LiveUpdatesMetricsRow',
+        'LiveUpdatesJourneyRow',
+        'LiveUpdatesProgressBar',
+      ]),
+    );
+  });
+
   test('widget templates use the name placeholder', () {
     final dir = Directory('lib/src/cli/ios_widget');
     for (final f in [

@@ -136,7 +136,7 @@ can match it with the `live_updates_id` it sends to Android. A new
 subscription first receives the tokens already known.
 
 On iOS, Live Activity pushes count toward a per-hour budget; see
-[Platform limits](https://pub.dev/packages/live_updates#platform-limits)
+[Platform limits](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/platform-limits.md)
 for `apns-priority` and frequent updates.
 
 Tokens allow pushing to the device: send them over an authenticated
@@ -170,9 +170,9 @@ shows complete messages for both platforms. For Android, send a data message
 | --- | --- |
 | `live_updates_event` | `start`, `update` or `end` |
 | `live_updates_id` | Your id; later messages with the same id update the same notification |
-| `live_updates_content` | JSON string with the keys of `LiveUpdateContent` (`title`, `body`, `progress`, `timerEnd`, `actions`, `publicContent`, ...) and Android options (including `androidLayout` / `androidExpandedLayout` and `extra` for [custom layouts](https://pub.dev/packages/live_updates#customizing-the-android-notification)) |
+| `live_updates_content` | JSON string with the keys of `LiveUpdateContent` (`title`, `body`, `progress`, `timerEnd`, `actions`, `publicContent`, ...) and Android options (including `androidLayout` / `androidExpandedLayout` and `extra` for [custom layouts](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/custom-layouts.md#customizing-the-android-notification)) |
 | `live_updates_dismiss_after` | Optional, seconds to keep the final content on `end` (at most and by default 4 hours, like `dismissAfter` of `LiveUpdate.end`) |
-| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds (not milliseconds). Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id ([details](https://pub.dev/packages/live_updates#remote-updates)) |
+| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds (not milliseconds). Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id ([details](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/remote-updates.md#android)) |
 
 High priority lets the message wake the device, but Firebase Cloud
 Messaging can lower the priority of an app's later messages when high

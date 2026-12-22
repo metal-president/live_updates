@@ -26,7 +26,8 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   String get missingImageDirectoryHint =>
       'Images need an App Group shared with the widget extension. Run '
       '`dart run live_updates:create ios` and enable the App Group '
-      'capability for Runner and the widget (see the README).';
+      'capability for Runner and the widget (see '
+      'https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md).';
 
   @override
   bool get storesIconAssets => true;

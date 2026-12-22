@@ -25,6 +25,9 @@
   or `live_updates_content` that is missing or not a JSON object), which
   changes nothing; `listen` passes the error to its `onError`. Before, most
   of these returned `false` (handled by live_updates).
+- Docs: the example uses only `package:flutter/widgets.dart`, sends
+  `live_updates_timestamp`, and is checked by CI. Links point to the new
+  guides of live_updates, such as `doc/push-format.md`.
 
 ## 0.7.0
 

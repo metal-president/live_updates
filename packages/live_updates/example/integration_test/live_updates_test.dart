@@ -202,6 +202,7 @@ void main() {
     if (!await LiveUpdates.isSupported()) return;
     const android = AndroidLiveUpdateOptions(
       mode: AndroidLiveUpdateMode.ongoing,
+      // ignore: experimental_member_use
       customLayout: AndroidCustomLayout(
         'live_update_custom',
         expanded: 'live_update_custom_expanded',
@@ -232,6 +233,7 @@ void main() {
         title: 'Custom',
         android: AndroidLiveUpdateOptions(
           mode: AndroidLiveUpdateMode.ongoing,
+          // ignore: experimental_member_use
           customLayout: AndroidCustomLayout('live_update_missing'),
         ),
       ),

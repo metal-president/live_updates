@@ -36,7 +36,8 @@ with the steps below.
 ### Steps
 
 1. Run the example in debug (APNs sandbox) and turn on **Request push token**.
-2. The log shows `push-to-start: <hex>` shortly after launch.
+2. The log shows `[live_updates] pushToStart token: <hex>` shortly after
+   launch (the example shows token values in debug builds only).
 3. Start an activity remotely:
 
    ```bash
@@ -44,16 +45,17 @@ with the steps below.
    dart run tool/send_push.dart apns --sandbox \
      --team-id <TEAM_ID> --key-id <KEY_ID> --key AuthKey_<KEY_ID>.p8 \
      --bundle-id com.t-tech-app.liveUpdatesExample \
-     --token <push-to-start token> --event start \
+     --token <push-to-start token> --event start --activity-key order-1 \
      --alert-title "Order placed" \
      --content '{"title":"Order #1","body":"Preparing","progress":0.1,"route":"/orders/1"}'
    ```
 
    Expect `HTTP 200` and a Live Activity on the Lock Screen / Dynamic Island.
-   Add `"key"` to the `attributes` (the sender sends `{}`; edit `_aps` to
-   include it) to find the activity later with `LiveUpdates.find`.
+   `--activity-key` sets the key that `LiveUpdates.find` uses (without it,
+   the activity has no key).
 4. Back in the app, tap **Active** to see the remotely started activity, or
-   start one with **Start**; the log shows `push token: <hex>`.
+   start one with **Start**; the log shows
+   `[live_updates] activity token <key>: <hex>`.
 5. Update and end it with the per-activity token:
 
    ```bash
@@ -75,13 +77,19 @@ with the steps below.
      --event update --content '{"title":"Order #1","body":"On the way","timerEnd":'"$ETA"'}'
    ```
 
-6. Tap the activity: the app opens and logs `tap: /orders/1`.
+6. Tap the activity: the app opens and logs `[live_updates] tap: order-1 /orders/1`
+   (the key, or the id when there is none, then the route).
 
-Tap handling alone can be checked on a simulator without APNs:
+Tap handling alone can be checked on a simulator without APNs. Start a live
+update in the example, tap **Active** to log its id, and open the URL the
+widget sends for a tap:
 
 ```bash
-xcrun simctl openurl booted "liveupdates-com.t-tech-app.liveUpdatesExample://tap?route=%2Forders%2F42"
+xcrun simctl openurl booted "liveupdates-com.t-tech-app.liveUpdatesExample://tap?activity=<id>"
 ```
+
+The plugin delivers a tap only for an activity that is shown, with that
+activity's own route, so a URL with an unknown id does nothing.
 
 ### Troubleshooting
 

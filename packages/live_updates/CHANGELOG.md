@@ -292,7 +292,8 @@
 - A custom layout with the default `AndroidLiveUpdateMode.liveUpdate` no
   longer logs a warning, and `check()` no longer reports it: a custom
   layout is an ongoing notification in every mode.
-  `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated.
+  `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated and will be
+  removed in 0.9.0.
 - **Behavior change (iOS pushes):** a push whose `content-state` has no
   `tintArgb` takes the accent color from `colorArgb`, the shared color
   that Android reads, once `dart run live_updates:create ios` updated the
@@ -313,8 +314,8 @@
   in their doc comment.
 - **Upgrade note (iOS):** layout version 3. Taps on updates without a
   `route` reach `onTap` once the layout file passes the activity id to the
-  tap URL (both `.widgetURL` lines; see "Upgrading the layout file" in the
-  README). Until then, also while one line still passes the older URL,
+  tap URL (both `.widgetURL` lines; see "Upgrading the layout file" in
+  `doc/ios-setup.md`). Until then, also while one line still passes the older URL,
   such taps are not reported, and `diagnose()` warns about it; taps on
   updates with a route keep working, with the id and key of the update that
   shows that route (when several show the same route, possibly another of
@@ -337,6 +338,27 @@
   `forgetDismissed` (the recorded calls are listed in `doc/testing.md`).
   `schedule` with `LiveUpdatePush.channel` throws `unsupported`, as the
   plugin does.
+- **Docs:** the README is shorter: requirements, setup, a quick start,
+  `diagnose()` and a guide to the new `doc/` files, which hold the rest:
+  iOS and Android setup, using live updates, layouts, custom layouts,
+  previews and checks, remote updates, platform guidelines and limits.
+  New guides: `doc/stability.md` (what stays stable, from 1.0.0 semantic
+  versioning), `doc/push-format.md` (every key and value of a push, with
+  units, defaults and the first version that reads it), `doc/migrating.md`
+  (from Live Activity code of your own) and `doc/recipes.md`. Messages of
+  `create ios`, `diagnose()` and the Android log point to these files.
+- Android custom layouts (`AndroidCustomLayout`,
+  `AndroidLiveUpdateOptions.customLayout`), `criticalMetric` and the
+  semantic styles (`LiveUpdateSemanticStyle` and the `semanticStyle`
+  options) are marked `@experimental`: they may change in a minor version.
+  **Upgrade note:** the analyzer reports their use with the
+  `experimental_member_use` warning, which fails `flutter analyze`; add
+  `// ignore: experimental_member_use` or turn the warning off
+  (`doc/upgrading.md`).
+- The example app's Samples screen has recipes (delivery, ride, cooking
+  timer, parking, workout, match score, train trip), each built from the
+  built-in layouts; their code is in `example/lib/recipes/`. The example
+  shows push tokens in debug builds only.
 
 ## 0.7.6
 

@@ -400,8 +400,8 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                       '$layoutMisses '
                       '(nothing else changes; ignore this if the app does not '
                       'need it).',
-                  'Make the changes in "Upgrading the layout file" in the '
-                      'README, then run `dart run live_updates:create ios` '
+                  'Make the changes in "Upgrading the layout file" '
+                      '(https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#upgrading-the-layout-file), then run `dart run live_updates:create ios` '
                       'again and rebuild. Or pass --force to write the file '
                       'again, which drops your edits.',
                 )
@@ -748,7 +748,7 @@ LiveUpdateDiagnostics androidDiagnostics(
       _na,
       'SCHEDULE_EXACT_ALARM is not declared; scheduled live updates appear '
       'within AndroidScheduleOptions.window and endedContent within 10 '
-      'minutes.',
+      'minutes, or later while the device is in Doze.',
     );
   } else if (facts['canScheduleExactly'] == true) {
     add(
@@ -762,7 +762,7 @@ LiveUpdateDiagnostics androidDiagnostics(
       _warning,
       'The user has not allowed exact alarms; scheduled live updates appear '
           'within AndroidScheduleOptions.window and endedContent within 10 '
-          'minutes.',
+          'minutes, or later while the device is in Doze.',
       'Offer LiveUpdates.openExactAlarmSettings().',
     );
   }

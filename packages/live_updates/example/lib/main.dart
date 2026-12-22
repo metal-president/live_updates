@@ -1,6 +1,10 @@
+// The example uses experimental APIs (Android custom layouts, semantic
+// colors), which may change in a minor version: see doc/stability.md.
+// ignore_for_file: experimental_member_use
+
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kDebugMode;
 import 'package:live_updates/live_updates.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -77,10 +81,15 @@ class _ExamplePageState extends State<ExamplePage> {
         }),
       )
       // Every iOS push token (push-to-start and per update), from the
-      // app's start: the ones to register with your server.
+      // app's start: the ones to register with your server. This test app
+      // shows them in debug builds only, to send test pushes; a real app
+      // sends them to its server and never logs or shows them.
       ..add(
         LiveUpdates.tokens.listen(
-          (t) => _add('${t.type.name} token ${t.key ?? ''}: ${t.value}'),
+          (t) => _add(
+            '${t.type.name} token${t.key == null ? '' : ' ${t.key}'}: '
+            '${kDebugMode ? t.value : '(shown in debug builds only)'}',
+          ),
         ),
       )
       // Also reports scheduled and remote starts.
@@ -142,6 +151,7 @@ class _ExamplePageState extends State<ExamplePage> {
           'Distance',
           (1 - _progress) * 4,
           unit: 'km',
+          // Semantic colors are experimental (see doc/stability.md).
           semanticStyle: _progress >= 1
               ? LiveUpdateSemanticStyle.safe
               : LiveUpdateSemanticStyle.info,
@@ -230,6 +240,7 @@ class _ExamplePageState extends State<ExamplePage> {
       mode: _customLayout ? AndroidLiveUpdateMode.ongoing : _mode,
       // res/layout/live_update_delivery*.xml, made from the layouts that
       // `dart run live_updates:create android` writes.
+      // Android custom layouts are experimental (see doc/stability.md).
       customLayout: _customLayout
           ? const AndroidCustomLayout(
               'live_update_delivery',

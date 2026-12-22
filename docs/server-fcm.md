@@ -37,10 +37,11 @@ On the server:
 
 ## One content JSON
 
-Build the content once. Keys are those of `LiveUpdateContent` (see the
-package README): `title`, `body`, `caption`, `progress`, `route`,
+Build the content once. Keys are those of `LiveUpdateContent` (every key,
+its type and default are in
+[Push payload format](../packages/live_updates/doc/push-format.md)): `title`, `body`, `caption`, `progress`, `route`,
 `imageShape` (`"circle"` cuts the image to a circle, and on iOS picture
-icons too; see "Images" in the package README), `timerEnd` /
+icons too; see [Images](../packages/live_updates/doc/usage.md#images)), `timerEnd` /
 `timerStart` (seconds since 1970; both for a countdown whose progress bar
 covers that time), `timerPaused` (the seconds a paused timer shows),
 `metrics`, `steps`, `journey`, `actions`,
@@ -53,7 +54,7 @@ sensitive content: `{"title": ..., "body": ..., "keepProgress": true,
 parts of the notification text, `" · "` by default),
 `"androidLockScreenVisibility": "secret"` or `androidLayout` / `androidExpandedLayout` (a custom layout of
 the app, which shows `extra` values, metrics, steps and the journey; see
-"Customizing the Android notification" in the package README), and the iOS options `layout` /
+[Customizing the Android notification](../packages/live_updates/doc/custom-layouts.md#customizing-the-android-notification)), and the iOS options `layout` /
 `compactLeading` / `compactTrailing` / `minimal` / `expandedLeading` /
 `expandedTrailing` /
 `lockScreenTrailing` / `secondaryRow` / `showThumbnail` / `bodyMaxLines` /
@@ -82,7 +83,7 @@ asset catalog image of the widget on iOS), `asset` (a Flutter asset; on iOS
 only one the app stored with `LiveUpdates.preloadIcons`) or `symbol` (an SF
 Symbols name, iOS only). An object with several of these keys uses the
 first of `native`, `asset`, `symbol`. An icon that cannot be shown falls back
-to the platform default (see Icons in the package README).
+to the platform default (see [Icons](../packages/live_updates/doc/usage.md#icons)).
 
 | Key | Dart | Platform |
 | --- | --- | --- |

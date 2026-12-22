@@ -3,7 +3,7 @@
 What to change when you move to a new version. Breaking changes come with a
 new minor version. If your app supports iOS, also run
 `dart run live_updates:create ios` again after every update (see
-[Upgrading](../README.md#upgrading) in the README): it keeps your layout
+[Upgrading](ios-setup.md#upgrading) in the iOS setup): it keeps your layout
 file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
@@ -82,7 +82,7 @@ upward, oldest first.
   the new reason `LiveUpdateFailure.ended` instead of `other`. A `switch`
   on the reason needs a case or a default branch for it.
 - **Calls to one live update** run in the order they are made (see
-  [Calls in order](../README.md#calls-in-order)): a call waits until the
+  [Calls in order](usage.md#calls-in-order)): a call waits until the
   earlier calls to that update, and an `endAll` made before it, are done.
 - **Alerts:** replace `IosLiveUpdateOptions(alert: IosAlert(title: t,
   body: b, sound: s))` with `LiveUpdateContent(alert: LiveUpdateAlert(title:
@@ -112,7 +112,7 @@ upward, oldest first.
   `'order-$id'`; a `LiveUpdateAction` needs an id that is not empty too.
 - **Android remote messages (optional):** send `live_updates_timestamp`
   (seconds) with each message so that late ones are dropped (see
-  [Remote updates](../README.md#remote-updates)).
+  [Remote updates](remote-updates.md)).
 - **Push tokens:** `LiveUpdates.tokens` has every iOS token in one stream,
   with the update's key, from the app's start. Apps that listened to
   `onStarted` to subscribe to each `LiveUpdate.pushTokens` can use it
@@ -125,7 +125,7 @@ upward, oldest first.
   `ios/LiveUpdatesWidget/LiveUpdatesWidgetLiveActivity.swift` with
   `.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))`,
   then run `dart run live_updates:create ios` again (see
-  [Upgrading the layout file](../README.md#upgrading-the-layout-file)).
+  [Upgrading the layout file](ios-setup.md#upgrading-the-layout-file)).
   Without it, taps on updates with a route still reach `onTap`, with the
   id and key of the update that shows that route, and `diagnose()` warns
   about the layout file. When several updates show the same route (such
@@ -134,7 +134,7 @@ upward, oldest first.
   `switch state.layout` in every Dynamic Island region, so a layout of
   your own can replace a region. An older file keeps working; wrap a
   region in the same switch when you need it (see
-  [Choose the iOS layout](../README.md#choose-the-ios-layout)).
+  [Choose the iOS layout](custom-layouts.md#choose-the-ios-layout)).
 - **iOS pushes, colors:** once `dart run live_updates:create ios` updated
   the widget files, a push without `tintArgb` takes the accent color from
   `colorArgb`. A server that sends `colorArgb` for Android alone sends
@@ -150,9 +150,19 @@ upward, oldest first.
   longer needed next to `customLayout` (a custom layout is an ongoing
   notification in every mode, without a warning), and
   `LiveUpdateIssueCode.customLayoutNotPromoted` is deprecated, as `check()`
-  no longer reports it. Metrics, steps and the journey now fill views of
-  their own (`live_update_metric_0_value` and others, see the README), so a
+  no longer reports it, and will be removed in 0.9.0. Metrics, steps and the journey now fill views of
+  their own (`live_update_metric_0_value` and others, see
+  [Fill the Android layouts](custom-layouts.md#fill-the-android-layouts)), so a
   layout can show them without passing them in `extra`.
+- **Experimental APIs:** `AndroidCustomLayout`,
+  `AndroidLiveUpdateOptions.customLayout`, `criticalMetric` and the
+  semantic styles (`LiveUpdateSemanticStyle` and the `semanticStyle`
+  options) are marked `@experimental` (see
+  [Stability](stability.md#experimental-apis)). The analyzer now reports
+  their use with the `experimental_member_use` warning, which fails
+  `flutter analyze`. Add `// ignore: experimental_member_use` before each
+  use, or set `experimental_member_use: ignore` under `analyzer: errors:`
+  in `analysis_options.yaml`.
 - **Android, notifications shown before the update:** their taps still
   reach `onTap`, with the update's id and key, while the update is shown.
   A tap on one that had already ended is not reported, because such a
@@ -192,7 +202,7 @@ upward, oldest first.
   `create ios` keeps a value that is already set. With `--no-xcode` it
   does not change the Xcode project, and `diagnose()` stops warning once
   the new widget files are written: set both to an empty value yourself
-  (step 8 of [Manual setup](../README.md#manual-setup)).
+  (step 8 of [Manual setup](ios-setup.md#manual-setup)).
 - **iOS, only to use the button border**
   (`IosLiveUpdateOptions.buttonBorderColor` and `buttonBorderWidth`): the
   widget draws it once you have run `dart run live_updates:create ios`.
@@ -225,7 +235,7 @@ upward, oldest first.
   its live update away, as on iOS. Before, Android kept such a key hidden
   until `LiveUpdate.end` or a remote `end` or `start`. If your app calls
   `endAll` at every launch (see
-  [When the app is closed](../README.md#when-the-app-is-closed)) and then
+  [When the app is closed](usage.md#when-the-app-is-closed)) and then
   starts keys again from your data, note what the user swiped away before
   calling `endAll`, and keep that record yourself:
 
@@ -288,7 +298,7 @@ upward, oldest first.
   new option needs a change in your iOS layout file, which `create ios`
   keeps. Without it the option has no effect and `LiveUpdates.diagnose()`
   warns. See
-  [Upgrading the layout file](../README.md#upgrading-the-layout-file).
+  [Upgrading the layout file](ios-setup.md#upgrading-the-layout-file).
 
 ## From 0.4.x to 0.5.0
 
@@ -298,7 +308,7 @@ upward, oldest first.
   same, and your layout file and other edited files are kept.
   `dart run live_updates:create` with no platform sets up every platform
   the app has, including the optional
-  [Android custom layouts](../README.md#customizing-the-android-notification); use
+  [Android custom layouts](custom-layouts.md#customizing-the-android-notification); use
   `create ios` if you only need the widget.
 - **`extra` and `extraImages` moved to `LiveUpdateContent`:** move them
   from `IosLiveUpdateOptions` to
@@ -339,7 +349,7 @@ upward, oldest first.
   to 17.1, `isSupported()` can then return `true` while the Live Activity
   extension still targets 17.2 (as in 0.3.x), and activities may start
   without being shown. If you set up the extension by hand, add the key
-  yourself (see [Manual setup](../README.md#manual-setup)).
+  yourself (see [Manual setup](ios-setup.md#manual-setup)).
 - **What stays after `end` has no buttons or running timers** on either
   platform (the final content, or the content shown last).
 - **iOS `startOrUpdate` replaces an ended activity** with the key that is
@@ -356,12 +366,12 @@ upward, oldest first.
   `AndroidLiveUpdateOptions(maxDuration: null)`; remote payloads send
   `"maxDurationMillis": 0`.
 - Run `create ios` again (and update your layout file as described in
-  [Upgrading](../README.md#upgrading)) to show
+  [Upgrading](ios-setup.md#upgrading)) to show
   `endedContent` on iOS.
 
 ## From 0.1.x to 0.2.0
 
-Icons are now `LiveUpdateIcon` values (see [Icons](../README.md#icons)):
+Icons are now `LiveUpdateIcon` values (see [Icons](usage.md#icons)):
 
 | 0.1.x | 0.2.0 |
 | --- | --- |

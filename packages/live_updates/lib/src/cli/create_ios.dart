@@ -114,8 +114,8 @@ Future<int> createIos({
     stdout.writeln(
       '\nYour ${name}LiveActivity.swift states layout version $stated but '
       'does not ${layoutVersionNeeds(layoutVersion + 1)}, so it is recorded '
-      'as layout version $layoutVersion. See "Upgrading the layout file" in '
-      'the live_updates README.',
+      'as layout version $layoutVersion. See "Upgrading the layout file": '
+      'https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#upgrading-the-layout-file',
     );
   } else if (layoutVersion != null && layoutVersion < iosWidgetLayoutVersion) {
     final adds = [
@@ -127,7 +127,7 @@ Future<int> createIos({
       '\nNote: your ${name}LiveActivity.swift is layout version '
       '$layoutVersion. Your app works as before; layout version '
       '$iosWidgetLayoutVersion adds ${adds.join(' and ')}. See "Upgrading '
-      'the layout file" in the live_updates README.',
+      'the layout file": https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#upgrading-the-layout-file',
     );
   }
 
@@ -244,8 +244,8 @@ bool _ensureXcodeprojGem() {
 }
 
 const _manualSteps =
-    'Alternatively run with --no-xcode and follow "Manual setup" in the '
-    'live_updates README.';
+    'Alternatively run with --no-xcode and follow "Manual setup": '
+    'https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/ios-setup.md#manual-setup';
 
 /// Runs one PlistBuddy command; returns whether it succeeded.
 bool _plistBuddy(String command, String plist) =>

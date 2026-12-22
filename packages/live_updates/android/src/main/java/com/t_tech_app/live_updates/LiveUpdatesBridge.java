@@ -4021,7 +4021,8 @@ public final class LiveUpdatesBridge {
             what
                 + ": no drawable or mipmap named \""
                 + name
-                + "\" (give the resource name only, and keep it in release builds; see the README).");
+                + "\" (give the resource name only, and keep it in release builds; see"
+                + " https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/usage.md#android-icons).");
       }
       return icon;
     }

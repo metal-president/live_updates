@@ -187,7 +187,8 @@ final class LiveUpdatesCustomLayout {
           "Custom layout \""
               + name
               + "\" not found: showing the system template. Give the name of a file in"
-              + " res/layout without \".xml\", and keep it in release builds (see the README).");
+              + " res/layout without \".xml\", and keep it in release builds (see"
+              + " https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/custom-layouts.md#release-builds).");
     }
     return res;
   }

@@ -1,8 +1,8 @@
 # iOS building blocks
 
 `dart run live_updates:create ios` writes two kinds of Swift files to the
-widget extension (see "Customizing the iOS widget" in the
-[README](../README.md#customizing-the-ios-widget)):
+widget extension (see
+[Customizing the iOS widget](custom-layouts.md#customizing-the-ios-widget)):
 
 - the layout file, `<name>LiveActivity.swift`, which is yours to edit, and
 - the plugin's files (LiveUpdatesViews.swift, LiveUpdatesAttributes.swift
@@ -17,7 +17,8 @@ the types among them say so in their doc comment ("Internal:").
 
 When a stable building block has to change its arguments, the plugin raises
 the layout version: `LiveUpdates.diagnose()` reports a layout file older
-than the plugin expects, and "Upgrading the layout file" in the README says
+than the plugin expects, and
+[Upgrading the layout file](ios-setup.md#upgrading-the-layout-file) says
 what to change. A layout file that keeps using the old arguments fails to
 build only if the old ones were removed, which happens only in a major
 version.

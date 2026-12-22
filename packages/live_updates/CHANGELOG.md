@@ -155,7 +155,9 @@
   For the same reason, the messages of failed calls no longer name the
   update, and on Android a `LiveUpdateException` has the Java exception's
   class and text without its Java stack trace (debug builds print the
-  stack trace of an unexpected failure).
+  stack trace of an unexpected failure). In release builds, the log lines
+  that the plugin's Dart code prints about a failure give only the error's
+  type.
 - Android: `remove(key)` also ends a live update of that key that the
   system does not list (such as while notifications are turned off), and
   reports it ended; it leaves live updates started without a key alone.
@@ -332,8 +334,9 @@
   and keeps the stepper and journey rows clear of its corners. VoiceOver
   reads each metric with its label, the stepper as "Step 2 of 4" with the
   stage, the journey as one element and the island icon as the title, and
-  skips the Lock Screen thumbnail. Run `dart run live_updates:create ios`
-  again to update the widget files.
+  skips the Lock Screen thumbnail. While the system hides the private
+  content, it reads none of them, nor the progress bar. Run
+  `dart run live_updates:create ios` again to update the widget files.
 - **Behavior change (iOS):** the minimal Dynamic Island, which has no room
   for the digits, shows the progress ring for `IosIslandContent.timer`, or
   the icon without a progress, instead of a narrow timer. Run

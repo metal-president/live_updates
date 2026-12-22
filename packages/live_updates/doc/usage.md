@@ -464,7 +464,9 @@ Where a press is delivered:
 - Presses work on the Lock Screen without unlocking the device. Set
   `requiresUnlock: true` on buttons with consequences, such as cancelling an
   order: iOS asks for Face ID or the passcode first, and Android 12+ asks the
-  user to unlock.
+  user to unlock. Android 11 and earlier cannot require it: there the button
+  can be pressed without unlocking (see
+  [Android limits](platform-limits.md#android-limits)).
 - On iOS 16.2 to 16.x no buttons are shown: they use App Intents in Live
   Activities, which need iOS 17 ([source][ios-button-intent]). A tap on the
   activity still opens the app with its `route`.

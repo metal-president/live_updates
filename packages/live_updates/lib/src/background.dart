@@ -3,6 +3,7 @@ import 'dart:ui' show CallbackHandle, DartPluginRegistrant, PluginUtilities;
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 
+import 'log_id.dart';
 import 'models.dart';
 import 'platform/live_updates_platform.dart';
 
@@ -111,12 +112,14 @@ Future<void> runBackgroundActions(
       try {
         await handler(event);
       } on Object catch (error) {
-        debugPrint('live_updates: background action handler failed: $error');
+        debugPrint(
+          'live_updates: background action handler failed: ${logError(error)}',
+        );
       }
       await platform.queuedActionHandled(event.id);
     }
   } on Object catch (error) {
-    debugPrint('live_updates: background actions failed: $error');
+    debugPrint('live_updates: background actions failed: ${logError(error)}');
   } finally {
     _inBackgroundRun = false;
     await platform.backgroundActionsDone();

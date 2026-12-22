@@ -1158,6 +1158,10 @@ public final class LiveUpdatesBridge {
     defaultIconRes = 0;
     // Alarms are gone after a force stop, which sends no broadcast.
     LiveUpdatesScheduler.restoreAll(context);
+    // Early updates whose start never came: their content can be personal.
+    synchronized (stateLock) {
+      pruneEarlyUpdates(context, readEarlyUpdates(context));
+    }
   }
 
   /**
@@ -1995,6 +1999,9 @@ public final class LiveUpdatesBridge {
       }
     }
     Context c = requireContext();
+    // Early updates whose start never came: their content can be personal, and the preferences
+    // are backed up, so they go once stale, whatever this message does.
+    pruneEarlyUpdates(c, readEarlyUpdates(c));
     // Push messages can come late, twice or out of order: one sent before what was applied
     // last is dropped.
     Long sent = pushSeconds(data);
@@ -2158,6 +2165,19 @@ public final class LiveUpdatesBridge {
       return new JSONObject(prefs(c).getString(PREF_EARLY_UPDATES, "{}"));
     } catch (JSONException e) {
       return new JSONObject();
+    }
+  }
+
+  /** Stores {@code all} again if any of it is stale, so that stale content does not stay. */
+  private static void pruneEarlyUpdates(Context c, JSONObject all) {
+    long now = System.currentTimeMillis();
+    for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) {
+      JSONObject entry = all.optJSONObject(it.next());
+      long age = entry == null ? -1 : now - entry.optLong("s");
+      if (age < 0 || age > EARLY_UPDATE_KEEP_MS) {
+        writeEarlyUpdates(c, all);
+        return;
+      }
     }
   }
 

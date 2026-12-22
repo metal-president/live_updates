@@ -117,6 +117,7 @@ declares, and which of them you can remove, are listed in
 ### Start, update and end
 
 ```dart
+import 'package:flutter/foundation.dart';
 import 'package:live_updates/live_updates.dart';
 
 Future<void> trackOrder() async {
@@ -141,7 +142,7 @@ Future<void> trackOrder() async {
   );
 
   // Lifecycle: stale (at endAt), ended, dismissed (e.g. swiped away).
-  update.states.listen((state) => print(state));
+  update.states.listen((state) => debugPrint('$state'));
 
   // The last content stays for 5 minutes: on the iOS Lock Screen, and on
   // Android as a regular notification the user can swipe away. Without

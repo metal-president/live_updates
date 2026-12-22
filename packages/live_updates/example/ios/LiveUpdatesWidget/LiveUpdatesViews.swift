@@ -240,6 +240,7 @@ struct LiveUpdatesMetricsRow: View {
   let palette: LiveUpdatesPalette
   var large = false
   var inline = false
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
     HStack(alignment: inline ? .firstTextBaseline : .top, spacing: 12) {
@@ -261,6 +262,8 @@ struct LiveUpdatesMetricsRow: View {
         }
       }
     }
+    // Not while the system hides the private content.
+    .accessibilityHidden(!redactionReasons.isEmpty)
   }
 
   private func label(_ metric: LiveUpdatesMetric) -> some View {
@@ -358,6 +361,7 @@ struct LiveUpdatesStepperRow: View {
 struct LiveUpdatesJourneyRow: View {
   let state: LiveUpdatesAttributes.ContentState
   let palette: LiveUpdatesPalette
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
     if let journey = state.journey {
@@ -368,6 +372,8 @@ struct LiveUpdatesJourneyRow: View {
         end(journey.to, journey.toDetail, alignment: .trailing)
       }
       .accessibilityElement(children: .combine)
+      // Not while the system hides the private content.
+      .accessibilityHidden(!redactionReasons.isEmpty)
     }
   }
 
@@ -910,6 +916,7 @@ struct LiveUpdatesTimerText: View {
 struct LiveUpdatesProgressBar: View {
   let state: LiveUpdatesAttributes.ContentState
   var circular = false
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
     Group {
@@ -922,6 +929,9 @@ struct LiveUpdatesProgressBar: View {
     // An app can translate the key "Progress" in its widget extension's
     // strings.
     .accessibilityLabel(Text("Progress"))
+    // Not while the system hides the private content (public content is
+    // drawn unredacted, so its progress is still read).
+    .accessibilityHidden(!redactionReasons.isEmpty)
   }
 
   @ViewBuilder private var bar: some View {

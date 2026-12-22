@@ -375,6 +375,62 @@ public class LiveUpdatesPushOrderTest {
     assertEquals("A", titleOf("p-stale"));
   }
 
+  /** The ids of the early updates the device keeps. */
+  private List<String> earlyIds() throws Exception {
+    JSONObject all = new JSONObject(prefs().getString("earlyUpdates", "{}"));
+    List<String> ids = new ArrayList<>();
+    for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) ids.add(it.next());
+    return ids;
+  }
+
+  @Test
+  public void aStaleEarlyUpdateIsForgottenByAStartOfAnotherId() throws Exception {
+    // Content can be personal and the preferences are backed up: one whose
+    // start never came goes once it is stale, not only when another is kept.
+    push("update", "p-left", titled("B"), 1002);
+    ageEarly("p-left", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
+    push("start", "p-next", titled("A"), 1000);
+    assertEquals(new ArrayList<String>(), earlyIds());
+    assertFalse(prefs().contains("earlyUpdates"));
+  }
+
+  @Test
+  public void aStaleEarlyUpdateIsForgottenByAnEndOfAnotherId() throws Exception {
+    push("update", "p-end-left", titled("B"), 1002);
+    push("update", "p-end-fresh", titled("B"), 1002);
+    ageEarly("p-end-left", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
+    push("end", "p-end-next", null, 1000);
+    assertEquals(Arrays.asList("p-end-fresh"), earlyIds());
+  }
+
+  @Test
+  public void aStaleEarlyUpdateIsForgottenByAnyRemoteMessage() throws Exception {
+    push("start", "p-any-shown", titled("A"), 1000);
+    push("update", "p-any-left", titled("B"), 1002);
+    ageEarly("p-any-left", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
+    // An update of a shown id, without a timestamp.
+    push("update", "p-any-shown", titled("C"), null);
+    assertEquals(new ArrayList<String>(), earlyIds());
+    push("update", "p-any-left", titled("B"), 1002);
+    ageEarly("p-any-left", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
+    // A message dropped as older than the one applied last.
+    push("update", "p-any-shown", titled("Late"), 999);
+    assertEquals("C", titleOf("p-any-shown"));
+    assertEquals(new ArrayList<String>(), earlyIds());
+  }
+
+  @Test
+  public void aStaleEarlyUpdateIsForgottenWhenAnEngineAttaches() throws Exception {
+    push("update", "p-attach-left", titled("B"), 1002);
+    push("update", "p-attach-fresh", titled("B"), 1002);
+    ageEarly("p-attach-left", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
+    LiveUpdatesBridge.engineAttached(app);
+    assertEquals(Arrays.asList("p-attach-fresh"), earlyIds());
+    // A fresh one still applies after its start.
+    push("start", "p-attach-fresh", titled("A"), 1000);
+    assertEquals("B", titleOf("p-attach-fresh"));
+  }
+
   @Test
   public void earlyUpdatesNeedATimestampOnBoth() throws Exception {
     push("update", "p-plain", titled("B"), null);

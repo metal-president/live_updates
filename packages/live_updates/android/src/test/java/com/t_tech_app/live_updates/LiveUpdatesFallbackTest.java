@@ -111,8 +111,10 @@ public class LiveUpdatesFallbackTest {
     assertEquals(
         "android.app.Notification$BigTextStyle",
         n.extras.getString(Notification.EXTRA_TEMPLATE));
-    // Semantic styles are Android 17+: the body stays plain text.
-    assertEquals("On the way", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    // Semantic styles are Android 17+: the body stays plain text. Collapsed,
+    // the metric follows it on the same line.
+    assertEquals(
+        "On the way \u00b7 ETA: 5", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
     assertEquals(
         "On the way\nETA: 5", n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString());
     assertTrue(Arrays.asList(LiveUpdatesBridge.activeIds()).contains(id));
@@ -126,20 +128,24 @@ public class LiveUpdatesFallbackTest {
                 + "\"steps\":{\"labels\":[\"Placed\",\"Preparing\"],\"current\":1},"
                 + "\"publicContent\":{\"title\":\"Delivery\"}}");
     Notification n = shown(id);
-    assertEquals("On the way", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    assertEquals(
+        "On the way \u00b7 Order #1234 \u00b7 2/2 Preparing",
+        n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
     assertNull(n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
     assertEquals(
         "On the way\nOrder #1234\n2/2 Preparing",
         n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString());
     assertNull(n.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT));
     assertNull(n.publicVersion.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
-    // Without a body, the caption is the text and the detail the second line.
+    // Without a body, the caption comes first, and the detail is the second line
+    // when expanded.
     n =
         shown(
             LiveUpdatesBridge.start(
                 "{\"title\":\"Order\",\"caption\":\"Order #1234\","
                     + "\"journey\":{\"from\":\"A\",\"to\":\"B\"}}"));
-    assertEquals("Order #1234", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+    assertEquals(
+        "Order #1234 \u00b7 A \u2192 B", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
     assertEquals(
         "Order #1234\nA \u2192 B", n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString());
   }

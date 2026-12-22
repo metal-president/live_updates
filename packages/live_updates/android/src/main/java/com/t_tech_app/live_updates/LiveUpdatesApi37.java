@@ -12,6 +12,8 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -103,7 +105,20 @@ final class LiveUpdatesApi37 {
    */
   static boolean setMetricStyle(
       Notification.Builder b, @Nullable JSONArray metrics, int criticalIndex) {
+    return setMetricStyle(b, metrics, criticalIndex, null);
+  }
+
+  /**
+   * As {@link #setMetricStyle(Notification.Builder, JSONArray, int)}, and adds to {@code shown}
+   * the index in {@code metrics} of each metric that the style shows.
+   */
+  static boolean setMetricStyle(
+      Notification.Builder b,
+      @Nullable JSONArray metrics,
+      int criticalIndex,
+      @Nullable List<Integer> shown) {
     if (!available() || metrics == null || metrics.length() == 0) return false;
+    List<Integer> accepted = new ArrayList<>();
     try {
       Class<?> valueClass = Class.forName("android.app.Notification$Metric$MetricValue");
       Class<?> metricClass = Class.forName("android.app.Notification$Metric");
@@ -133,6 +148,7 @@ final class LiveUpdatesApi37 {
           continue;
         }
         if (i == criticalIndex) critical = count;
+        accepted.add(i);
         count++;
       }
       if (count == 0) return false;
@@ -140,6 +156,7 @@ final class LiveUpdatesApi37 {
         styleClass.getMethod("setCriticalMetric", int.class).invoke(style, critical);
       }
       b.setStyle((Notification.Style) style);
+      if (shown != null) shown.addAll(accepted);
       return true;
     } catch (ReflectiveOperationException | RuntimeException e) {
       warn("MetricStyle unavailable", e);

@@ -26,8 +26,8 @@ LiveUpdateContent workoutContent({
   final running = startedAt != null;
   return LiveUpdateContent(
     title: activity,
-    // Android versions before 17 do not show a paused stopwatch.
-    body: running ? 'In progress' : 'Paused at ${minutesSeconds(elapsed!)}',
+    // The metric and the timer show the time.
+    body: running ? 'In progress' : 'Paused',
     icon: const LiveUpdateIcon.symbol('figure.run'),
     route: '/workout',
     metrics: [
@@ -38,7 +38,9 @@ LiveUpdateContent workoutContent({
       LiveUpdateMetric.decimal('Distance', distanceKm, unit: 'km'),
       LiveUpdateMetric.integer('Heart', heartRate, unit: 'bpm'),
     ],
-    timer: running ? LiveUpdateTimer.stopwatch(startedAt) : null,
+    timer: running
+        ? LiveUpdateTimer.stopwatch(startedAt)
+        : LiveUpdateTimer.paused(elapsed!),
     actions: [
       if (running)
         const LiveUpdateAction(
@@ -61,9 +63,9 @@ LiveUpdateContent workoutContent({
         opensApp: true,
       ),
     ],
-    ios: IosLiveUpdateOptions(
+    ios: const IosLiveUpdateOptions(
       layout: IosLiveUpdateLayout.metrics,
-      compactTrailing: running ? IosIslandContent.timer : IosIslandContent.body,
+      compactTrailing: IosIslandContent.timer,
     ),
     android: const AndroidLiveUpdateOptions(
       smallIcon: LiveUpdateIcon.native('ic_stat_workout'),

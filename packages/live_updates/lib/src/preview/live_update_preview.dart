@@ -1054,11 +1054,7 @@ class _IosMinimal extends StatelessWidget {
     height: 37,
     alignment: Alignment.center,
     decoration: const BoxDecoration(color: _black, shape: BoxShape.circle),
-    child: _IslandItem(
-      state: state,
-      content: state.pick(state.minimal, const ['progress', 'icon']),
-      now: now,
-    ),
+    child: _IslandItem(state: state, content: state.minimalShown, now: now),
   );
 }
 

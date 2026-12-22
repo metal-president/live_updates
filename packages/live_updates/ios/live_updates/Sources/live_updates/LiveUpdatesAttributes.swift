@@ -325,6 +325,45 @@ extension LiveUpdatesAttributes.ContentState {
   /// `liveUpdatesProgressInterval`.
   var liveUpdatesHasProgress: Bool { progress != nil || liveUpdatesProgressInterval != nil }
 
+  /// Text as wide as the timer's digits, for the Dynamic Island to size the
+  /// timer by: "0:00:00" from one hour on, else "00:00"; `nil` without a
+  /// timer. A countdown only gets shorter, so its time left `now` decides;
+  /// a stopwatch keeps counting while the view is not drawn again, so it
+  /// gets the room for the end of `liveUpdatesStopwatchRange` (two hour
+  /// digits).
+  func liveUpdatesTimerTemplate(now: Date = Date()) -> String? {
+    let seconds: Double
+    if let paused = liveUpdatesTimerPaused {
+      seconds = paused
+    } else if let end = liveUpdatesTimerEnd {
+      seconds = end.timeIntervalSince(now)
+    } else if let start = liveUpdatesTimerStart {
+      seconds = Self.liveUpdatesStopwatchRange(from: start, now: now).upperBound
+        .timeIntervalSince(start)
+    } else {
+      return nil
+    }
+    // Text shows minutes and seconds, and the hours from one hour on. The
+    // compact island has room for two hour digits at most.
+    let hours = Int(min(max(0, seconds), 1e9) / 3600)
+    return hours == 0 ? "00:00" : hours < 10 ? "0:00:00" : "00:00:00"
+  }
+
+  /// The range a stopwatch from `start` counts in: up to 12 hours after
+  /// `now` (an activity shows at most 8 hours, and then up to 4 hours on
+  /// the Lock Screen), as timer text may take the width of the range's
+  /// largest time.
+  static func liveUpdatesStopwatchRange(from start: Date, now: Date = Date()) -> ClosedRange<Date> {
+    start...max(start, now).addingTimeInterval(12 * 3600)
+  }
+
+  /// What a Dynamic Island too narrow for the timer shows in its place: the
+  /// progress ring when there is a progress, else nothing on a compact side
+  /// and the icon when `minimal`.
+  func liveUpdatesNarrowTimer(minimal: Bool) -> String? {
+    liveUpdatesHasProgress ? "progress" : minimal ? "icon" : nil
+  }
+
   /// The content to show while private data is hidden: `publicContent`'s
   /// title and body with this content's icons, colors, tap route,
   /// `showThumbnail` and `bodyMaxLines`, its progress and timer unless

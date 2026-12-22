@@ -1727,6 +1727,54 @@ struct LayoutOptionTests {
     #expect(state.foregroundArgb == nil)
     #expect(state.buttonBackgroundArgb == nil)
   }
+
+  @Test func theIslandTimerTakesTheWidthOfItsDigits() throws {
+    let now = Date(timeIntervalSince1970: 10_000)
+    func template(_ json: String) throws -> String? {
+      try decode(json).liveUpdatesTimerTemplate(now: now)
+    }
+    // A countdown only gets shorter: the time left now.
+    #expect(try template(#"{"title":"T","timerEnd":10599}"#) == "00:00")
+    #expect(try template(#"{"title":"T","timerEnd":13599}"#) == "00:00")
+    #expect(try template(#"{"title":"T","timerEnd":13600}"#) == "0:00:00")
+    #expect(try template(#"{"title":"T","timerEnd":45999}"#) == "0:00:00")
+    #expect(try template(#"{"title":"T","timerEnd":46000}"#) == "00:00:00")
+    // A stopwatch keeps counting without updates: room for 12 more hours.
+    #expect(try template(#"{"title":"T","timerStart":9990}"#) == "00:00:00")
+    // At most two hour digits.
+    #expect(try template(#"{"title":"T","timerStart":-310400}"#) == "00:00:00")
+    #expect(try template(#"{"title":"T","timerEnd":400000}"#) == "00:00:00")
+    // A paused timer keeps its time.
+    #expect(try template(#"{"title":"T","timerPaused":3599}"#) == "00:00")
+    #expect(try template(#"{"title":"T","timerPaused":3600}"#) == "0:00:00")
+    #expect(try template(#"{"title":"T","timerPaused":36000}"#) == "00:00:00")
+    #expect(try template(#"{"title":"T"}"#) == nil)
+  }
+
+  @Test func aStopwatchCountsUpTo12HoursAhead() {
+    typealias State = LiveUpdatesAttributes.ContentState
+    let now = Date(timeIntervalSince1970: 10_000)
+    let start = Date(timeIntervalSince1970: 4_000)
+    let range = State.liveUpdatesStopwatchRange(from: start, now: now)
+    #expect(range.lowerBound == start)
+    #expect(range.upperBound == now.addingTimeInterval(12 * 3600))
+    // A start in the future (or far in it) still makes a valid range.
+    let later = Date(timeIntervalSince1970: 7e10)
+    #expect(State.liveUpdatesStopwatchRange(from: later, now: now).lowerBound == later)
+  }
+
+  @Test func aNarrowIslandShowsTheProgressRingInsteadOfTheTimer() throws {
+    let both = try decode(#"{"title":"T","progress":0.5,"timerEnd":13600}"#)
+    #expect(both.liveUpdatesNarrowTimer(minimal: false) == "progress")
+    #expect(both.liveUpdatesNarrowTimer(minimal: true) == "progress")
+    // A countdown with a start fills a ring too.
+    let parking = try decode(#"{"title":"T","timerStart":1000,"timerEnd":13600}"#)
+    #expect(parking.liveUpdatesNarrowTimer(minimal: false) == "progress")
+    // Without a progress: nothing on the compact side, the icon when minimal.
+    let timer = try decode(#"{"title":"T","timerEnd":13600}"#)
+    #expect(timer.liveUpdatesNarrowTimer(minimal: false) == nil)
+    #expect(timer.liveUpdatesNarrowTimer(minimal: true) == "icon")
+  }
 }
 
 /// Facts for `LiveUpdates.diagnose()`, read from the example app (Runner),

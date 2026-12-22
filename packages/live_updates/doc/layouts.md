@@ -94,7 +94,7 @@ LiveUpdateContent(
 
 | Option | iOS | Android |
 | --- | --- | --- |
-| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | On Android 16+ (Live Update and ongoing modes), it follows the body on the line below the title, as on iOS, and the steps, journey and metrics as text follow it ("On the way · 2 items, paid · 2/4 Preparing"), joined by `AndroidLiveUpdateOptions.separator` (default " · "; 1 to 10 UTF-16 code units, so an emoji counts as two or more). Android shows the sub text above the body, in the header or on a line of its own ([source][android-notification-header], [source][android-metric-style]), so it is not used there. The collapsed notification shows one line, so a long body can cut off what follows; expanded, the text wraps (to fewer lines with a progress bar). Without a body the caption comes first. Android 17 `MetricStyle` shows no notification text, so with it the caption is the sub text, in the header line of a Live Update ([source][android-metric-style]). In classic mode and on Android 15 and earlier, it is the notification text without a body, otherwise another line of the expanded notification. A custom layout shows it in `live_update_caption`. |
+| `LiveUpdateContent.caption` | One more line below the body, in a smaller font. Shown in the standard layout and the headers of the other layouts; with the standard or timer layout and no secondary row, also in the expanded Dynamic Island. `IosIslandContent.caption` puts it in a Dynamic Island area or next to the title. | On Android 16+ (Live Update and ongoing modes), it follows the body on the line below the title, as on iOS, and the steps, journey and metrics as text follow it ("On the way · 2 items, paid · 2/4 Preparing"), joined by `AndroidLiveUpdateOptions.separator` (default " · "; 1 to 10 UTF-16 code units, so an emoji counts as two or more). Android shows the sub text above the body, in the header or on a line of its own ([source][android-notification-header], [source][android-metric-style]), so it is not used there. The collapsed notification shows one line, so a long body can cut off what follows; expanded, the text wraps (to fewer lines with a progress bar). Without a body the caption comes first. Android 17 `MetricStyle` shows no notification text, so with it the caption is the sub text, in the header line of a Live Update ([source][android-metric-style]). In classic mode and on Android 15 and earlier, the collapsed notification shows the same one line, and the expanded notification shows each part on a line of its own. A custom layout shows it in `live_update_caption`. |
 | `IosLiveUpdateOptions.secondaryRow` | The metrics, stepper or journey as a row below the standard layout (or the header of the timer layout), above the buttons. | Not available: Android already shows the metrics, steps and journey (as text after the body and the caption, progress segments or Android 17 `MetricStyle`). |
 | `IosLiveUpdateOptions.expandedLeading` | What the leading side of the expanded Dynamic Island shows (default: the icon). Needs layout version 2 ([Upgrading the layout file](ios-setup.md#upgrading-the-layout-file)). | Not available (no Dynamic Island). |
 | `IosLiveUpdateOptions.expandedTrailing` | What the trailing side of the expanded Dynamic Island shows (default: the timer, else the progress in percent). | Not available (no Dynamic Island). |
@@ -167,7 +167,13 @@ style the buttons (see below).
   (device and simulator) it was black in Light and Dark Mode alike, but
   Apple's guidelines describe a light background in Light Mode, which other
   versions or setups (such as iOS 16) may show. The template's text uses the
-  system colors, so only colors you set need checking.
+  system colors, so only colors you set need checking. Aim for a contrast
+  ratio of at least 4.5:1 against black and against white; 3:1 is the
+  minimum for bold text and for text of 18 points or more
+  ([source][ios-hig-accessibility]). Only colors of middle lightness reach
+  4.5:1 against both, and none goes much past it (`0xFF4466FE` is about
+  4.6:1); where no such color fits, use the color for bold or large text,
+  which needs 3:1.
 - With a custom background, set the text color too, for example
   `backgroundColor: Color(0xFFFFFFFF), foregroundColor: Color(0xFF000000)`.
 - While the Always-On display dims the Lock Screen, the system colors are
@@ -231,7 +237,9 @@ const LiveUpdateContent(
 
 If the chosen content is missing (such as `progress` without a progress), the
 default is shown. Text is left out when the island is narrow, for example in
-landscape on iOS 27. These options need the Dynamic Island building blocks
+landscape on iOS 27, and the timer gives way to the progress ring (nothing
+without a progress). The minimal island has no room for the timer's digits:
+there `timer` shows the progress ring, else the icon. These options need the Dynamic Island building blocks
 in your layout file; if yours lacks them, see [Upgrading](ios-setup.md#upgrading).
 
 ### Android display modes
@@ -309,6 +317,7 @@ work in remote payloads (see
 
 [android-notification-header]: https://developer.android.com/design/ui/mobile/guides/home-screen/notifications#notification-header
 [ios-hig-lock-screen]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Lock-Screen-presentation
+[ios-hig-accessibility]: https://developer.apple.com/design/human-interface-guidelines/accessibility#Vision
 [android-live-update]: https://developer.android.com/develop/ui/views/notifications/live-update
 [android-metric-style]: https://developer.android.com/develop/ui/views/notifications/metric-style
 [android-action-builder]: https://developer.android.com/reference/android/app/Notification.Action.Builder

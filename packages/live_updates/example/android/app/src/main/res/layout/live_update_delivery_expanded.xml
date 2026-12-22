@@ -2,7 +2,9 @@
 <!-- The example app's custom layout, expanded: courier picture
      (extraImages['courier']), title, status and countdown, three labeled
      values from extra, the parcel image and a progress bar. The labels are
-     fixed text here; a real app would use string resources. The tools:
+     fixed text here; a real app would use string resources. Texts are in
+     sp and grow with the font size, so each stays on one line and ends
+     with an ellipsis when it does not fit. The tools:
      attributes are sample content for Android Studio's layout preview
      only. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -80,19 +82,23 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:layout_marginEnd="8dp"
             android:orientation="vertical">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:text="Distance"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
 
             <TextView
                 android:id="@+id/live_update_extra_distance"
                 tools:text="1.6 km"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:singleLine="true"
                 android:text="-"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
@@ -102,19 +108,23 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:layout_marginEnd="8dp"
             android:orientation="vertical">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:text="Stops"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
 
             <TextView
                 android:id="@+id/live_update_extra_stops"
                 tools:text="1"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:singleLine="true"
                 android:text="-"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
@@ -124,19 +134,23 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:layout_marginEnd="8dp"
             android:orientation="vertical">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:text="Arrives"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
 
             <TextView
                 android:id="@+id/live_update_extra_arrival"
                 tools:text="18:30"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:singleLine="true"
                 android:text="-"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />

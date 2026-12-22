@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:live_updates/live_updates.dart';
 import 'package:live_updates_example/recipes/recipe.dart';
 
 void main() {
@@ -44,6 +45,33 @@ void main() {
       });
     });
   }
+
+  group('paused timers', () {
+    for (final name in ['Cooking timer', 'Workout']) {
+      test('$name shows the paused time once, in the timer', () {
+        final recipe = recipes.firstWhere((r) => r.name == name)..reset();
+        expect(recipe.onAction('pause'), isTrue);
+        final content = recipe.content();
+        // The Dynamic Island and Android's status bar chip show the timer.
+        expect(content.timer?.isPaused, isTrue);
+        expect(content.ios?.compactTrailing, IosIslandContent.timer);
+        // A metric shows it too: the body does not repeat the time.
+        expect(content.body, isNot(contains(RegExp(r'\d:\d\d'))));
+      });
+    }
+  });
+
+  test('Match score shows the score once on Android', () {
+    final recipe = recipes.firstWhere((r) => r.name == 'Match score')
+      ..reset()
+      ..next();
+    final content = recipe.content();
+    // The metrics show both scores; the Dynamic Island shows them from
+    // extra, which only a custom layout shows on Android.
+    expect(content.body, isNull);
+    expect(content.ios?.compactTrailing, const IosIslandContent.extra('score'));
+    expect(content.extra['score'], '1 - 0');
+  });
 
   test('keys are unique', () {
     expect(recipes.map((r) => r.key).toSet(), hasLength(recipes.length));

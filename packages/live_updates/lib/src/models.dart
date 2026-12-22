@@ -64,11 +64,11 @@ final class LiveUpdateContent {
   /// shows no notification text, so with it the caption is the sub text,
   /// also without a body (not shown in the expanded notification when
   /// Android does not promote it). In classic mode and on Android 15 and
-  /// earlier, the notification text is the first of the body, the caption
-  /// and that text, and the others are more lines of the expanded
-  /// notification. A custom layout shows it in the `TextView` with the id
-  /// `live_update_caption`. Android uses at most 80 characters of it in the
-  /// notification text (as for the text made from steps and the journey).
+  /// earlier, the collapsed notification shows the same one line, and the
+  /// expanded notification shows each part on a line of its own. A custom
+  /// layout shows it in the `TextView` with the id `live_update_caption`.
+  /// Android uses at most 80 characters of it in the notification text (as
+  /// for the text made from steps and the journey).
   ///
   /// Like the body, it is shown on the Lock Screen unless the system hides
   /// sensitive content there: with a [publicContent], that content is shown
@@ -612,8 +612,10 @@ final class LiveUpdateTimer {
   ///
   /// Android shows the time as text: in the status bar chip of a promoted
   /// Live Update (unless [AndroidLiveUpdateOptions.shortCriticalText] is
-  /// set) and in the notification text. Unlike a running timer, it stays
-  /// when the update ends.
+  /// set) and in the notification text, unless one of the first three
+  /// metrics is a [LiveUpdateMetric.pausedTimer] or
+  /// [LiveUpdateMetric.pausedStopwatch] of the same time (and none runs,
+  /// on Android 17). Unlike a running timer, it stays when the update ends.
   const LiveUpdateTimer.paused(Duration this.pausedTime)
     : start = null,
       end = null;
@@ -1019,7 +1021,8 @@ final class LiveUpdateImage {
   final Uri? url;
 
   /// Longest side in pixels after scaling. Live Activities are rendered with
-  /// a tight memory budget, so keep this small.
+  /// a tight memory budget, so keep this small. Android custom layouts show
+  /// a picture at most 512 pixels on its longest side.
   final int maxDimension;
 
   @override
@@ -1422,7 +1425,12 @@ final class IosIslandContent {
   /// A circular progress ring ([LiveUpdateContent.progress]).
   static const progress = IosIslandContent._('progress');
 
-  /// The timer ([LiveUpdateContent.timer]).
+  /// The timer ([LiveUpdateContent.timer]), as wide as its digits.
+  ///
+  /// Where the island is limited in width (iOS 27), it shows the progress
+  /// ring instead (nothing without a progress). In the minimal island,
+  /// which has no room for the digits, it shows the progress ring, else
+  /// the icon.
   static const timer = IosIslandContent._('timer');
 
   /// The title.

@@ -1834,9 +1834,14 @@ public final class LiveUpdatesBridge {
     if (shown.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)) {
       b.setWhen(System.currentTimeMillis());
     }
-    // Time metrics (Android 17) would keep running: no metric style.
+    // Time metrics (Android 17) would keep running: no metric style, unless
+    // none runs (a notification posted before the mark existed has none).
     String template = copy.extras.getString(Notification.EXTRA_TEMPLATE);
-    if (template != null && template.endsWith("MetricStyle")) b.setStyle(null);
+    if (template != null
+        && template.endsWith("MetricStyle")
+        && !copy.extras.getBoolean(EXTRA_METRICS_FIXED, false)) {
+      b.setStyle(null);
+    }
     // A bar made from the time of a countdown with a start would stop where
     // it is: none, as in the ended content.
     if (copy.extras.getBoolean(EXTRA_TIMER_PROGRESS, false)) {
@@ -3011,6 +3016,12 @@ public final class LiveUpdatesBridge {
   static final String EXTRA_TIMER_PAUSED = "com.ttechapp.live_updates.TIMER_PAUSED";
 
   /**
+   * Notification extra marking a MetricStyle without running timers or stopwatches, which stays
+   * when the update ends (a paused time it shows is left out of the text).
+   */
+  static final String EXTRA_METRICS_FIXED = "com.ttechapp.live_updates.METRICS_FIXED";
+
+  /**
    * Notification extra marking a progress bar made from the time of a countdown with a start,
    * which goes when the update ends (the ended content has no running timer).
    */
@@ -3319,6 +3330,8 @@ public final class LiveUpdatesBridge {
         stepCount == 0 ? 0 : Math.max(0, Math.min(steps.optInt("current", 0), stepCount - 1));
     String mode = androidMode(content);
     boolean metrics = false;
+    // The index of each metric that MetricStyle shows.
+    List<Integer> styledMetrics = new ArrayList<>();
     boolean styled = false;
     boolean progressStyled = false;
     if (custom != null) {
@@ -3329,7 +3342,16 @@ public final class LiveUpdatesBridge {
       if (chip != null) b.setShortCriticalText(chip);
       metrics =
           LiveUpdatesApi37.setMetricStyle(
-              b, content.optJSONArray("metrics"), content.optInt("criticalMetric", -1));
+              b,
+              content.optJSONArray("metrics"),
+              content.optInt("criticalMetric", -1),
+              styledMetrics);
+      if (metrics && !hasRunningMetric(content)) {
+        // So that the ended look rebuilt from the shown notification keeps them.
+        android.os.Bundle extras = new android.os.Bundle();
+        extras.putBoolean(EXTRA_METRICS_FIXED, true);
+        b.addExtras(extras);
+      }
       // The chip shows a running timer by itself; a paused one as text (a
       // critical metric of MetricStyle comes first, as before a timer).
       if (chip == null && !metrics && paused >= 0) {
@@ -3359,8 +3381,8 @@ public final class LiveUpdatesBridge {
     // wraps the text without a progress style: BigTextStyle, which can be
     // promoted). MetricStyle shows no content text, so with it all but the
     // body are the sub text. The regular notification (classic, Android 15
-    // and earlier) squeezes the sub text into the header, so there they
-    // become more lines of the expanded notification instead. A custom
+    // and earlier) squeezes the sub text into the header, so there they are
+    // the content text too, and lines of their own when expanded. A custom
     // layout shows each part in its own view.
     // A string only: a remote payload may send anything.
     Object captionValue = content.opt("caption");
@@ -3369,7 +3391,10 @@ public final class LiveUpdatesBridge {
             ? clip((String) captionValue)
             : null;
     String separator = separator(content);
-    String detail = custom != null ? null : detailText(content, !metrics, separator);
+    String detail =
+        custom != null
+            ? null
+            : detailText(content, !metrics, separator, metrics ? styledMetrics : null);
     List<CharSequence> lines = new ArrayList<>();
     boolean hasBody = body != null && !body.isEmpty();
     if (hasBody) lines.add(bodyText);
@@ -3393,6 +3418,10 @@ public final class LiveUpdatesBridge {
         if (styled) {
           b.setSubText(join(separator, lines.subList(firstSub, lines.size())));
         } else {
+          // The collapsed notification shows one line: all parts on it, as
+          // on Android 16+, so that values such as a paused time or a metric
+          // show without expanding.
+          b.setContentText(join(separator, lines));
           b.setStyle(new Notification.BigTextStyle().bigText(join("\n", lines)));
         }
       }
@@ -3525,16 +3554,51 @@ public final class LiveUpdatesBridge {
         : DEFAULT_SEPARATOR;
   }
 
-  /**
-   * The time of a paused timer ("12:34", which has no chronometer), "2/4 Preparing", "From → To"
-   * and, with {@code withMetrics}, "Label: value unit" for numbers and text (timers are left to
-   * the chronometer), joined with {@code separator}. Null when there is nothing to show.
-   */
+  /** {@link #detailText(JSONObject, boolean, String, List)} with MetricStyle on the first three. */
   @Nullable
   static String detailText(JSONObject content, boolean withMetrics, String separator) {
+    return detailText(content, withMetrics, separator, null);
+  }
+
+  /**
+   * The time of a paused timer ("12:34", which has no chronometer; left out when a shown metric,
+   * here or in MetricStyle, is a paused timer of the same time), "2/4 Preparing", "From → To" and,
+   * with {@code withMetrics}, "Label: value unit" for numbers and text (timers are left to the
+   * chronometer), joined with {@code separator}. Null when there is nothing to show.
+   * {@code styledMetrics} is the index of each metric that MetricStyle shows (null: the first
+   * three).
+   */
+  @Nullable
+  static String detailText(
+      JSONObject content,
+      boolean withMetrics,
+      String separator,
+      @Nullable List<Integer> styledMetrics) {
     List<String> parts = new ArrayList<>();
+    // The metrics are shown here or by MetricStyle: either way, a paused time is not repeated,
+    // unless the ended look rebuilt after a restart drops the MetricStyle (a running metric).
+    org.json.JSONArray all = content.optJSONArray("metrics");
+    org.json.JSONArray metrics = withMetrics ? all : null;
+    List<Integer> shown = new ArrayList<>();
+    if (all != null && (withMetrics || !hasRunningMetric(content))) {
+      if (withMetrics || styledMetrics == null) {
+        for (int i = 0; i < all.length() && i < 3; i++) shown.add(i);
+      } else {
+        shown.addAll(styledMetrics);
+      }
+    }
     long paused = pausedTimerMillis(content);
-    if (paused >= 0) parts.add(pausedTimerText(paused));
+    if (paused >= 0) {
+      String time = pausedTimerText(paused);
+      boolean inMetric = false;
+      for (int i : shown) {
+        JSONObject m = all.optJSONObject(i);
+        String type = m == null ? "" : m.optString("type");
+        boolean pausedMetric = "pausedTimer".equals(type) || "pausedStopwatch".equals(type);
+        if (pausedMetric && time.equals(metricText(m))) inMetric = true;
+      }
+      if (!inMetric) parts.add(time);
+    }
     JSONObject steps = content.optJSONObject("steps");
     if (steps != null) {
       List<String> labels = stepLabels(steps);
@@ -3549,7 +3613,6 @@ public final class LiveUpdatesBridge {
     if (from != null && to != null && !from.isEmpty() && !to.isEmpty()) {
       parts.add(clip(from) + " → " + clip(to));
     }
-    org.json.JSONArray metrics = withMetrics ? content.optJSONArray("metrics") : null;
     for (int i = 0; metrics != null && i < metrics.length() && i < 3; i++) {
       JSONObject m = metrics.optJSONObject(i);
       String text = m == null ? null : metricText(m);
@@ -3558,6 +3621,20 @@ public final class LiveUpdatesBridge {
     }
     if (parts.isEmpty()) return null;
     return android.text.TextUtils.join(separator, parts);
+  }
+
+  /**
+   * Whether a metric is a running timer or stopwatch. All are checked: MetricStyle shows the first
+   * three that it accepts, which may come after rejected ones.
+   */
+  static boolean hasRunningMetric(JSONObject content) {
+    org.json.JSONArray metrics = content.optJSONArray("metrics");
+    for (int i = 0; metrics != null && i < metrics.length(); i++) {
+      JSONObject m = metrics.optJSONObject(i);
+      String type = m == null ? "" : m.optString("type");
+      if ("timer".equals(type) || "stopwatch".equals(type)) return true;
+    }
+    return false;
   }
 
   /**

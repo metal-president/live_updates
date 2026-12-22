@@ -250,12 +250,14 @@ struct LiveUpdatesMetricsRow: View {
             value(metric).font(.subheadline.weight(.semibold))
           }
           .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
         } else {
           VStack(alignment: .leading, spacing: 2) {
             label(metric)
             value(metric).font(large ? .title2.weight(.semibold) : .headline)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
         }
       }
     }
@@ -311,6 +313,7 @@ struct LiveUpdatesMetricValue: View {
 struct LiveUpdatesStepperRow: View {
   let state: LiveUpdatesAttributes.ContentState
   let palette: LiveUpdatesPalette
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
     if let steps = state.steps, !steps.labels.isEmpty {
@@ -340,6 +343,13 @@ struct LiveUpdatesStepperRow: View {
             .foregroundStyle(palette.secondaryText)
         }
       }
+      // Read as one: "Step 2 of 4, Preparing" (an app can translate the
+      // key "Step %lld of %lld" in its widget extension's strings).
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text("Step \(current + 1) of \(total)"))
+      .accessibilityValue(Text(steps.labels[current]))
+      // Not while the system hides the private content.
+      .accessibilityHidden(!redactionReasons.isEmpty)
     }
   }
 }
@@ -357,6 +367,7 @@ struct LiveUpdatesJourneyRow: View {
           .frame(minWidth: 40)
         end(journey.to, journey.toDetail, alignment: .trailing)
       }
+      .accessibilityElement(children: .combine)
     }
   }
 
@@ -523,18 +534,28 @@ struct LiveUpdatesExpandedBottom: View {
     // The Dynamic Island keeps its own dark colors: only the accent (and the
     // button colors) apply.
     let island = palette.islandOnly
-    VStack(alignment: .leading, spacing: 6) {
+    // Tighter with the stepper or journey row and buttons, which leave the
+    // short island little room: the buttons stay clear of its corners.
+    let tight =
+      ([state.liveUpdatesLayout, state.liveUpdatesSecondaryRow] as [String?]).contains { row in
+        row == "stepper" || row == "journey"
+      } && !state.actions.isEmpty
+    VStack(alignment: .leading, spacing: tight ? 4 : 6) {
       // The rows take the room of the body: the expanded island is short.
       switch state.liveUpdatesLayout {
       case "metrics":
         LiveUpdatesMetricsRow(state: state, palette: island)
+      // The ends of these rows keep clear of the island's rounded corners.
       case "stepper":
         LiveUpdatesStepperRow(state: state, palette: island)
+          .modifier(LiveUpdatesCornerInset(edge: .horizontal))
       case "journey":
         LiveUpdatesJourneyRow(state: state, palette: island)
+          .modifier(LiveUpdatesCornerInset(edge: .horizontal))
       default:
-        if state.liveUpdatesSecondaryRow != nil {
+        if let row = state.liveUpdatesSecondaryRow {
           LiveUpdatesSecondaryRow(state: state, palette: island, inline: false)
+            .modifier(LiveUpdatesCornerInset(edge: row == "metrics" ? [] : .horizontal))
         } else {
           // A text or the progress ring shown on the leading or trailing
           // side moves there; the body keeps to `bodyMaxLines` when set,
@@ -638,7 +659,8 @@ struct LiveUpdatesMinimal: View {
     let state = isPublic ? self.state.liveUpdatesPublicState : self.state
     LiveUpdatesIslandItem(
       state: state,
-      content: state.liveUpdatesPick(state.minimal, fallback: ["progress", "icon"])
+      content: state.liveUpdatesPick(state.minimal, fallback: ["progress", "icon"]),
+      minimal: true
     )
     .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
@@ -722,6 +744,8 @@ struct LiveUpdatesPalette {
 struct LiveUpdatesIslandItem: View {
   let state: LiveUpdatesAttributes.ContentState
   let content: String?
+  /// The minimal presentation, too narrow for a timer.
+  var minimal = false
 
   var body: some View {
     switch content {
@@ -730,7 +754,7 @@ struct LiveUpdatesIslandItem: View {
         LiveUpdatesProgressBar(state: state, circular: true)
       }
     case "timer":
-      LiveUpdatesTimerText(state: state).frame(maxWidth: 52)
+      LiveUpdatesIslandTimer(state: state, minimal: minimal)
     case "icon":
       LiveUpdatesIslandIcon(state: state)
     case let text?:
@@ -742,6 +766,74 @@ struct LiveUpdatesIslandItem: View {
     }
   }
 }
+
+/// The timer on a side of the compact or in the minimal Dynamic Island, as
+/// wide as its digits (`liveUpdatesTimerTemplate`) so that none is cut off.
+/// Where it does not fit, in the minimal presentation and while the island
+/// is limited in width (iOS 27, for example in landscape), it gives way to
+/// `liveUpdatesNarrowTimer`: the progress ring, else nothing on a compact
+/// side and the icon in the minimal one.
+///
+/// Internal: a part of other building blocks, which may change in any
+/// release. Use the building blocks that contain it instead.
+struct LiveUpdatesIslandTimer: View {
+  let state: LiveUpdatesAttributes.ContentState
+  var minimal = false
+
+  var body: some View {
+    if minimal {
+      narrow
+    } else {
+      #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+          LiveUpdatesWidthAwareTimer(state: state)
+        } else {
+          fitted
+        }
+      #else
+        fitted
+      #endif
+    }
+  }
+
+  @ViewBuilder fileprivate var fitted: some View {
+    if let template = state.liveUpdatesTimerTemplate() {
+      // The hidden digits size it; the timer is drawn over them.
+      Text(template).monospacedDigit().lineLimit(1).hidden()
+        .overlay(alignment: .trailing) {
+          LiveUpdatesTimerText(state: state, digits: true).lineLimit(1)
+        }
+    }
+  }
+
+  @ViewBuilder fileprivate var narrow: some View {
+    switch state.liveUpdatesNarrowTimer(minimal: minimal) {
+    case "progress":
+      LiveUpdatesProgressBar(state: state, circular: true)
+    case "icon":
+      LiveUpdatesIslandIcon(state: state)
+    default:
+      EmptyView()
+    }
+  }
+}
+
+#if compiler(>=6.4)
+  @available(iOS 27.0, *)
+  private struct LiveUpdatesWidthAwareTimer: View {
+    let state: LiveUpdatesAttributes.ContentState
+    @Environment(\.isDynamicIslandLimitedInWidth) private var limitedInWidth
+
+    var body: some View {
+      let timer = LiveUpdatesIslandTimer(state: state)
+      if limitedInWidth {
+        timer.narrow
+      } else {
+        timer.fitted
+      }
+    }
+  }
+#endif
 
 /// Text that is hidden when the Dynamic Island is limited in width (iOS 27).
 struct LiveUpdatesNarrowText: View {
@@ -783,6 +875,9 @@ struct LiveUpdatesNarrowText: View {
 struct LiveUpdatesTimerText: View {
   let state: LiveUpdatesAttributes.ContentState
   var alignment: TextAlignment = .trailing
+  /// A stopwatch in digits ("1:05") within `liveUpdatesStopwatchRange`, for
+  /// the narrow Dynamic Island, where the timer style may spell it out.
+  var digits = false
 
   var body: some View {
     Group {
@@ -794,7 +889,14 @@ struct LiveUpdatesTimerText: View {
         let now = Date()
         Text(timerInterval: min(now, end)...end, countsDown: true)
       } else if let start = state.liveUpdatesTimerStart {
-        Text(start, style: .timer)
+        if digits {
+          Text(
+            timerInterval: LiveUpdatesAttributes.ContentState.liveUpdatesStopwatchRange(
+              from: start),
+            countsDown: false)
+        } else {
+          Text(start, style: .timer)
+        }
       }
     }
     .monospacedDigit()
@@ -810,11 +912,16 @@ struct LiveUpdatesProgressBar: View {
   var circular = false
 
   var body: some View {
-    if circular {
-      bar.progressViewStyle(.circular)
-    } else {
-      bar
+    Group {
+      if circular {
+        bar.progressViewStyle(.circular)
+      } else {
+        bar
+      }
     }
+    // An app can translate the key "Progress" in its widget extension's
+    // strings.
+    .accessibilityLabel(Text("Progress"))
   }
 
   @ViewBuilder private var bar: some View {
@@ -991,14 +1098,18 @@ struct LiveUpdatesThumbnail: View {
 
   var body: some View {
     let circle = state.liveUpdatesCircleImage
-    if let image = LiveUpdatesPhoto(name: state.image, circle: circle) {
-      image
-    } else {
-      let palette = LiveUpdatesPalette(state, luminanceReduced: luminanceReduced)
-      LiveUpdatesIconView(
-        icon: state.iosIcon ?? state.icon, tint: palette.tint ?? palette.foreground,
-        circle: circle)
+    Group {
+      if let image = LiveUpdatesPhoto(name: state.image, circle: circle) {
+        image
+      } else {
+        let palette = LiveUpdatesPalette(state, luminanceReduced: luminanceReduced)
+        LiveUpdatesIconView(
+          icon: state.iosIcon ?? state.icon, tint: palette.tint ?? palette.foreground,
+          circle: circle)
+      }
     }
+    // A picture next to the title: VoiceOver reads the text instead.
+    .accessibilityHidden(true)
   }
 }
 
@@ -1027,6 +1138,12 @@ struct LiveUpdatesIslandIcon: View {
         LiveUpdatesIconView(icon: state.iosIcon ?? state.icon, tint: tint, circle: circle)
       }
     }
+    // Often the only thing the island shows (minimal, compact leading):
+    // VoiceOver reads the title for it rather than the picture's name, but
+    // not while the system hides the private content.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(state.title))
+    .accessibilityHidden(!isPublic && !redactionReasons.isEmpty)
     .liveUpdatesUnredacted(isPublic)
   }
 }

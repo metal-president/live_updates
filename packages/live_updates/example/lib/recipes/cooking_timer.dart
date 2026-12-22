@@ -7,10 +7,10 @@ import 'recipe.dart';
 ///
 /// While it runs, [end] is set and the system counts down. While it is
 /// paused, [remaining] is set and the time left stays still
-/// ([LiveUpdateMetric.pausedTimer]). The countdown is also the update's
-/// [LiveUpdateContent.timer], which older Android versions show as the
-/// notification's chronometer and the Dynamic Island shows in its compact
-/// view.
+/// ([LiveUpdateMetric.pausedTimer] and [LiveUpdateTimer.paused]). The
+/// update's [LiveUpdateContent.timer] is what the Dynamic Island shows in
+/// its compact view and older Android versions show as the notification's
+/// chronometer, or as text while paused.
 ///
 /// At [end], [LiveUpdateContent.endedContent] shows "Ready" even if the app
 /// is not running. On Android that needs exact alarms
@@ -18,8 +18,6 @@ import 'recipe.dart';
 /// removed at [end]. It makes no sound: for an alarm, also schedule a
 /// notification or send a push.
 ///
-/// Android versions before 17 do not show paused timers, so the body says
-/// how much time is left while paused.
 LiveUpdateContent cookingTimerContent({
   required String dish,
   required String step,
@@ -30,9 +28,8 @@ LiveUpdateContent cookingTimerContent({
   final running = end != null;
   return LiveUpdateContent(
     title: dish,
-    body: running
-        ? 'Ready at ${hhmm(end)}'
-        : 'Paused, ${minutesSeconds(remaining!)} left',
+    // The metric and the timer show the time left.
+    body: running ? 'Ready at ${hhmm(end)}' : 'Paused',
     icon: const LiveUpdateIcon.symbol('timer'),
     route: '/timer',
     metrics: [
@@ -42,7 +39,9 @@ LiveUpdateContent cookingTimerContent({
         LiveUpdateMetric.pausedTimer('Left', remaining!),
       LiveUpdateMetric.text('Step', step),
     ],
-    timer: running ? LiveUpdateTimer.countdown(end) : null,
+    timer: running
+        ? LiveUpdateTimer.countdown(end)
+        : LiveUpdateTimer.paused(remaining!),
     endAt: end,
     endedContent: running
         ? LiveUpdateEndedContent(
@@ -70,9 +69,9 @@ LiveUpdateContent cookingTimerContent({
         icon: LiveUpdateIcon.symbol('xmark'),
       ),
     ],
-    ios: IosLiveUpdateOptions(
+    ios: const IosLiveUpdateOptions(
       layout: IosLiveUpdateLayout.metrics,
-      compactTrailing: running ? IosIslandContent.timer : IosIslandContent.body,
+      compactTrailing: IosIslandContent.timer,
     ),
     android: const AndroidLiveUpdateOptions(
       smallIcon: LiveUpdateIcon.native('ic_stat_timer'),

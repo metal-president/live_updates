@@ -73,7 +73,9 @@ public class LiveUpdatesApi37Test {
             .put(metric("Fourth", "text", "dropped")); // over the limit of three
     Notification.Builder b = builder();
     // Index 3 in the JSON is "Distance", the second metric that is kept.
-    assertTrue(LiveUpdatesApi37.setMetricStyle(b, metrics, 3));
+    List<Integer> shown = new java.util.ArrayList<>();
+    assertTrue(LiveUpdatesApi37.setMetricStyle(b, metrics, 3, shown));
+    assertEquals(java.util.Arrays.asList(1, 3, 4), shown);
     Notification n = b.build();
     assertEquals(
         "android.app.Notification$MetricStyle",

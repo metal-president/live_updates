@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.0
 
 - **Breaking:** `LiveUpdates.onTap` is a `Stream<LiveUpdateTap>` instead
   of a stream of routes. A `LiveUpdateTap` has the update's `updateId`,
@@ -646,19 +646,19 @@
   dropped before first use. Before, scheduled live updates of the old device
   appeared on the new one (at once when their time had passed), and keys
   dismissed there stayed hidden.
-- iOS: what the plugin keeps (queued button presses, scheduled live
-  updates, the activities the app ended, the background handler) moves from
-  UserDefaults to files in a folder marked to be excluded from backups, so
-  that presses made on one device do not run on a device restored from its
-  backup (the mark is guidance to iOS, not a guarantee). The privacy
-  manifest no longer declares UserDefaults. Nothing is carried over from
-  earlier versions: presses still queued when the app updates are not run,
-  the background handler applies again once the app has registered it at
-  its next launch, and a live update scheduled before the update (iOS 26)
-  still starts on time but is not listed by `scheduled()` and, when it
+- iOS: what the plugin keeps (queued button presses, scheduled live updates,
+  the activities the app ended, the background handler) moves from the app's
+  settings storage to files in a folder marked to be excluded from backups,
+  so that presses made on one device do not run on a device restored from
+  its backup (the mark is guidance to iOS, not a guarantee). The privacy
+  manifest no longer declares the use of that storage. Nothing is carried
+  over from earlier versions: presses still queued when the app updates are
+  not run, the background handler applies again once the app has registered
+  it at its next launch, and a live update scheduled before the update (iOS
+  26) still starts on time but is not listed by `scheduled()` and, when it
   starts, does not replace a live update with the same key. Likewise,
-  `startOrUpdate` does not bring back a key whose live update the app
-  ended before the update while the system still lists it as dismissed.
+  `startOrUpdate` does not bring back a key whose live update the app ended
+  before the update while the system still lists it as dismissed.
 - Example app: the Android application ID is
   `com.t_tech_app.live_updates_example` and the iOS bundle ID
   `com.t-tech-app.liveUpdatesExample` (App Group

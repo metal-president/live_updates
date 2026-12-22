@@ -1350,6 +1350,34 @@ public class LiveUpdatesBridgeTest {
 
   @Test
   @Config(sdk = 37)
+  public void pausedTimeLeftOutOnlyForMetricsThatMetricStyleShows() throws Exception {
+    // Rejected entries come first: MetricStyle shows the fourth, the paused time.
+    String id =
+        LiveUpdatesBridge.start(
+            "{\"title\":\"Pasta\",\"body\":\"Paused\",\"timerPaused\":754,\"metrics\":["
+                + "{\"label\":\"Bad\",\"type\":\"integer\",\"value\":\"12\"},"
+                + "{\"label\":\"Nan\",\"type\":\"decimal\",\"value\":\"NaN\"},"
+                + "{\"label\":\"Step\",\"type\":\"integer\",\"value\":2},"
+                + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000}]}");
+    Notification n = shown(id);
+    assertEquals(
+        "android.app.Notification$MetricStyle", n.extras.getString(Notification.EXTRA_TEMPLATE));
+    assertEquals(null, text(n, Notification.EXTRA_SUB_TEXT));
+    // A paused metric that MetricStyle did not take leaves the time in the text.
+    JSONObject content =
+        new JSONObject(
+            "{\"title\":\"Trip\",\"timerPaused\":754,\"metrics\":["
+                + "{\"label\":\"Left\",\"type\":\"pausedTimer\",\"value\":754000},"
+                + "{\"label\":\"Step\",\"type\":\"integer\",\"value\":2}]}");
+    assertEquals(
+        "12:34",
+        LiveUpdatesBridge.detailText(content, false, " \u00b7 ", java.util.Arrays.asList(1)));
+    assertNull(
+        LiveUpdatesBridge.detailText(content, false, " \u00b7 ", java.util.Arrays.asList(0, 1)));
+  }
+
+  @Test
+  @Config(sdk = 37)
   public void afterARestartTheEndedLookKeepsMetricsThatDoNotRun() throws Exception {
     // Paused and fixed metrics stay, with the paused time that the text left to them.
     String id =

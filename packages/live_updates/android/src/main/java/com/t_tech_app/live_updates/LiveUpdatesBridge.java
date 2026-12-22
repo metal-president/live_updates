@@ -3330,6 +3330,8 @@ public final class LiveUpdatesBridge {
         stepCount == 0 ? 0 : Math.max(0, Math.min(steps.optInt("current", 0), stepCount - 1));
     String mode = androidMode(content);
     boolean metrics = false;
+    // The index of each metric that MetricStyle shows.
+    List<Integer> styledMetrics = new ArrayList<>();
     boolean styled = false;
     boolean progressStyled = false;
     if (custom != null) {
@@ -3340,7 +3342,10 @@ public final class LiveUpdatesBridge {
       if (chip != null) b.setShortCriticalText(chip);
       metrics =
           LiveUpdatesApi37.setMetricStyle(
-              b, content.optJSONArray("metrics"), content.optInt("criticalMetric", -1));
+              b,
+              content.optJSONArray("metrics"),
+              content.optInt("criticalMetric", -1),
+              styledMetrics);
       if (metrics && !hasRunningMetric(content)) {
         // So that the ended look rebuilt from the shown notification keeps them.
         android.os.Bundle extras = new android.os.Bundle();
@@ -3386,7 +3391,10 @@ public final class LiveUpdatesBridge {
             ? clip((String) captionValue)
             : null;
     String separator = separator(content);
-    String detail = custom != null ? null : detailText(content, !metrics, separator);
+    String detail =
+        custom != null
+            ? null
+            : detailText(content, !metrics, separator, metrics ? styledMetrics : null);
     List<CharSequence> lines = new ArrayList<>();
     boolean hasBody = body != null && !body.isEmpty();
     if (hasBody) lines.add(bodyText);
@@ -3546,27 +3554,45 @@ public final class LiveUpdatesBridge {
         : DEFAULT_SEPARATOR;
   }
 
-  /**
-   * The time of a paused timer ("12:34", which has no chronometer; left out when one of the first
-   * three metrics, here or in MetricStyle, is a paused timer of the same time), "2/4 Preparing",
-   * "From → To" and, with {@code withMetrics}, "Label: value unit" for numbers and text (timers
-   * are left to the chronometer), joined with {@code separator}. Null when there is nothing to
-   * show.
-   */
+  /** {@link #detailText(JSONObject, boolean, String, List)} with MetricStyle on the first three. */
   @Nullable
   static String detailText(JSONObject content, boolean withMetrics, String separator) {
+    return detailText(content, withMetrics, separator, null);
+  }
+
+  /**
+   * The time of a paused timer ("12:34", which has no chronometer; left out when a shown metric,
+   * here or in MetricStyle, is a paused timer of the same time), "2/4 Preparing", "From → To" and,
+   * with {@code withMetrics}, "Label: value unit" for numbers and text (timers are left to the
+   * chronometer), joined with {@code separator}. Null when there is nothing to show.
+   * {@code styledMetrics} is the index of each metric that MetricStyle shows (null: the first
+   * three).
+   */
+  @Nullable
+  static String detailText(
+      JSONObject content,
+      boolean withMetrics,
+      String separator,
+      @Nullable List<Integer> styledMetrics) {
     List<String> parts = new ArrayList<>();
     // The metrics are shown here or by MetricStyle: either way, a paused time is not repeated,
     // unless the ended look rebuilt after a restart drops the MetricStyle (a running metric).
     org.json.JSONArray all = content.optJSONArray("metrics");
     org.json.JSONArray metrics = withMetrics ? all : null;
-    org.json.JSONArray shownMetrics = withMetrics || !hasRunningMetric(content) ? all : null;
+    List<Integer> shown = new ArrayList<>();
+    if (all != null && (withMetrics || !hasRunningMetric(content))) {
+      if (withMetrics || styledMetrics == null) {
+        for (int i = 0; i < all.length() && i < 3; i++) shown.add(i);
+      } else {
+        shown.addAll(styledMetrics);
+      }
+    }
     long paused = pausedTimerMillis(content);
     if (paused >= 0) {
       String time = pausedTimerText(paused);
       boolean inMetric = false;
-      for (int i = 0; shownMetrics != null && i < shownMetrics.length() && i < 3; i++) {
-        JSONObject m = shownMetrics.optJSONObject(i);
+      for (int i : shown) {
+        JSONObject m = all.optJSONObject(i);
         String type = m == null ? "" : m.optString("type");
         boolean pausedMetric = "pausedTimer".equals(type) || "pausedStopwatch".equals(type);
         if (pausedMetric && time.equals(metricText(m))) inMetric = true;

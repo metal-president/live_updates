@@ -345,6 +345,20 @@ void main() {
         ).subText,
         '12:34',
       );
+      // MetricStyle shows the metrics it accepts: the paused one fourth,
+      // after left-out entries, is shown, so the time is not repeated.
+      expect(
+        AndroidPreviewState.of(
+          paused([
+            const LiveUpdateMetric.decimal('A', double.nan),
+            const LiveUpdateMetric.decimal('B', double.infinity),
+            const LiveUpdateMetric.integer('Step', 2),
+            LiveUpdateMetric.pausedTimer('Left', left),
+          ]),
+          version: 17,
+        ).subText,
+        isNull,
+      );
     });
   });
 

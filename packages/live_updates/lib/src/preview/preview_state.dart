@@ -590,9 +590,10 @@ final class AndroidPreviewState {
   /// The paused timer, "2/4 Preparing", "From → To" and metrics as text
   /// (paused timers with their time; running ones are left out).
   ///
-  /// The paused timer is left out when one of the first three metrics is a
-  /// paused timer of the same time, unless `MetricStyle` shows the metrics
-  /// next to a running one (which the ended look may drop).
+  /// The paused timer is left out when a shown metric (one of the first
+  /// three, or one that `MetricStyle` shows) is a paused timer of the same
+  /// time, unless `MetricStyle` shows the metrics next to a running one
+  /// (which the ended look may drop).
   String? get detail {
     if (_custom) return null;
     final running = content.metrics.any(
@@ -600,17 +601,18 @@ final class AndroidPreviewState {
           m.kind == LiveUpdateMetricKind.timer ||
           m.kind == LiveUpdateMetricKind.stopwatch,
     );
+    final shown = metricStyle
+        ? [for (final (_, m) in styledMetrics) m]
+        : content.metrics.take(3);
     final inMetric =
         (!metricStyle || !running) &&
-        content.metrics
-            .take(3)
-            .any(
-              (m) =>
-                  (m.kind == LiveUpdateMetricKind.pausedTimer ||
-                      m.kind == LiveUpdateMetricKind.pausedStopwatch) &&
-                  m.value is Duration &&
-                  formatElapsed(m.value as Duration) == pausedTimer,
-            );
+        shown.any(
+          (m) =>
+              (m.kind == LiveUpdateMetricKind.pausedTimer ||
+                  m.kind == LiveUpdateMetricKind.pausedStopwatch) &&
+              m.value is Duration &&
+              formatElapsed(m.value as Duration) == pausedTimer,
+        );
     final parts = <String>[if (!inMetric) ?pausedTimer];
     if (stepCount >= 2) {
       parts.add(

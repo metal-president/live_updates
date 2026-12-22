@@ -327,15 +327,17 @@
   are no longer cut, and a stopwatch counts in digits there (new
   `LiveUpdatesTimerText(digits:)`) instead of shortened words. Where iOS 27
   makes the island narrow (such as in landscape), the timer gives way to the
-  progress ring, or to nothing without a progress. The minimal island, which
-  has no room for the digits, shows the progress ring or the icon for
-  `IosIslandContent.timer`. The expanded island leaves more room for the
-  stepper and journey layouts next to two buttons and keeps the stepper and
-  journey rows clear of its corners. VoiceOver reads each metric with its
-  label, the stepper as "Step 2 of 4" with the stage, the journey as one
-  element and the island icon as the title, and skips the Lock Screen
-  thumbnail. Run `dart run live_updates:create ios` again to update the
-  widget files.
+  progress ring, or to nothing without a progress. The expanded island
+  leaves more room for the stepper and journey layouts next to two buttons
+  and keeps the stepper and journey rows clear of its corners. VoiceOver
+  reads each metric with its label, the stepper as "Step 2 of 4" with the
+  stage, the journey as one element and the island icon as the title, and
+  skips the Lock Screen thumbnail. Run `dart run live_updates:create ios`
+  again to update the widget files.
+- **Behavior change (iOS):** the minimal Dynamic Island, which has no room
+  for the digits, shows the progress ring for `IosIslandContent.timer`, or
+  the icon without a progress, instead of a narrow timer. Run
+  `dart run live_updates:create ios` again to update the widget files.
 - Android: the notification text no longer repeats a paused
   `LiveUpdateTimer` when a paused metric shows the same time. On Android
   17, an update that ends after the app's process restarted keeps its
@@ -345,6 +347,9 @@
   the steps, journey and metrics on one line, joined by
   `AndroidLiveUpdateOptions.separator`, as Android 16+ does; before, it
   showed only the first of them. Expanded, each stays on a line of its own.
+  With a progress bar, Android 12 and later show the bar instead of that
+  line until the notification is expanded (see
+  [Platform guidelines and limits](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/platform-limits.md#android-limits)).
 - `LiveUpdatesPlatform` (for implementers of the platform interface):
   `actions` and `takeQueuedActions` use `LiveUpdateActionEvent`, `taps` is
   a `Stream<LiveUpdateTap>`, `pushTokens(id)` and `pushToStartTokens` are

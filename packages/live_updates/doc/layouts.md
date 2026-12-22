@@ -170,7 +170,10 @@ style the buttons (see below).
   system colors, so only colors you set need checking. Aim for a contrast
   ratio of at least 4.5:1 against black and against white; 3:1 is the
   minimum for bold text and for text of 18 points or more
-  ([source][ios-hig-accessibility]).
+  ([source][ios-hig-accessibility]). Only colors of middle lightness reach
+  4.5:1 against both, and none goes much past it (`0xFF4466FE` is about
+  4.6:1); where no such color fits, use the color for bold or large text,
+  which needs 3:1.
 - With a custom background, set the text color too, for example
   `backgroundColor: Color(0xFFFFFFFF), foregroundColor: Color(0xFF000000)`.
 - While the Always-On display dims the Lock Screen, the system colors are

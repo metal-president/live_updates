@@ -44,10 +44,13 @@ void main() {
       for (final dir in ['lib', 'android/src/main', 'ios', 'tool'])
         ...Directory(dir).listSync(recursive: true).whereType<File>(),
       File('README.md'),
+      // Each version's CHANGELOG stays on pub.dev.
+      File('CHANGELOG.md'),
       ...Directory('../live_updates_fcm/lib')
           .listSync(recursive: true)
           .whereType<File>(),
       File('../live_updates_fcm/README.md'),
+      File('../live_updates_fcm/example/example.md'),
     ];
     final broken = <String>[];
     var links = 0;

@@ -667,9 +667,14 @@ public final class LiveUpdatesBridge {
 
   /** Whether the Dart listener takes {@code press}; under actionLock. */
   private static boolean dartTakes(JSONObject press) {
+    return dartTakes(press, null);
+  }
+
+  /** {@code foreground}: whether the app is in the foreground, {@code null} to find out. */
+  private static boolean dartTakes(JSONObject press, @Nullable Boolean foreground) {
     // Not while the app is in the background: its process could be frozen
     // mid-handler, so the background handler (which holds the receiver) runs it.
-    if (actionListener == null || !inForeground()) return false;
+    if (actionListener == null || !(foreground != null ? foreground : inForeground())) return false;
     Set<String> filter = actionFilter;
     return filter == null || filter.contains(press.optString("update"));
   }
@@ -678,8 +683,8 @@ public final class LiveUpdatesBridge {
    * Whether {@code press} waits for a paused Dart listener of the app (only in the foreground, as
    * for {@link #dartTakes}). Under actionLock.
    */
-  private static boolean dartHolds(JSONObject press) {
-    if (actionListener == null || !inForeground()) return false;
+  private static boolean dartHolds(JSONObject press, @Nullable Boolean foreground) {
+    if (actionListener == null || !(foreground != null ? foreground : inForeground())) return false;
     Set<String> held = actionHeld;
     return held == null || held.contains(press.optString("update"));
   }
@@ -689,7 +694,13 @@ public final class LiveUpdatesBridge {
    * button does not open the app (those wait for Dart). Under actionLock.
    */
   private static boolean forBackground(JSONObject press) {
-    return !press.optBoolean("openApp", false) && !dartTakes(press) && !dartHolds(press);
+    return forBackground(press, null);
+  }
+
+  private static boolean forBackground(JSONObject press, @Nullable Boolean foreground) {
+    return !press.optBoolean("openApp", false)
+        && !dartTakes(press, foreground)
+        && !dartHolds(press, foreground);
   }
 
   private static boolean inForeground() {
@@ -697,7 +708,55 @@ public final class LiveUpdatesBridge {
         new android.app.ActivityManager.RunningAppProcessInfo();
     android.app.ActivityManager.getMyMemoryState(info);
     return info.importance
-        <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+            <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        // The plugin's own activity puts the process in the foreground, not the app.
+        && (!unlockActivityCounts() || appShown());
+  }
+
+  /** {@link LiveUpdatesUnlockActivity}s not destroyed yet. */
+  private static final java.util.concurrent.atomic.AtomicInteger unlockActivities =
+      new java.util.concurrent.atomic.AtomicInteger();
+
+  static void unlockActivityCreated() {
+    unlockActivities.incrementAndGet();
+  }
+
+  static void unlockActivityDestroyed() {
+    unlockActivityGoneAt = android.os.SystemClock.elapsedRealtime();
+    unlockActivities.decrementAndGet();
+  }
+
+  /** When the last of them was destroyed ({@code elapsedRealtime}), or 0. */
+  private static volatile long unlockActivityGoneAt;
+
+  /** How long the system may count the process as in the foreground after that. */
+  private static final long UNLOCK_ACTIVITY_LINGER_MS = 3000;
+
+  /** Whether the process can be in the foreground only for a {@link LiveUpdatesUnlockActivity}. */
+  private static boolean unlockActivityCounts() {
+    if (unlockActivities.get() > 0) return true;
+    long goneAt = unlockActivityGoneAt;
+    return goneAt != 0
+        && android.os.SystemClock.elapsedRealtime() - goneAt < UNLOCK_ACTIVITY_LINGER_MS;
+  }
+
+  /** The app's started activities, without {@link LiveUpdatesUnlockActivity}. */
+  private static final Set<Activity> startedActivities =
+      java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+  /** Forgets the activities seen so far (tests). */
+  static void forgetActivitiesForTests() {
+    synchronized (startedActivities) {
+      startedActivities.clear();
+    }
+    unlockActivityGoneAt = 0;
+  }
+
+  /** Whether an activity of the app is on the screen (it can be paused, as below another). */
+  static boolean appShown() {
+    synchronized (startedActivities) {
+      return !startedActivities.isEmpty();
+    }
   }
 
   /** Hands the queued presses Dart takes over (for example when the app comes back). */
@@ -744,20 +803,22 @@ public final class LiveUpdatesBridge {
   }
 
   static void emitAction(Context c, String updateId, String actionId) {
-    emitAction(c, updateId, actionId, null);
+    emitAction(c, updateId, actionId, null, null);
   }
 
   /**
    * Delivers a press of a button that does not open the app to the Dart listener, or queues it
    * and, when a background handler is registered, runs it in a headless engine. [result] (from a
-   * receiver's goAsync) is finished when that is done.
+   * receiver's goAsync) is finished when that is done. {@code foreground}: whether the app was in
+   * the foreground, {@code null} to find out now.
    */
   static void emitAction(
       Context c,
       String updateId,
       String actionId,
-      @Nullable android.content.BroadcastReceiver.PendingResult result) {
-    emitAction(c, updateId, actionId, result, false);
+      @Nullable android.content.BroadcastReceiver.PendingResult result,
+      @Nullable Boolean foreground) {
+    emitAction(c, updateId, actionId, result, foreground, false);
   }
 
   /**
@@ -770,6 +831,7 @@ public final class LiveUpdatesBridge {
       String updateId,
       String actionId,
       @Nullable android.content.BroadcastReceiver.PendingResult result,
+      @Nullable Boolean foreground,
       boolean openApp) {
     JSONObject press = new JSONObject();
     try {
@@ -787,7 +849,7 @@ public final class LiveUpdatesBridge {
     long dispatcher;
     synchronized (actionLock) {
       ActionListener listener = actionListener;
-      if (listener != null && dartTakes(press)) {
+      if (listener != null && dartTakes(press, foreground)) {
         listener.onAction(press.toString());
         if (result != null) result.finish();
         return;
@@ -802,7 +864,7 @@ public final class LiveUpdatesBridge {
       }
       writePendingActions(c, pending);
       // Not for one that waits for Dart (it opens the app, or a paused listener holds it).
-      dispatcher = forBackground(press) ? prefs(c).getLong(PREF_BG_DISPATCHER, 0) : 0;
+      dispatcher = forBackground(press, foreground) ? prefs(c).getLong(PREF_BG_DISPATCHER, 0) : 0;
     }
     if (openApp) warnLaterIfOpenAppPressesWait(c);
     if (dispatcher != 0) {
@@ -1198,6 +1260,16 @@ public final class LiveUpdatesBridge {
    * leave the launch tap as it is.
    */
   static void activityAttached(long engineId) {
+    // An engine attached to an activity already on the screen (Flutter added to an existing app)
+    // was not there to see it start.
+    Activity shown = activity;
+    android.view.View view =
+        shown == null || shown.getWindow() == null ? null : shown.getWindow().peekDecorView();
+    if (view != null && view.getWindowVisibility() == android.view.View.VISIBLE) {
+      synchronized (startedActivities) {
+        startedActivities.add(shown);
+      }
+    }
     synchronized (actionLock) {
       if (launchEngine != null && launchEngine == engineId) return;
       // The first engine there may have run before the activity (as when
@@ -1256,25 +1328,29 @@ public final class LiveUpdatesBridge {
     }
   }
 
-  private static boolean resumesWatched;
+  /** The application whose activities are watched (tests make a new one each). */
+  @Nullable private static Context watchedApp;
 
   /**
    * Hands queued presses to Dart whenever an activity of the app resumes: the app is in the
-   * foreground again, for example after a button that opens the app.
+   * foreground again, for example after a button that opens the app. Also keeps track of the
+   * activities on the screen (see {@link #appShown}).
    */
   private static void watchResumes(@Nullable Context c) {
-    if (resumesWatched || !(c instanceof android.app.Application)) return;
-    resumesWatched = true;
-    ((android.app.Application) c).registerActivityLifecycleCallbacks(new ResumeWatcher());
+    if (watchedApp == c || !(c instanceof android.app.Application)) return;
+    watchedApp = c;
+    ((android.app.Application) c).registerActivityLifecycleCallbacks(new ActivityWatcher());
   }
 
-  private static final class ResumeWatcher
+  private static final class ActivityWatcher
       implements android.app.Application.ActivityLifecycleCallbacks {
     private final android.os.Handler main =
         new android.os.Handler(android.os.Looper.getMainLooper());
 
     @Override
     public void onActivityResumed(@NonNull Activity activity) {
+      if (activity instanceof LiveUpdatesUnlockActivity) return;
+      started(activity);
       // After the resume: the process counts as in the foreground by then.
       main.post(LiveUpdatesBridge::deliverQueuedActions);
     }
@@ -1283,13 +1359,31 @@ public final class LiveUpdatesBridge {
     public void onActivityCreated(@NonNull Activity activity, @Nullable android.os.Bundle state) {}
 
     @Override
-    public void onActivityStarted(@NonNull Activity activity) {}
+    public void onActivityStarted(@NonNull Activity activity) {
+      started(activity);
+    }
+
+    // A paused activity is still on the screen, until it stops. Also here (and in resumed) for one
+    // that started before this watcher was there: it is paused before the unlock activity is
+    // created above it.
+    @Override
+    public void onActivityPaused(@NonNull Activity activity) {
+      started(activity);
+    }
+
+    private void started(Activity activity) {
+      if (activity instanceof LiveUpdatesUnlockActivity) return;
+      synchronized (startedActivities) {
+        startedActivities.add(activity);
+      }
+    }
 
     @Override
-    public void onActivityPaused(@NonNull Activity activity) {}
-
-    @Override
-    public void onActivityStopped(@NonNull Activity activity) {}
+    public void onActivityStopped(@NonNull Activity activity) {
+      synchronized (startedActivities) {
+        startedActivities.remove(activity);
+      }
+    }
 
     @Override
     public void onActivitySaveInstanceState(
@@ -1546,7 +1640,7 @@ public final class LiveUpdatesBridge {
    * launcher activity is exported, so extras without it may come from another
    * app and are ignored.
    */
-  private static String intentToken(Context c) {
+  static String intentToken(Context c) {
     SharedPreferences prefs = prefs(c);
     String token = prefs.getString(PREF_INTENT_TOKEN, null);
     if (token == null) {
@@ -1554,6 +1648,11 @@ public final class LiveUpdatesBridge {
       prefs.edit().putString(PREF_INTENT_TOKEN, token).apply();
     }
     return token;
+  }
+
+  /** Whether {@code token} is the one in the plugin's own intents. */
+  static boolean isIntentToken(Context c, @Nullable String token) {
+    return intentToken(c).equals(token);
   }
 
   private static SharedPreferences prefs(Context c) {
@@ -2780,7 +2879,7 @@ public final class LiveUpdatesBridge {
     intent.removeExtra(EXTRA_UPDATE_ID);
     intent.removeExtra(EXTRA_ROUTE);
     intent.removeExtra(EXTRA_TAP_KEYED);
-    if (!intentToken(c).equals(token)) return null; // Not from our notifications.
+    if (!isIntentToken(c, token)) return null; // Not from our notifications.
     // The data URI only keeps the PendingIntents apart; clear it before
     // Flutter reads it as a deep link (plugins see the intent first).
     Uri data = intent.getData();
@@ -2817,7 +2916,7 @@ public final class LiveUpdatesBridge {
     if (event.pressUpdate != null && event.pressAction != null) {
       // The press waits for the app's Dart listener, however long it takes
       // to start.
-      emitAction(c, event.pressUpdate, event.pressAction, null, true);
+      emitAction(c, event.pressUpdate, event.pressAction, null, null, true);
     } else if (event.tap != null) {
       deliverTap(event.tap, launch);
     }
@@ -3924,6 +4023,7 @@ public final class LiveUpdatesBridge {
         Log.w(LOG_TAG, "A button without an id was left out");
         continue;
       }
+      boolean requiresUnlock = a.optBoolean("requiresUnlock", false);
       PendingIntent pi;
       if (a.optBoolean("opensApp", false)) {
         Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
@@ -3938,12 +4038,14 @@ public final class LiveUpdatesBridge {
         pi =
             PendingIntent.getActivity(
                 c, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+      } else if (requiresUnlock && Build.VERSION.SDK_INT < 31) {
+        pi = LiveUpdatesUnlockActivity.intent(c, id, actionId);
       } else {
         pi = LiveUpdatesActionReceiver.intent(c, id, actionId);
       }
       Notification.Action.Builder action =
           new Notification.Action.Builder(actionIcon(c, a), a.optString("title"), pi);
-      if (a.optBoolean("requiresUnlock", false) && Build.VERSION.SDK_INT >= 31) {
+      if (requiresUnlock && Build.VERSION.SDK_INT >= 31) {
         action.setAuthenticationRequired(true);
       }
       b.addAction(action.build());

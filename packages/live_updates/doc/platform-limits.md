@@ -165,8 +165,10 @@ differently.
 - **Buttons that require unlocking:** `requiresUnlock` asks Android to send
   the press only on an unlocked device, a setting that Android 12 (API 31)
   added ([source][android-action-authentication]). On Android 11 and
-  earlier the button can be pressed on the lock screen without unlocking,
-  and the press is handled.
+  earlier the button starts an activity of the plugin instead, which shows
+  nothing and only passes the press on: the system asks for the unlock
+  before it starts an activity, and closes the notification shade
+  (`handleRemoteViewClick` in [Android 11][android-11-action-click]).
 - **Duration:** on Android 8.0 and later, a live update is removed 8 hours
   after it started by default, as on iOS, even if the app is not running; later updates do not
   reset it (`AndroidLiveUpdateOptions.maxDuration`; `null` for no limit).
@@ -206,6 +208,7 @@ differently.
 [android-action-authentication]: https://developer.android.com/reference/android/app/Notification.Action.Builder#setAuthenticationRequired(boolean)
 [android-16-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/app/Notification.java
 [android-15-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/core/java/android/app/Notification.java
+[android-11-action-click]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarRemoteInputCallback.java
 [android-11-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/core/java/android/app/Notification.java
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities

@@ -135,6 +135,32 @@ sent them:
 With Firebase, [`live_updates_fcm`](https://pub.dev/packages/live_updates_fcm)
 does this for you.
 
+## When the app and your server change the same update
+
+Both can change a live update with the same key. The change that is applied
+last stays, so send complete content from both.
+
+Take care when your server can end the update. `startOrUpdate` shows an
+update when none is running with its key. When it runs after the `end`, it
+shows the ended update again: iOS replaces it with a new activity, and
+Android posts the notification again. That can also happen when the app
+called it before the `end` arrived, because it waits for earlier calls with
+that key and prepares images first (see
+[Calls in order](usage.md#calls-in-order)). So:
+
+- use `startOrUpdate` to show an update, or to show it again on purpose;
+- change its content with `LiveUpdate.update`. After an `end` it throws a
+  `LiveUpdateException` with the reason `LiveUpdateFailure.ended` and shows
+  nothing.
+
+```dart
+try {
+  await (await LiveUpdates.find('order-1234'))?.update(content);
+} on LiveUpdateException catch (e) {
+  if (e.reason != LiveUpdateFailure.ended) rethrow;
+}
+```
+
 See [docs/testing-remote.md](https://github.com/metal-president/live_updates/blob/main/docs/testing-remote.md)
 for a step-by-step verification guide and
 [`tool/send_push.dart`](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/tool/send_push.dart)

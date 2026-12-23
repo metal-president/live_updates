@@ -68,6 +68,9 @@ To make sure updates do not outlive their purpose, use what always works:
 - **From your server:** send an `end` when the activity or the session is
   over (see [Remote updates](remote-updates.md)).
 
+Live updates that start (`onStarted`) and taps (`onTap`) before your app
+listens are kept for the first listener while the app's process runs: the
+last 64 starts and the last 16 taps, on both platforms.
 
 ## One live update per key
 

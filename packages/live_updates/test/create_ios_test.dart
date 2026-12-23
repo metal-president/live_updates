@@ -6,6 +6,7 @@ import 'package:live_updates/src/cli/create_ios.dart'
     show
         enableLiveActivities,
         layoutFileVersion,
+        withoutComments,
         layoutVersionNeeds,
         statedLayoutVersion;
 import 'package:live_updates/src/widget_template_version.dart';
@@ -262,6 +263,48 @@ void fileRules() {
     // --force writes the current file again.
     expect(await run(['--force']), 0);
     expect(version(), '$iosWidgetLayoutVersion');
+  });
+
+  test('withoutComments leaves out comments only', () {
+    expect(withoutComments('a // b\nc /* d\ne */ f'), 'a \nc  f');
+    // Swift block comments nest.
+    expect(withoutComments('a /* b /* c */ d */ e'), 'a  e');
+    expect(withoutComments('// a/*.swift\nb'), '\nb');
+    expect(withoutComments('a("https://b") // c\nd'), 'a("https://b") \nd');
+    expect(withoutComments(r'a("\"//b") /* c */'), r'a("\"//b") ');
+    expect(
+      withoutComments('"" // a\n"""\nb // c " /* d\n""" // e'),
+      '"" \n"""\nb // c " /* d\n""" ',
+    );
+    // Not closed: the string ends with its line.
+    expect(withoutComments('a("b\nc // d'), 'a("b\nc ');
+  });
+
+  test('another file with the older tap URL makes the layout version 2', () {
+    final f = File('${root.path}/WLiveActivity.swift')
+      ..writeAsStringSync(
+        'LiveUpdatesExpandedLeading(state: state)\n'
+        '.widgetURL(state.liveUpdatesTapURL(activityID: context.activityID))\n',
+      );
+    // The plugin's own file declares it.
+    File('${root.path}/LiveUpdatesViews.swift')
+        .writeAsStringSync('var liveUpdatesTapURL: URL? { nil }\n');
+    expect(layoutFileVersion(f), 3);
+    final card = File('${root.path}/Cards/OrderCard.swift')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('// Link(destination: state.liveUpdatesTapURL)\n');
+    expect(layoutFileVersion(f), 3);
+    // Not UTF-8.
+    card.writeAsBytesSync([0x2f, 0x2f, 0x93, 0xfa, 0x96, 0x7b, 0x0a]);
+    expect(layoutFileVersion(f), 3);
+    card.writeAsStringSync('Link(destination: state.liveUpdatesTapURL!) {}\n');
+    expect(layoutFileVersion(f), 2);
+    // Also behind a link.
+    final shared = File('${root.path}/shared.txt');
+    card.renameSync(shared.path);
+    expect(layoutFileVersion(f), 3);
+    Link(card.path).createSync(shared.path);
+    expect(layoutFileVersion(f), 2);
   });
 
   test('layoutFileVersion and statedLayoutVersion', () {

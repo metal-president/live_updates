@@ -974,6 +974,40 @@ struct ForgedURLTests {
   }
 }
 
+/// Whether a tap URL without the activity id is taken.
+struct RouteTapTests {
+  private func widget(marked: Bool = true, layout: Int?)
+    -> LiveUpdatesBridge.LiveUpdatesWidgetExtension
+  {
+    (marked: marked, minimum: "16.2", runs: true, templateVersion: 8, layoutVersion: layout)
+  }
+
+  @Test func onlyWhileAWidgetMaySendNoId() {
+    #expect(!LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3)]))
+    #expect(!LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 4), widget(layout: 3)]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 2)]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3), widget(layout: 1)]))
+    // Before 0.5.7 no version was recorded.
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: nil)]))
+  }
+
+  @Test func otherWidgetsDoNotCount() {
+    #expect(
+      !LiveUpdatesBridge.mayTapWithRouteOnly([
+        widget(layout: 3), widget(marked: false, layout: nil),
+      ]))
+  }
+
+  @Test func theyAreKeptWithoutAMarkedWidget() {
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(marked: false, layout: 3)]))
+  }
+
+  @Test func theExampleSendsTheId() {
+    #expect(!LiveUpdatesBridge.takesRouteTaps)
+  }
+}
+
 struct ImageDirectoryTests {
   // Shown as skipped, not passed, in a build without the App Group.
   @Test(.enabled(if: LiveUpdatesBridge.imageDirectory() != nil, "needs the App Group"))

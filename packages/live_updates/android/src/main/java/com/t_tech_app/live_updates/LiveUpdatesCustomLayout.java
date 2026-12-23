@@ -437,7 +437,7 @@ final class LiveUpdatesCustomLayout {
     @Nullable
     Bitmap get(@Nullable String name) {
       // A file name in the image directory only.
-      if (name == null || name.isEmpty() || name.contains("/") || name.startsWith(".")) {
+      if (!LiveUpdatesBridge.isImageName(name)) {
         return null;
       }
       if (decoded.containsKey(name)) return decoded.get(name);

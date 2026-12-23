@@ -974,6 +974,18 @@ struct ForgedURLTests {
   }
 }
 
+struct ImageDirectoryTests {
+  @Test func itIsKeptOutOfBackups() throws {
+    // The App Group is not available in every simulator build.
+    guard let path = LiveUpdatesBridge.imageDirectory() else { return }
+    let folder = URL(fileURLWithPath: path, isDirectory: true)
+    #expect(FileManager.default.fileExists(atPath: path))
+    let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+    #expect(values.isExcludedFromBackup == true)
+    #expect(LiveUpdatesBridge.imageDirectory() == path)
+  }
+}
+
 /// Scheduling helpers that run without requesting activities.
 struct ScheduleTests {
   private func object(_ json: String) throws -> [String: Any] {

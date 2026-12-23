@@ -187,7 +187,7 @@ final class LiveUpdatesScheduler {
       }
     }
     for (String name : names) {
-      if (name == null || name.contains("/") || name.startsWith(".")) continue;
+      if (!LiveUpdatesBridge.isImageName(name)) continue;
       java.io.File file = LiveUpdatesBridge.imageFile(c, name);
       if (file.exists() && file.lastModified() < untilMillis) file.setLastModified(untilMillis);
     }
@@ -447,7 +447,8 @@ final class LiveUpdatesScheduler {
     } catch (RuntimeException e) {
       // Such as the per-app alarm limit: the schedule stays stored and is
       // set again at the next restore, rather than crashing a receiver.
-      Log.e(LOG_TAG, "Could not set the alarm of a scheduled live update", e);
+      LiveUpdatesBridge.logError(
+          c, LOG_TAG, "Could not set the alarm of a scheduled live update", e);
     }
   }
 

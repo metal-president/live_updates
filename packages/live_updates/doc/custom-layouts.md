@@ -192,7 +192,8 @@ It writes these files to `android/app/src/main/res/`:
   picks another name. Running `create android` again keeps them; `--force`
   replaces them, keeping a copy of a changed file in
   `android/app/live_updates_backup/` (outside `res/`, where the build
-  accepts only resource files).
+  accepts only resource files). When a file or folder it would write is a
+  symbolic link, it writes nothing and prints the path.
 - **Keep file:** `raw/live_updates_keep.xml`, which keeps the layouts in
   release builds (see [Release builds](#release-builds)).
 

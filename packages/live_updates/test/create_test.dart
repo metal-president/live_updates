@@ -58,6 +58,23 @@ void main() {
     );
   });
 
+  test(
+    'without a platform, a symbolic link on either one stops both',
+    () async {
+      makeIos();
+      makeAndroid();
+      final outside = Directory('${root.path}/outside')..createSync();
+      Link('${root.path}/android/app/src/main/res/layout')
+          .createSync(outside.path, recursive: true);
+      expect(await run(dirs()), 73);
+      expect(
+        Directory('${root.path}/ios/LiveUpdatesWidget').existsSync(),
+        false,
+      );
+      expect(outside.listSync(), isEmpty);
+    },
+  );
+
   test('without any platform folder, fails', () async {
     expect(await run(dirs()), 66);
   });

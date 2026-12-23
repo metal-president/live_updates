@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'create_android.dart';
 import 'create_ios.dart';
+import 'safe_write.dart';
 
 const _usage =
     '''
@@ -143,11 +144,33 @@ Future<int> create(
       stdout.writeln('skip   Android (no $androidDir/app/src/main)');
     }
   }
+  final name = values['--name'] ?? 'LiveUpdatesWidget';
+  final appGroup = noAppGroup ? null : values['--app-group'] ?? 'auto';
+  final layout = values['--layout'] ?? defaultAndroidLayout;
+  // Before the first write, for both platforms.
+  if (hasLink([
+    if (ios)
+      ...iosWritePaths(
+        name: name,
+        iosDir: iosDir,
+        force: force,
+        editXcode: !noXcode,
+        appGroup: appGroup,
+      ),
+    if (android)
+      ...androidWritePaths(
+        layout: layout,
+        androidDir: androidDir,
+        force: force,
+      ),
+  ])) {
+    return linkExitCode;
+  }
   if (ios) {
     final result = await createIos(
-      name: values['--name'] ?? 'LiveUpdatesWidget',
+      name: name,
       iosDir: iosDir,
-      appGroup: noAppGroup ? null : values['--app-group'] ?? 'auto',
+      appGroup: appGroup,
       editXcode: !noXcode,
       force: force,
       templates: iosTemplates,
@@ -157,7 +180,7 @@ Future<int> create(
   if (android) {
     if (ios) stdout.writeln();
     return createAndroid(
-      layout: values['--layout'] ?? defaultAndroidLayout,
+      layout: layout,
       androidDir: androidDir,
       force: force,
       templates: androidTemplates,

@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.util.Log;
 import androidx.annotation.ChecksSdkIntAtLeast;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -234,6 +233,6 @@ final class LiveUpdatesApi37 {
    */
   private static void warn(String message, Throwable e) {
     if (!warned.add(message)) return;
-    Log.w(TAG, message, e);
+    LiveUpdatesBridge.logError(LiveUpdatesBridge.context, TAG, message, e);
   }
 }

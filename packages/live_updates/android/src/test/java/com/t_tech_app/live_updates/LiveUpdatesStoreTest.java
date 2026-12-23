@@ -125,4 +125,122 @@ public class LiveUpdatesStoreTest {
     assertEquals("[\"k\"]", prefs.getString("dismissedIds", null));
     assertEquals("this-device", prefs.getString("installId", null));
   }
+
+  private static final String[] CONTENT_KEYS = {
+    "schedules", "ends", "earlyUpdates", "pendingActions", "actionsInFlight"
+  };
+
+  private File contentDir() {
+    return new File(app.getNoBackupFilesDir(), "live_updates_data");
+  }
+
+  private String schedules(String key, long at) {
+    return "{\"" + key + "\":{\"at\":" + at + ",\"json\":\"{\\\"title\\\":\\\"Größe\\\"}\"}}";
+  }
+
+  @Test
+  public void contentIsNotKeptInThePreferences() {
+    for (String key : CONTENT_KEYS) {
+      LiveUpdatesStore.putContent(app, key, "{\"a\":\"Größe 配達\"}");
+      assertFalse(key, raw().contains(key));
+      assertTrue(key, new File(contentDir(), key + ".json").isFile());
+      // Also in the next process.
+      LiveUpdatesStore.resetCheck();
+      assertEquals("{\"a\":\"Größe 配達\"}", LiveUpdatesStore.content(app, key));
+      LiveUpdatesStore.putContent(app, key, null);
+      assertNull(LiveUpdatesStore.content(app, key));
+      assertFalse(key, new File(contentDir(), key + ".json").exists());
+    }
+    assertEquals(0, contentDir().list().length);
+  }
+
+  @Test
+  public void contentOfAnEarlierVersionIsMoved() {
+    setInstallTimes(1_000, 2_000);
+    SharedPreferences.Editor old = raw().edit().putString("dismissedIds", "[\"k\"]");
+    for (String key : CONTENT_KEYS) old.putString(key, "[\"" + key + "\"]");
+    old.commit();
+    for (String key : CONTENT_KEYS) {
+      assertEquals("[\"" + key + "\"]", LiveUpdatesStore.content(app, key));
+      assertFalse(key, raw().contains(key));
+    }
+    assertEquals("[\"k\"]", raw().getString("dismissedIds", null));
+  }
+
+  @Test
+  public void aScheduleOfAnEarlierVersionIsSetAgain() {
+    setInstallTimes(1_000, 2_000);
+    long at = System.currentTimeMillis() + 3_600_000;
+    raw().edit().putString("schedules", schedules("k", at)).commit();
+    LiveUpdatesBridge.engineAttached(app);
+    AlarmManager alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+    assertEquals(1, shadowOf(alarms).getScheduledAlarms().size());
+    assertFalse(raw().contains("schedules"));
+    assertEquals(schedules("k", at), LiveUpdatesStore.content(app, "schedules"));
+  }
+
+  @Test
+  public void aMoveThatStoppedInBetweenIsDoneAgain() throws Exception {
+    // The file was written, but the process ended before the preferences were.
+    setInstallTimes(1_000, 2_000);
+    raw().edit().putString("schedules", "{\"k\":1}").commit();
+    assertTrue(contentDir().mkdirs());
+    try (FileOutputStream out = new FileOutputStream(new File(contentDir(), "schedules.json"))) {
+      out.write("{\"k\":1}".getBytes(StandardCharsets.UTF_8));
+    }
+    // Or before the file was complete.
+    raw().edit().putString("ends", "{\"e\":1}").commit();
+    try (FileOutputStream out = new FileOutputStream(new File(contentDir(), "ends.json.tmp"))) {
+      out.write("{\"e".getBytes(StandardCharsets.UTF_8));
+    }
+    assertEquals("{\"k\":1}", LiveUpdatesStore.content(app, "schedules"));
+    assertEquals("{\"e\":1}", LiveUpdatesStore.content(app, "ends"));
+    assertFalse(raw().contains("schedules"));
+    assertFalse(raw().contains("ends"));
+    assertFalse(new File(contentDir(), "ends.json.tmp").exists());
+  }
+
+  @Test
+  public void contentStaysInThePreferencesWhileItsFileCannotBeWritten() throws Exception {
+    setInstallTimes(1_000, 2_000);
+    raw().edit().putString("schedules", "{\"k\":1}").commit();
+    // A file where the folder should be: nothing can be written.
+    assertTrue(contentDir().createNewFile());
+    assertEquals("{\"k\":1}", LiveUpdatesStore.content(app, "schedules"));
+    LiveUpdatesStore.putContent(app, "schedules", "{\"k\":2}");
+    assertEquals("{\"k\":2}", LiveUpdatesStore.content(app, "schedules"));
+    assertEquals("{\"k\":2}", raw().getString("schedules", null));
+    // The next start moves it.
+    assertTrue(contentDir().delete());
+    LiveUpdatesStore.resetCheck();
+    assertEquals("{\"k\":2}", LiveUpdatesStore.content(app, "schedules"));
+    assertFalse(raw().contains("schedules"));
+    assertTrue(new File(contentDir(), "schedules.json").isFile());
+  }
+
+  @Test
+  public void contentThatCannotBeReadLaterIsNotLost() throws Exception {
+    LiveUpdatesStore.putContent(app, "schedules", "{\"k\":1}");
+    File file = new File(contentDir(), "schedules.json");
+    // A folder in its place: reading it fails.
+    assertTrue(file.delete());
+    assertTrue(file.mkdir());
+    assertEquals("{\"k\":1}", LiveUpdatesStore.content(app, "schedules"));
+    // Read once per process.
+    assertTrue(file.delete());
+    LiveUpdatesStore.putContent(app, "schedules", "{\"k\":2}");
+    LiveUpdatesStore.resetCheck();
+    assertEquals("{\"k\":2}", LiveUpdatesStore.content(app, "schedules"));
+    assertTrue(file.delete());
+    assertEquals("{\"k\":2}", LiveUpdatesStore.content(app, "schedules"));
+  }
+
+  @Test
+  public void contentRestoredFromAnotherDeviceIsNotMoved() {
+    SharedPreferences.Editor old = raw().edit().putString("installId", "other-device");
+    for (String key : CONTENT_KEYS) old.putString(key, "[\"" + key + "\"]");
+    old.commit();
+    for (String key : CONTENT_KEYS) assertNull(LiveUpdatesStore.content(app, key));
+    assertFalse(contentDir().exists());
+  }
 }

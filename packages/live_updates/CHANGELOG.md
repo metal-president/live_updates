@@ -11,6 +11,13 @@
   write anything when a file or folder they would write is a symbolic link,
   print its path and exit with code 73. Before, they changed what the link
   pointed to.
+- **Behavior change:** on Android, stored content (schedules, content for
+  `endAt`, remote updates that came before their start, and button presses
+  that wait) is no longer in the app's preferences but in files that backups
+  leave out. The first start after the update moves what an earlier version
+  stored. An earlier version of the plugin does not read the new files, so an
+  app that goes back to one does not show its schedules, and can show them
+  late once it uses this version again.
 - `LiveUpdateImage.network` no longer reads the body of a redirect.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in

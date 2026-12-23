@@ -90,11 +90,11 @@ public class LiveUpdatesEndTest {
     return app.getSharedPreferences("com.ttechapp.live_updates", Context.MODE_PRIVATE);
   }
 
-  /** Moves the stored time of {@code key} in {@code pref} to the past, as the clock cannot be. */
-  private void makeDue(String pref, String key, String field) throws Exception {
-    JSONObject all = new JSONObject(prefs().getString(pref, "{}"));
+  /** Moves the stored time of {@code key} in {@code stored} to the past, as the clock cannot be. */
+  private void makeDue(String stored, String key, String field) throws Exception {
+    JSONObject all = new JSONObject(LiveUpdatesStore.content(app, stored));
     all.getJSONObject(key).put(field, System.currentTimeMillis() - 1);
-    prefs().edit().putString(pref, all.toString()).commit();
+    LiveUpdatesStore.putContent(app, stored, all.toString());
   }
 
   private void fireEndAlarm() throws Exception {
@@ -484,7 +484,7 @@ public class LiveUpdatesEndTest {
     LiveUpdatesBridge.startOrUpdate("b", withEnd);
     LiveUpdatesBridge.endAll(false);
     assertTrue(shadowOf(alarms).getScheduledAlarms().isEmpty());
-    assertEquals("{}", prefs().getString("ends", "{}"));
+    assertNull(LiveUpdatesStore.content(app, "ends"));
   }
 
   @Test

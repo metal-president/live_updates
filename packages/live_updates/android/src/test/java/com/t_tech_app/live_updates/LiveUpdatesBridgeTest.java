@@ -1910,13 +1910,13 @@ public class LiveUpdatesBridgeTest {
 
   /** Moves the time of every queued press {@code millis} into the past. */
   private void agePendingPresses(long millis) throws Exception {
-    android.content.SharedPreferences prefs = LiveUpdatesStore.prefs(app);
-    org.json.JSONArray pending = new org.json.JSONArray(prefs.getString("pendingActions", "[]"));
+    org.json.JSONArray pending =
+        new org.json.JSONArray(LiveUpdatesStore.content(app, "pendingActions"));
     for (int i = 0; i < pending.length(); i++) {
       JSONObject p = pending.getJSONObject(i);
       p.put("at", p.getLong("at") - millis);
     }
-    prefs.edit().putString("pendingActions", pending.toString()).commit();
+    LiveUpdatesStore.putContent(app, "pendingActions", pending.toString());
   }
 
   @Test
@@ -2042,10 +2042,8 @@ public class LiveUpdatesBridgeTest {
 
   @Test
   public void pressesStoredByEarlierVersionsAreStillRun() {
-    LiveUpdatesStore.prefs(app)
-        .edit()
-        .putString("pendingActions", "[[\"u\",\"old\"],\"junk\",[\"x\"]]")
-        .commit();
+    LiveUpdatesStore.putContent(
+        app, "pendingActions", "[[\"u\",\"old\"],\"junk\",[\"x\"]]");
     String[] taken = LiveUpdatesBridge.takeQueuedActions();
     assertEquals(Arrays.asList("u:old"), summaries(taken));
     JSONObject press = json(taken[0]);
@@ -2350,8 +2348,9 @@ public class LiveUpdatesBridgeTest {
 
   /** {@code "<update>:<action>"} of the presses the background handler took and not finished. */
   private List<String> inFlight() throws Exception {
+    String inFlightJson = LiveUpdatesStore.content(app, "actionsInFlight");
     org.json.JSONArray all =
-        new org.json.JSONArray(LiveUpdatesStore.prefs(app).getString("actionsInFlight", "[]"));
+        inFlightJson == null ? new org.json.JSONArray() : new org.json.JSONArray(inFlightJson);
     List<String> out = new ArrayList<>();
     for (int i = 0; i < all.length(); i++) out.add(summary(all.getJSONObject(i).toString()));
     return out;

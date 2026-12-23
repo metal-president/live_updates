@@ -102,6 +102,11 @@ public class LiveUpdatesPushOrderTest {
     return out;
   }
 
+  private JSONObject earlyUpdates() throws Exception {
+    String stored = LiveUpdatesStore.content(app, "earlyUpdates");
+    return stored == null ? new JSONObject() : new JSONObject(stored);
+  }
+
   private SharedPreferences prefs() {
     return app.getSharedPreferences("com.ttechapp.live_updates", Context.MODE_PRIVATE);
   }
@@ -263,10 +268,10 @@ public class LiveUpdatesPushOrderTest {
 
   /** Moves the time at which the device kept the early update of {@code id} back. */
   private void ageEarly(String id, long millis) throws Exception {
-    JSONObject all = new JSONObject(prefs().getString("earlyUpdates", "{}"));
+    JSONObject all = earlyUpdates();
     JSONObject entry = all.getJSONObject(id);
     entry.put("s", entry.getLong("s") - millis);
-    prefs().edit().putString("earlyUpdates", all.toString()).commit();
+    LiveUpdatesStore.putContent(app, "earlyUpdates", all.toString());
   }
 
   @Test
@@ -377,7 +382,7 @@ public class LiveUpdatesPushOrderTest {
 
   /** The ids of the early updates the device keeps. */
   private List<String> earlyIds() throws Exception {
-    JSONObject all = new JSONObject(prefs().getString("earlyUpdates", "{}"));
+    JSONObject all = earlyUpdates();
     List<String> ids = new ArrayList<>();
     for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) ids.add(it.next());
     return ids;
@@ -391,7 +396,7 @@ public class LiveUpdatesPushOrderTest {
     ageEarly("p-left", LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS + 1000);
     push("start", "p-next", titled("A"), 1000);
     assertEquals(new ArrayList<String>(), earlyIds());
-    assertFalse(prefs().contains("earlyUpdates"));
+    assertNull(LiveUpdatesStore.content(app, "earlyUpdates"));
   }
 
   @Test

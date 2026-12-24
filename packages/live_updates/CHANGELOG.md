@@ -40,6 +40,10 @@
   while the island is limited in width (iOS 27). On an iPhone that shows two
   Live Activities side by side, the progress ring touched the icon. It comes
   with the same widget files.
+- iOS: on the trailing side of the expanded Dynamic Island, the progress ring
+  has the accent color and the icon the same size as on the leading side.
+  Without buttons, the ends of the progress bar are no longer cut off by the
+  rounded corners. It comes with the same widget files.
 - `LiveUpdateImage.network` no longer reads the body of a redirect.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in

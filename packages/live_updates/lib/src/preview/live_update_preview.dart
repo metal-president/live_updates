@@ -1267,7 +1267,7 @@ class _IslandItem extends StatelessWidget {
       ),
       'icon' => _IslandIcon(
         state: state,
-        size: large ? 36 : 22,
+        size: large ? 40 : 22,
         tint: state.tint,
       ),
       final String text? when state.text(text) != null => ConstrainedBox(

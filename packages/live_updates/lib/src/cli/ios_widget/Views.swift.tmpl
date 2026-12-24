@@ -496,6 +496,8 @@ struct LiveUpdatesExpandedTrailing: View {
         // The size on the leading side too: the ring would fill the region
         // and push the buttons out of the island.
         LiveUpdatesIslandItem(state: state, content: "progress").frame(width: 36, height: 36)
+      } else if choice == "icon" {
+        LiveUpdatesIslandIcon(state: state).frame(width: 40, height: 40)
       } else if let choice, choice != "timer" {
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
       } else if state.liveUpdatesHasTimer
@@ -509,6 +511,7 @@ struct LiveUpdatesExpandedTrailing: View {
       }
     }
     .modifier(LiveUpdatesCornerInset(edge: .trailing))
+    .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -521,10 +524,11 @@ struct LiveUpdatesExpandedTrailing: View {
 /// their look.
 private struct LiveUpdatesCornerInset: ViewModifier {
   let edge: Edge.Set
+  var length: CGFloat = 6
 
   func body(content: Content) -> some View {
     if #available(iOS 26.0, *) {
-      content.padding(edge, 6)
+      content.padding(edge, length)
     } else {
       content
     }
@@ -605,7 +609,10 @@ struct LiveUpdatesExpandedBottom: View {
             }
           }
           if showsProgress {
+            // Without buttons it is at the bottom, where the island's corners
+            // cut off more.
             LiveUpdatesProgressBar(state: state)
+              .modifier(LiveUpdatesCornerInset(edge: hasButtons ? [] : .horizontal, length: 12))
           }
         }
       }

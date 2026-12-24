@@ -237,6 +237,40 @@ void main() {
     }
   });
 
+  test('the expanded trailing icon and ring look like the leading ones', () {
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    for (final side in ['Leading', 'Trailing']) {
+      final region = RegExp(
+        '^struct LiveUpdatesExpanded$side: View \\{\\n(.*?)^\\}\\n',
+        multiLine: true,
+        dotAll: true,
+      ).firstMatch(views)![1]!;
+      expect(region, contains('.tint(palette.tint)'), reason: side);
+      expect(
+        region,
+        contains(
+          'LiveUpdatesIslandIcon(state: state).frame(width: 40, height: 40)',
+        ),
+        reason: side,
+      );
+    }
+  });
+
+  test(
+    'a progress bar at the bottom of the island keeps clear of the corners',
+    () {
+      final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+          .readAsStringSync();
+      expect(
+        views,
+        contains(
+          '.modifier(LiveUpdatesCornerInset(edge: hasButtons ? [] : .horizontal, length: 12))',
+        ),
+      );
+    },
+  );
+
   test('the compact trailing item keeps clear of the leading one', () {
     // With two Live Activities on a wide island (iOS 27), both sides of each
     // are next to each other.

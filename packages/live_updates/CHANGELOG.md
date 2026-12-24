@@ -1,3 +1,25 @@
+## Unreleased
+
+- **Behavior change:** an image with more than 52 million pixels (width x
+  height) is no longer decoded, because a small file can declare a size
+  that needs gigabytes of memory. The call fails with a
+  `LiveUpdateException` that names the image and its size (an image of
+  `extraImages` is left out, and an icon asset is replaced by the default
+  icon). Photos of 48 and 50 megapixels still work; scale down photos of 108
+  or 200 megapixels first.
+- **Behavior change:** `create ios` and `create android` stop before they
+  write anything when a file or folder they would write is a symbolic link,
+  print its path and exit with code 73. Before, they changed what the link
+  pointed to.
+- `LiveUpdateImage.network` no longer reads the body of a redirect.
+- Android: the log no longer has icon and asset names that are not valid
+  names (they can come from a remote payload), only their length, and in
+  release builds an error is logged with its type only.
+- Android: an image name in a remote payload that starts with `.` is
+  ignored, as on iOS.
+- iOS: the folder with images and icons in the App Group is marked as
+  excluded from backups.
+
 ## 0.8.0
 
 - **Breaking:** `LiveUpdates.onTap` is a `Stream<LiveUpdateTap>` instead

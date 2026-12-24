@@ -1,12 +1,24 @@
 import 'dart:convert' show utf8;
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'image_scaling.dart';
 import 'models.dart';
+
+/// What [IconStore.store] did with an icon.
+enum IconStoreResult {
+  /// The icon is stored.
+  stored,
+
+  /// The asset could not be loaded, decoded or written.
+  notLoaded,
+
+  /// The image has too many pixels to decode.
+  tooManyPixels,
+}
 
 /// Copies [LiveUpdateIcon.asset] icons into the directory shared with the
 /// iOS widget extension, under a name derived from the asset name only, so
@@ -31,20 +43,20 @@ class IconStore {
   static String fileName(String asset) =>
       '${sha256.convert(utf8.encode(asset)).toString().substring(0, 32)}.png';
 
-  /// Stores [asset] unless this process already did. Returns `false` when
-  /// the asset cannot be loaded or decoded.
-  Future<bool> store(String asset) async {
-    if (_written.contains(asset)) return true;
+  /// Stores [asset] unless this process already did.
+  Future<IconStoreResult> store(String asset) async {
+    if (_written.contains(asset)) return IconStoreResult.stored;
     final Uint8List source;
     try {
       final data = await rootBundle.load(asset);
       source = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     } on Object {
-      return false;
+      return IconStoreResult.notLoaded;
     }
     File? temp;
     try {
-      final png = await _scaleToPng(source, LiveUpdateIcon.maxDimension);
+      final png = await scaleToPng(source, LiveUpdateIcon.maxDimension);
+      if (png == null) return IconStoreResult.notLoaded;
       directory.createSync(recursive: true);
       final file = File('${directory.path}/${fileName(asset)}');
       // Written under a temporary name and renamed, so the widget never
@@ -54,9 +66,11 @@ class IconStore {
       await temp.rename(file.path);
       temp = null;
       _written.add(asset);
-      return true;
+      return IconStoreResult.stored;
+    } on TooManyPixelsException {
+      return IconStoreResult.tooManyPixels;
     } on Object {
-      return false;
+      return IconStoreResult.notLoaded;
     } finally {
       // Not renamed: remove the partial file.
       try {
@@ -65,27 +79,5 @@ class IconStore {
         // Best effort.
       }
     }
-  }
-
-  static Future<Uint8List> _scaleToPng(Uint8List source, int max) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(source);
-    final descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final scale = [
-      1.0,
-      max / descriptor.width,
-      max / descriptor.height,
-    ].reduce((a, b) => a < b ? a : b);
-    final codec = await descriptor.instantiateCodec(
-      targetWidth: (descriptor.width * scale).round().clamp(1, max),
-      targetHeight: (descriptor.height * scale).round().clamp(1, max),
-    );
-    final frame = await codec.getNextFrame();
-    final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-    frame.image.dispose();
-    codec.dispose();
-    descriptor.dispose();
-    buffer.dispose();
-    if (png == null) throw const LiveUpdateException('Icon encoding failed');
-    return png.buffer.asUint8List();
   }
 }

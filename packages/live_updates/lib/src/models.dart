@@ -966,12 +966,12 @@ final class LiveUpdateIcon {
 /// An image for [LiveUpdateContent.image].
 ///
 /// Images are decoded, scaled to fit [maxDimension] pixels and stored as PNG
-/// before being handed to the platform. Identical images are stored once.
-/// An image that cannot be read, downloaded, decoded or stored fails the
-/// call with a [LiveUpdateException] (an image of
-/// [LiveUpdateContent.extraImages] is left out instead). Its message names
-/// the image, a URL without its query, and the type of the error, not the
-/// error's own message, which can hold the whole URL.
+/// before being handed to the platform. Identical images are stored once. An
+/// image that cannot be read, downloaded, decoded or stored, or that has more
+/// than 52 million pixels, fails the call with a [LiveUpdateException] (an
+/// image of [LiveUpdateContent.extraImages] is left out instead). Its message
+/// names the image, a URL without its query, and the type of the error, not
+/// the error's own message, which can hold the whole URL.
 @immutable
 final class LiveUpdateImage {
   /// An image from the app's assets, such as `assets/courier.png`.

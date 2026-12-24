@@ -130,4 +130,87 @@ void main() {
     expect(collapsed, contains('<Chronometer'));
     expect(collapsed, contains('<ProgressBar'));
   });
+
+  group('symbolic links', () {
+    late Directory outside;
+    setUp(() => outside = Directory('${root.path}/outside')..createSync());
+
+    /// Everything in the app and outside it, with the content of files.
+    Map<String, String> tree() => {
+      for (final e in root.listSync(recursive: true, followLinks: false))
+        e.path: e is File ? e.readAsStringSync() : '',
+    };
+
+    test('stop the command before it writes anything', () async {
+      final target = File('${outside.path}/target')..writeAsStringSync('own');
+      final backups = '$android/app/live_updates_backup';
+      final cases = <String, String>{
+        res('layout').path: outside.path,
+        res('layout/live_update_custom.xml').path: target.path,
+        // The last file written, and one whose target does not exist.
+        res('raw/live_updates_keep.xml').path: '${outside.path}/missing',
+        backups: outside.path,
+        '$backups/live_update_custom.xml.bak': target.path,
+      };
+      for (final MapEntry(key: path, value: to) in cases.entries) {
+        if (path.startsWith(backups)) {
+          res('layout/live_update_custom.xml')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('<!-- mine -->');
+        }
+        final link = Link(path)..createSync(to, recursive: true);
+        final before = tree();
+        expect(await run(['--force']), 73, reason: path);
+        expect(tree(), before, reason: path);
+        link.deleteSync();
+        if (res('').existsSync()) res('').parent.deleteSync(recursive: true);
+        final made = Directory(backups);
+        if (made.existsSync()) made.deleteSync(recursive: true);
+        Directory('$android/app/src/main').createSync(recursive: true);
+      }
+    });
+
+    test('are fine for files that are kept', () async {
+      expect(await run(), 0);
+      final own = File('${outside.path}/layout.xml')
+        ..writeAsStringSync('<!-- mine -->');
+      final layout = res('layout/live_update_custom.xml')..deleteSync();
+      Link(layout.path).createSync(own.path);
+      expect(await run(), 0);
+      expect(own.readAsStringSync(), '<!-- mine -->');
+      expect(await run(['--force']), 73);
+      expect(own.readAsStringSync(), '<!-- mine -->');
+    });
+
+    test('are fine for res/ and the Android directory', () async {
+      Link('$android/app/src/main/res').createSync(outside.path);
+      expect(await run(), 0);
+      expect(
+        File('${outside.path}/layout/live_update_custom.xml').existsSync(),
+        isTrue,
+      );
+      final link = Link('${root.path}/linked')..createSync(android);
+      expect(
+        await create([
+          'android',
+          '--android-dir',
+          link.path,
+          '--force',
+        ], androidTemplates: Directory('lib/src/cli/android_layout')),
+        0,
+      );
+    });
+  });
+
+  test('keeps every backup', () async {
+    expect(await run(), 0);
+    for (final text in ['<!-- 1 -->', '<!-- 2 -->', '<!-- 3 -->']) {
+      res('layout/live_update_custom.xml').writeAsStringSync(text);
+      expect(await run(['--force']), 0);
+    }
+    final backups = '$android/app/live_updates_backup/live_update_custom.xml';
+    expect(File('$backups.bak').readAsStringSync(), '<!-- 1 -->');
+    expect(File('$backups.bak.1').readAsStringSync(), '<!-- 2 -->');
+    expect(File('$backups.bak.2').readAsStringSync(), '<!-- 3 -->');
+  });
 }

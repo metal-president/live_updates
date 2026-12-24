@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart' show Digest, sha256;
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'image_scaling.dart';
 import 'models.dart';
 
 /// A time limit for preparing the images of one call (all downloads and
@@ -77,10 +77,10 @@ class ImageStore {
   /// [keepUntil] protects the file from clean-up until [maxAge] after that
   /// time, for content that is shown later (a scheduled live update).
   /// Throws a [LiveUpdateException] when the image cannot be read,
-  /// downloaded, decoded or written, or when downloading or resizing it
-  /// does not finish before [deadline]. Its message names the image (a URL
-  /// without its query) and the type of the error, not the error's own
-  /// message, which can hold the whole URL.
+  /// downloaded, decoded or written, when it has too many pixels, or when
+  /// downloading or resizing it does not finish before [deadline]. Its
+  /// message names the image (a URL without its query) and the type of the
+  /// error, not the error's own message, which can hold the whole URL.
   Future<String> store(
     LiveUpdateImage image, {
     DateTime? keepUntil,
@@ -110,7 +110,7 @@ class ImageStore {
       );
     }
     if (!exists) {
-      final scaling = _scaleToPng(source, image.maxDimension);
+      final scaling = scaleToPng(source, image.maxDimension);
       final Uint8List? png;
       try {
         png = deadline == null
@@ -120,6 +120,11 @@ class ImageStore {
         scaling.ignore();
         throw LiveUpdateException(
           'Image resizing timed out: ${_source(image)}',
+        );
+      } on TooManyPixelsException catch (e) {
+        throw LiveUpdateException(
+          'Image has too many pixels: ${_source(image)} '
+          '(${e.width} x ${e.height})',
         );
       } on Exception catch (e) {
         throw LiveUpdateException(
@@ -227,7 +232,9 @@ class ImageStore {
         response = await request.close().timeout(downloadTimeout);
         final location = response.headers.value(HttpHeaders.locationHeader);
         if (!response.isRedirect || location == null) break;
-        await response.drain<void>();
+        // The body is not read: a server could keep sending one until the
+        // time is over. Cancelling closes the connection.
+        response.listen(null).cancel().ignore();
         target = target.resolve(location);
         if (redirects >= 3 || target.scheme != 'https' || !_reachable(target)) {
           throw LiveUpdateException(
@@ -291,28 +298,6 @@ class ImageStore {
     port: url.hasPort ? url.port : null,
     path: url.path,
   ).toString();
-
-  /// [source] scaled to fit [max] as PNG, or null when encoding failed.
-  static Future<Uint8List?> _scaleToPng(Uint8List source, int max) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(source);
-    final descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final scale = [
-      1.0,
-      max / descriptor.width,
-      max / descriptor.height,
-    ].reduce((a, b) => a < b ? a : b);
-    final codec = await descriptor.instantiateCodec(
-      targetWidth: (descriptor.width * scale).round().clamp(1, max),
-      targetHeight: (descriptor.height * scale).round().clamp(1, max),
-    );
-    final frame = await codec.getNextFrame();
-    final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-    frame.image.dispose();
-    codec.dispose();
-    descriptor.dispose();
-    buffer.dispose();
-    return png?.buffer.asUint8List();
-  }
 
   /// SHA-256 over the target size and the bytes (first 128 bits, hex).
   /// The bytes are not copied: the hash is fed in chunks.

@@ -974,6 +974,19 @@ struct ForgedURLTests {
   }
 }
 
+struct ImageDirectoryTests {
+  // Shown as skipped, not passed, in a build without the App Group.
+  @Test(.enabled(if: LiveUpdatesBridge.imageDirectory() != nil, "needs the App Group"))
+  func itIsKeptOutOfBackups() throws {
+    let path = try #require(LiveUpdatesBridge.imageDirectory())
+    let folder = URL(fileURLWithPath: path, isDirectory: true)
+    #expect(FileManager.default.fileExists(atPath: path))
+    let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+    #expect(values.isExcludedFromBackup == true)
+    #expect(LiveUpdatesBridge.imageDirectory() == path)
+  }
+}
+
 /// Scheduling helpers that run without requesting activities.
 struct ScheduleTests {
   private func object(_ json: String) throws -> [String: Any] {

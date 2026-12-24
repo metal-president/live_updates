@@ -111,7 +111,7 @@ final class LiveUpdatesBackgroundRunner {
           .executeDartCallback(
               new DartExecutor.DartCallback(app.getAssets(), loader.findAppBundlePath(), info));
     } catch (Throwable e) {
-      Log.e(TAG, "Could not start the background action handler", e);
+      LiveUpdatesBridge.logError(app, TAG, "Could not start the background action handler", e);
       stop(false, false);
     }
   }

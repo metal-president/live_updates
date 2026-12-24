@@ -230,10 +230,11 @@ hours (the longest a live update shows by default) or needed by a schedule. The 
 one call have 8 seconds, downloads and scaling together (a URL used twice
 is downloaded once): a slower download fails the call, so that calls made
 after it keep their order. Download from a slow source yourself and pass
-the file or bytes. An image that cannot be read, downloaded or decoded
-fails the call with a `LiveUpdateException` that names the image (a URL
-without its query) and the type of the error. A picture of `extraImages`
-that fails is left out instead.
+the file or bytes. An image that cannot be read, downloaded or decoded, or
+that has more than 52 million pixels (scale down photos of 108 or 200
+megapixels first), fails the call with a `LiveUpdateException` that names
+the image (a URL without its query) and the type of the error. A picture of
+`extraImages` that fails is left out instead.
 
 To show a picture in a circle, such as a profile photo, pass
 `imageShape: LiveUpdateImageShape.circle`. The middle of the picture fills

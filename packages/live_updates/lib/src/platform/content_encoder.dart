@@ -227,12 +227,22 @@ mixin ContentEncoder {
     if (expanded.isEmpty) return;
     final store = _iconStore ??= IconStore(_directory);
     for (final asset in expanded) {
-      if (!await store.store(asset)) {
-        debugPrint(
-          'live_updates: icon asset "$asset" could not be loaded; the default '
-          'icon is shown instead. Check the name and the assets list in '
-          'pubspec.yaml.',
-        );
+      switch (await store.store(asset)) {
+        case IconStoreResult.stored:
+          break;
+        case IconStoreResult.notLoaded:
+          debugPrint(
+            'live_updates: icon asset "$asset" could not be loaded; the '
+            'default icon is shown instead. Check the name and the assets '
+            'list in pubspec.yaml.',
+          );
+        case IconStoreResult.tooManyPixels:
+          debugPrint(
+            'live_updates: icon asset "$asset" has too many pixels to '
+            'decode; the default icon is shown instead. Use a smaller image '
+            '(icons are shown at most ${LiveUpdateIcon.maxDimension} pixels '
+            'wide and high).',
+          );
       }
     }
   }

@@ -79,6 +79,77 @@ void fileRules() {
     },
   );
 
+  test('keeps every copy of files it did not generate', () async {
+    expect(await run(), 0);
+    for (final text in ['// 1', '// 2', '// 3']) {
+      file('LiveUpdatesViews.swift').writeAsStringSync(text);
+      expect(await run(), 0);
+    }
+    expect(file('LiveUpdatesViews.swift.bak').readAsStringSync(), '// 1');
+    expect(file('LiveUpdatesViews.swift.bak.1').readAsStringSync(), '// 2');
+    expect(file('LiveUpdatesViews.swift.bak.2').readAsStringSync(), '// 3');
+  });
+
+  group('symbolic links', () {
+    late Directory outside;
+    setUp(() => outside = Directory('${root.path}/outside')..createSync());
+
+    /// Everything in the app and outside it, with the content of files.
+    Map<String, String> tree() => {
+      for (final e in root.listSync(recursive: true, followLinks: false))
+        e.path: e is File ? e.readAsStringSync() : '',
+    };
+
+    test('stop the command before it writes anything', () async {
+      final target = File('${outside.path}/target')..writeAsStringSync('own');
+      final widget = Directory('$ios/LiveUpdatesWidget');
+      final cases = <String, String>{
+        widget.path: outside.path,
+        file('LiveUpdatesAttributes.swift').path: target.path,
+        file('LiveUpdatesViews.swift').path: target.path,
+        file('LiveUpdatesViews.swift.bak').path: target.path,
+        // Ones whose target does not exist.
+        file('LiveUpdatesActionIntent.swift').path: '${outside.path}/missing',
+        file('Info.plist').path: '${outside.path}/missing',
+        file('Assets.xcassets').path: outside.path,
+        file('Assets.xcassets/Contents.json').path: '${outside.path}/missing',
+      };
+      for (final MapEntry(key: path, value: to) in cases.entries) {
+        final link = Link(path)..createSync(to, recursive: true);
+        final before = tree();
+        expect(await run(), 73, reason: path);
+        expect(tree(), before, reason: path);
+        link.deleteSync();
+        if (widget.existsSync()) widget.deleteSync(recursive: true);
+      }
+    });
+
+    test('are fine for the layout file, which is kept', () async {
+      expect(await run(), 0);
+      final own = File('${outside.path}/layout.swift')
+        ..writeAsStringSync('// mine');
+      final layout = file('LiveUpdatesWidgetLiveActivity.swift')..deleteSync();
+      Link(layout.path).createSync(own.path);
+      expect(await run(), 0);
+      expect(await run(['--force']), 73);
+      expect(own.readAsStringSync(), '// mine');
+    });
+
+    test('are fine for the iOS directory', () async {
+      final link = Link('${root.path}/linked')..createSync(ios);
+      expect(
+        await create([
+          'ios',
+          '--ios-dir',
+          link.path,
+          '--no-xcode',
+        ], iosTemplates: Directory('lib/src/cli/ios_widget')),
+        0,
+      );
+      expect(file('LiveUpdatesViews.swift').existsSync(), isTrue);
+    });
+  });
+
   test('files generated before 0.5.0 are replaced without a copy', () async {
     expect(await run(), 0);
     file('LiveUpdatesViews.swift').writeAsStringSync(

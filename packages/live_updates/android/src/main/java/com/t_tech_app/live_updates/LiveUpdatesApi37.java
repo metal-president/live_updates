@@ -1,10 +1,10 @@
 package com.t_tech_app.live_updates;
 
 import android.app.Notification;
+import android.content.Context;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.util.Log;
 import androidx.annotation.ChecksSdkIntAtLeast;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -63,7 +63,7 @@ final class LiveUpdatesApi37 {
   }
 
   /** {@code text} with a semantic style annotation over its whole length. */
-  static CharSequence styledText(String text, int style) {
+  static CharSequence styledText(Context c, String text, int style) {
     if (!available() || style == 0 || text.isEmpty()) return text;
     try {
       Object span =
@@ -74,28 +74,28 @@ final class LiveUpdatesApi37 {
       styled.setSpan(span, 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
       return styled;
     } catch (ReflectiveOperationException | RuntimeException e) {
-      warn("Semantic style unavailable", e);
+      warn(c, "Semantic style unavailable", e);
       return text;
     }
   }
 
   /** Sets the semantic style of a progress segment. */
-  static void styleSegment(Notification.ProgressStyle.Segment segment, int style) {
+  static void styleSegment(Context c, Notification.ProgressStyle.Segment segment, int style) {
     if (!available() || style == 0) return;
     try {
       segment.getClass().getMethod("setSemanticStyle", int.class).invoke(segment, style);
     } catch (ReflectiveOperationException | RuntimeException e) {
-      warn("Semantic style unavailable", e);
+      warn(c, "Semantic style unavailable", e);
     }
   }
 
   /** Sets the semantic style of a progress point. */
-  static void stylePoint(Notification.ProgressStyle.Point point, int style) {
+  static void stylePoint(Context c, Notification.ProgressStyle.Point point, int style) {
     if (!available() || style == 0) return;
     try {
       point.getClass().getMethod("setSemanticStyle", int.class).invoke(point, style);
     } catch (ReflectiveOperationException | RuntimeException e) {
-      warn("Semantic style unavailable", e);
+      warn(c, "Semantic style unavailable", e);
     }
   }
 
@@ -104,15 +104,16 @@ final class LiveUpdatesApi37 {
    * by the Dart {@code LiveUpdateMetric}). Returns false when nothing was set.
    */
   static boolean setMetricStyle(
-      Notification.Builder b, @Nullable JSONArray metrics, int criticalIndex) {
-    return setMetricStyle(b, metrics, criticalIndex, null);
+      Context c, Notification.Builder b, @Nullable JSONArray metrics, int criticalIndex) {
+    return setMetricStyle(c, b, metrics, criticalIndex, null);
   }
 
   /**
-   * As {@link #setMetricStyle(Notification.Builder, JSONArray, int)}, and adds to {@code shown}
-   * the index in {@code metrics} of each metric that the style shows.
+   * As {@link #setMetricStyle(Context, Notification.Builder, JSONArray, int)}, and adds to {@code
+   * shown} the index in {@code metrics} of each metric that the style shows.
    */
   static boolean setMetricStyle(
+      Context c,
       Notification.Builder b,
       @Nullable JSONArray metrics,
       int criticalIndex,
@@ -144,7 +145,7 @@ final class LiveUpdatesApi37 {
                   clip(m.optString("label")),
                   semanticStyle(LiveUpdatesBridge.optString(m, "semanticStyle"))));
         } catch (java.lang.reflect.InvocationTargetException e) {
-          warn("Metric rejected", e);
+          warn(c, "Metric rejected", e);
           continue;
         }
         if (i == criticalIndex) critical = count;
@@ -159,7 +160,7 @@ final class LiveUpdatesApi37 {
       if (shown != null) shown.addAll(accepted);
       return true;
     } catch (ReflectiveOperationException | RuntimeException e) {
-      warn("MetricStyle unavailable", e);
+      warn(c, "MetricStyle unavailable", e);
       return false;
     }
   }
@@ -232,8 +233,8 @@ final class LiveUpdatesApi37 {
    * Logs the first failure of each kind ({@code message}) only, so a missing API does not log on
    * every post and a failure of another API is still logged.
    */
-  private static void warn(String message, Throwable e) {
+  private static void warn(Context c, String message, Throwable e) {
     if (!warned.add(message)) return;
-    Log.w(TAG, message, e);
+    LiveUpdatesBridge.logWarning(c, TAG, message, e);
   }
 }

@@ -797,9 +797,22 @@ public final class LiveUpdatesBridge: NSObject {
 
   /// Directory for images shared with the widget, or `nil` when the
   /// `LiveUpdatesAppGroup` Info.plist key is missing or the App Group is not
-  /// enabled for this app.
+  /// enabled for this app. It is created if needed and marked
+  /// `isExcludedFromBackup`: the images belong to live updates of this
+  /// device, and can come from content that should not leave it. (Guidance to
+  /// the system, not a guarantee.)
   @objc public static func imageDirectory() -> String? {
-    LiveUpdatesImages.directory?.path
+    guard var folder = LiveUpdatesImages.directory else { return nil }
+    // A folder that cannot be made is reported when an image is written.
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    if (try? folder.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup
+      != true
+    {
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try? folder.setResourceValues(values)
+    }
+    return folder.path
   }
 
   /// Ids of the activities that are running (not ended or dismissed).

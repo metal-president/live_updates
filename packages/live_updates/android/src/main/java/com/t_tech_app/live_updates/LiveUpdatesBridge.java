@@ -871,11 +871,32 @@ public final class LiveUpdatesBridge {
     return waiting;
   }
 
+  /** Whether this is a debug build of the app. */
+  private static boolean isDebuggable(@Nullable Context c) {
+    return c != null
+        && (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+  }
+
+  /**
+   * Logs {@code message} as an error, with the type of {@code e} and, in debug builds only, its
+   * message and stack trace, which can hold content.
+   */
+  static void logError(@Nullable Context c, String tag, String message, Throwable e) {
+    String text = message + ": " + e.getClass().getName();
+    if (isDebuggable(c)) Log.e(tag, text, e);
+    else Log.e(tag, text);
+  }
+
+  /** As {@link #logError}, for a failure that leaves out only a part. */
+  static void logWarning(@Nullable Context c, String tag, String message, Throwable e) {
+    String text = message + ": " + e.getClass().getName();
+    if (isDebuggable(c)) Log.w(tag, text, e);
+    else Log.w(tag, text);
+  }
+
   /** In debug builds, logs presses of buttons that open the app that still wait after a while. */
   private static void warnLaterIfOpenAppPressesWait(Context c) {
-    if ((c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
-      return;
-    }
+    if (!isDebuggable(c)) return;
     new android.os.Handler(android.os.Looper.getMainLooper())
         .postDelayed(
             () -> {
@@ -1894,6 +1915,11 @@ public final class LiveUpdatesBridge {
     return new java.io.File(c.getNoBackupFilesDir(), "live_updates");
   }
 
+  /** Whether {@code name} is a file name in the image directory only, as on iOS. */
+  static boolean isImageName(@Nullable String name) {
+    return name != null && !name.isEmpty() && !name.contains("/") && !name.startsWith(".");
+  }
+
   /**
    * The image file {@code name}: in {@link #imageDir}, else in the cache, where versions before
    * 0.8.0 stored images (content scheduled by such a version still names them), if it is there.
@@ -2084,10 +2110,7 @@ public final class LiveUpdatesBridge {
       // As before 0.8.0: a value that is not true (false, "false", null) kept it silent.
       boolean silent = !content.optBoolean("androidAlert", false);
       content.remove("androidAlert");
-      if (silent
-          && content.remove("alert") != null
-          && (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)
-              != 0) {
+      if (silent && content.remove("alert") != null && isDebuggable(c)) {
         Log.w(
             LOG_TAG,
             "A remote update came with \"androidAlert\": false, which only keeps it silent for"
@@ -2444,7 +2467,7 @@ public final class LiveUpdatesBridge {
     } catch (JSONException | RuntimeException | LinkageError e) {
       // JSONException only for non-finite numbers, which are not written here. A system call
       // that fails leaves the remaining facts out; Dart reports them as not found.
-      Log.w(LOG_TAG, "Diagnostics incomplete", e);
+      logWarning(context, LOG_TAG, "Diagnostics incomplete", e);
     }
     return facts.toString();
   }
@@ -3282,14 +3305,14 @@ public final class LiveUpdatesBridge {
         body == null
             ? null
             : LiveUpdatesApi37.styledText(
-                body, LiveUpdatesApi37.semanticStyle(optString(content, "bodySemanticStyle")));
+                c, body, LiveUpdatesApi37.semanticStyle(optString(content, "bodySemanticStyle")));
     if (bodyText != null) b.setContentText(bodyText);
     // Custom layouts (androidLayout) replace the system template: no progress
     // style, metrics, promotion or large icon (the layout shows the image).
     android.widget.RemoteViews[] custom =
         LiveUpdatesCustomLayout.views(c, content, ended, remote);
     String image = optString(content, "image");
-    if (custom == null && image != null && !image.contains("/")) {
+    if (custom == null && isImageName(image)) {
       android.graphics.Bitmap bitmap =
           LiveUpdatesCustomLayout.decode(imageFile(c, image).getPath());
       if (bitmap != null && "circle".equals(optString(content, "imageShape"))) {
@@ -3362,6 +3385,7 @@ public final class LiveUpdatesBridge {
       if (chip != null) b.setShortCriticalText(chip);
       metrics =
           LiveUpdatesApi37.setMetricStyle(
+              c,
               b,
               content.optJSONArray("metrics"),
               content.optInt("criticalMetric", -1),
@@ -3475,7 +3499,7 @@ public final class LiveUpdatesBridge {
       b.setPublicVersion(builder(c, publicContent(content, pub), remote, ended, tap).build());
     } catch (JSONException e) {
       // Cannot happen: only strings, numbers and parsed JSON values are put.
-      Log.w(LOG_TAG, "publicContent: " + e.getMessage());
+      logWarning(c, LOG_TAG, "publicContent left out", e);
     }
   }
 
@@ -3840,7 +3864,7 @@ public final class LiveUpdatesBridge {
         Notification.ProgressStyle.Segment segment = new Notification.ProgressStyle.Segment(length);
         if (s.has("colorArgb")) segment.setColor((int) s.optLong("colorArgb"));
         LiveUpdatesApi37.styleSegment(
-            segment, LiveUpdatesApi37.semanticStyle(optString(s, "semanticStyle")));
+            c, segment, LiveUpdatesApi37.semanticStyle(optString(s, "semanticStyle")));
         style.addProgressSegment(segment);
         total += length;
       }
@@ -3857,7 +3881,7 @@ public final class LiveUpdatesBridge {
       for (int i = 1; i < stepCount; i++) {
         Notification.ProgressStyle.Segment segment =
             new Notification.ProgressStyle.Segment(STEP_SEGMENT_LENGTH);
-        LiveUpdatesApi37.styleSegment(segment, semantic);
+        LiveUpdatesApi37.styleSegment(c, segment, semantic);
         style.addProgressSegment(segment);
         style.addProgressPoint(new Notification.ProgressStyle.Point(i * STEP_SEGMENT_LENGTH));
       }
@@ -3868,7 +3892,7 @@ public final class LiveUpdatesBridge {
       int semantic = LiveUpdatesApi37.semanticStyle(optString(content, "progressSemanticStyle"));
       if (semantic != 0 && LiveUpdatesApi37.available()) {
         Notification.ProgressStyle.Segment segment = new Notification.ProgressStyle.Segment(total);
-        LiveUpdatesApi37.styleSegment(segment, semantic);
+        LiveUpdatesApi37.styleSegment(c, segment, semantic);
         style.addProgressSegment(segment);
       }
     }
@@ -3883,7 +3907,7 @@ public final class LiveUpdatesBridge {
         Notification.ProgressStyle.Point point = new Notification.ProgressStyle.Point(at);
         if (p.has("colorArgb")) point.setColor((int) p.optLong("colorArgb"));
         LiveUpdatesApi37.stylePoint(
-            point, LiveUpdatesApi37.semanticStyle(optString(p, "semanticStyle")));
+            c, point, LiveUpdatesApi37.semanticStyle(optString(p, "semanticStyle")));
         style.addProgressPoint(point);
       }
     }
@@ -4111,6 +4135,16 @@ public final class LiveUpdatesBridge {
   static Icon icon(Context c, JSONObject spec, int maxPx, String what) {
     String name = optString(spec, "native");
     if (name != null) {
+      if (!isResourceName(name)) {
+        // Without the name, which can come from a remote payload.
+        Log.w(
+            LOG_TAG,
+            what
+                + ": \"native\" is not a resource name ("
+                + name.length()
+                + " characters): give the name of a drawable or mipmap only.");
+        return null;
+      }
       Icon icon = drawable(c, name);
       if (icon == null) {
         Log.w(
@@ -4125,6 +4159,15 @@ public final class LiveUpdatesBridge {
     }
     String asset = optString(spec, "asset");
     if (asset != null) {
+      if (!isAssetPath(asset)) {
+        Log.w(
+            LOG_TAG,
+            what
+                + ": \"asset\" is not the path of an asset ("
+                + asset.length()
+                + " characters): give the name in pubspec.yaml.");
+        return null;
+      }
       Icon icon = asset(c, asset, maxPx);
       if (icon == null) {
         Log.w(LOG_TAG, what + ": Flutter asset \"" + asset + "\" not found or not an image.");
@@ -4143,18 +4186,24 @@ public final class LiveUpdatesBridge {
     return null;
   }
 
-  /** A Flutter asset of the app, scaled to at most {@code maxPx}, or null. */
-  @Nullable
-  private static Icon asset(Context c, String path, int maxPx) {
-    // Assets of this app only, by a plain relative path: no empty, "." or ".." segment, no
-    // backslash or control character.
-    if (path.isEmpty() || path.length() > 1024 || path.indexOf('\\') >= 0) return null;
+  /**
+   * Whether {@code path} is a plain relative path, so that only assets of this app can be meant: no
+   * empty, "." or ".." segment, no backslash or control character.
+   */
+  private static boolean isAssetPath(String path) {
+    if (path.isEmpty() || path.length() > 1024 || path.indexOf('\\') >= 0) return false;
     for (int i = 0; i < path.length(); i++) {
-      if (Character.isISOControl(path.charAt(i))) return null;
+      if (Character.isISOControl(path.charAt(i))) return false;
     }
     for (String segment : path.split("/", -1)) {
-      if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return null;
+      if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
     }
+    return true;
+  }
+
+  /** The Flutter asset {@code path} (see {@link #isAssetPath}), at most {@code maxPx}, or null. */
+  @Nullable
+  private static Icon asset(Context c, String path, int maxPx) {
     String key;
     try {
       key = FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(path);
@@ -4196,11 +4245,14 @@ public final class LiveUpdatesBridge {
     return Icon.createWithBitmap(bitmap);
   }
 
-  /** The app's drawable or mipmap {@code name}, or null. */
+  /** Whether {@code name} is a plain resource name: getIdentifier also accepts "pkg:type/name". */
+  private static boolean isResourceName(String name) {
+    return name.matches("[A-Za-z0-9_]{1,100}");
+  }
+
+  /** The app's drawable or mipmap {@code name} (see {@link #isResourceName}), or null. */
   @Nullable
   private static Icon drawable(Context c, String name) {
-    // A plain resource name only: getIdentifier also accepts "pkg:type/name".
-    if (!name.matches("[A-Za-z0-9_]{1,100}")) return null;
     int res = c.getResources().getIdentifier(name, "drawable", c.getPackageName());
     if (res == 0) res = c.getResources().getIdentifier(name, "mipmap", c.getPackageName());
     return res == 0 ? null : Icon.createWithResource(c, res);

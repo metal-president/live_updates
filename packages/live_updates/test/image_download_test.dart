@@ -14,12 +14,16 @@ class _Reply {
     this.body = const [],
     this.length,
     this.error,
+    this.stream,
   });
 
   final int status;
   final String? location;
   final List<int> body;
   final int? length;
+
+  /// The body, instead of [body].
+  final Stream<List<int>>? stream;
 
   /// Thrown when the request is sent, as by a connection that closed.
   final Object? error;
@@ -99,12 +103,15 @@ class _FakeResponse extends Stream<List<int>> implements HttpClientResponse {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
-  }) => Stream.fromIterable([if (reply.body.isNotEmpty) reply.body]).listen(
-    onData,
-    onError: onError,
-    onDone: onDone,
-    cancelOnError: cancelOnError,
-  );
+  }) =>
+      (reply.stream ??
+              Stream.fromIterable([if (reply.body.isNotEmpty) reply.body]))
+          .listen(
+            onData,
+            onError: onError,
+            onDone: onDone,
+            cancelOnError: cancelOnError,
+          );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -184,6 +191,43 @@ void main() {
       });
       await download(client, 'https://cdn.test/a.png');
       expect(client.requested.map((u) => u.path), ['/a.png', '/b.png']);
+    });
+  });
+
+  testWidgets('does not read the body of a redirect', (tester) async {
+    await tester.runAsync(() async {
+      // A body that never ends: reading it would use data until the time
+      // for the images of the call is over.
+      var sent = 0;
+      var cancelled = false;
+      late final StreamController<List<int>> body;
+      Timer? timer;
+      body = StreamController<List<int>>(
+        onListen: () => timer = Timer.periodic(
+          const Duration(milliseconds: 5),
+          (_) => body.add(List.filled(1024, sent++)),
+        ),
+        onCancel: () {
+          cancelled = true;
+          timer?.cancel();
+        },
+      );
+      final client = _FakeClient({
+        'https://cdn.test/a.png': _Reply(
+          302,
+          location: '/b.png',
+          stream: body.stream,
+        ),
+        'https://cdn.test/b.png': _Reply(200, body: png),
+      });
+      await download(
+        client,
+        'https://cdn.test/a.png',
+      ).timeout(const Duration(seconds: 2));
+      expect(client.requested.map((u) => u.path), ['/a.png', '/b.png']);
+      // The connection is given up, not left open.
+      expect(cancelled, isTrue);
+      expect(sent, 0);
     });
   });
 

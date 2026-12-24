@@ -369,7 +369,10 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
 
   /// Directory for images shared with the widget, or <code>nil</code> when the
   /// <code>LiveUpdatesAppGroup</code> Info.plist key is missing or the App Group is not
-  /// enabled for this app.
+  /// enabled for this app. It is created if needed and marked
+  /// <code>isExcludedFromBackup</code>: the images belong to live updates of this
+  /// device, and can come from content that should not leave it. (Guidance to
+  /// the system, not a guarantee.)
   static objc.NSString? imageDirectory() {
     final $ret = _objc_msgSend_151sglz(
       _class_LiveUpdatesBridge,

@@ -6,8 +6,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_updates/live_updates.dart';
+import 'package:live_updates/src/image_scaling.dart';
 import 'package:live_updates/src/image_store.dart';
 import 'package:live_updates/src/platform/content_encoder.dart';
+
+import 'big_png.dart';
 
 void main() {
   late Directory dir;
@@ -25,6 +28,38 @@ void main() {
     final image = (await codec.getNextFrame()).image;
     return (image.width, image.height);
   }
+
+  testWidgets('rejects an image that declares too many pixels', (tester) async {
+    await tester.runAsync(() async {
+      final big = pngDeclaring(30000, 30000);
+      expect(big.length, lessThan(200));
+      final file = File('${dir.path}/big.png')..writeAsBytesSync(big);
+      for (final (image, name) in [
+        (LiveUpdateImage.memory(big), 'image bytes'),
+        (LiveUpdateImage.file(file.path), 'file ${file.path}'),
+      ]) {
+        await expectLater(
+          store.store(image),
+          throwsA(
+            isA<LiveUpdateException>().having(
+              (e) => e.message,
+              'message',
+              'Image has too many pixels: $name (30000 x 30000)',
+            ),
+          ),
+        );
+      }
+      expect(dir.listSync().map((f) => f.path), [file.path]);
+    });
+  });
+
+  test('the pixel limit lets photos of 48 to 50 megapixels through', () {
+    expect(tooManyPixels(8064, 6048), isFalse);
+    expect(tooManyPixels(8160, 6144), isFalse);
+    expect(tooManyPixels(52000000, 1), isFalse);
+    expect(tooManyPixels(52000001, 1), isTrue);
+    expect(tooManyPixels(12000, 9000), isTrue);
+  });
 
   testWidgets('scales to maxDimension and dedupes', (tester) async {
     await tester.runAsync(() async {

@@ -56,6 +56,14 @@ generated layout file passes it.
 | `LiveUpdatesIslandIcon(state:)` | The icon of the island (`islandIcon`, else the thumbnail's picture or icon). |
 | `LiveUpdatesNarrowText(text:)` | One line of short text that is left out while the island is limited in width (iOS 27, for example in landscape). Use it for text in a compact or minimal view of your own. |
 
+The views of the expanded regions follow the user's text size only up to
+extra large: the expanded island is at most 160 points high
+([source](https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications)),
+and larger text pushes the buttons out of it. Give a view of your own in an
+expanded region the same limit with
+`.dynamicTypeSize(...DynamicTypeSize.xLarge)`. The Lock Screen views have no
+limit.
+
 ## Parts
 
 | Building block | What it shows |

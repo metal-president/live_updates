@@ -25,6 +25,17 @@
   (`LiveUpdates.onAction` or the background handler) and the app is not
   opened, but the notification shade closes when such a button is pressed,
   also on an unlocked device.
+- **Behavior change:** the text in the expanded Dynamic Island grows with the
+  user's text size only up to extra large (`xLarge`). With larger sizes the
+  buttons were cut off, because the height of the island is limited. The
+  Lock Screen still follows every size. For the same reason a long body
+  there takes one line when buttons and a caption or the progress bar are
+  below it, unless `IosLiveUpdateOptions.bodyMaxLines` is set, and the
+  progress ring of `expandedTrailing` is as large as that of
+  `expandedLeading` instead of filling the space next to the title. On iOS
+  26 and later the buttons keep a small gap at both sides, clear of the
+  rounded corners. Run `dart run live_updates:create ios` again to get it
+  (widget files version 9); your layout file does not change.
 - `LiveUpdateImage.network` no longer reads the body of a redirect.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in

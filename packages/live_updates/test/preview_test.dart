@@ -936,6 +936,49 @@ void main() {
       expect(all, greaterThan(three));
     });
 
+    testWidgets('buttons keep the island body with a caption or progress bar '
+        'to one line', (tester) async {
+      final body = 'A long body that wraps over several lines. ' * 6;
+      Future<double> height({
+        String? caption,
+        double? progress,
+        int? lines,
+        IosIslandContent? trailing,
+        bool button = true,
+      }) async {
+        await _pump(
+          tester,
+          LiveUpdateContent(
+            title: 'Order',
+            body: body,
+            caption: caption,
+            progress: progress,
+            actions: [
+              if (button) const LiveUpdateAction(id: 'call', title: 'Call'),
+            ],
+            ios: IosLiveUpdateOptions(
+              bodyMaxLines: lines,
+              expandedTrailing: trailing,
+            ),
+          ),
+          LiveUpdatePreviewSurface.iosIslandExpanded,
+        );
+        return tester.getSize(find.text(body)).height;
+      }
+
+      final one = await height(lines: 1);
+      expect(await height(caption: 'Caption'), one);
+      expect(await height(progress: .5), one);
+      expect(await height(), greaterThan(one));
+      expect(await height(caption: 'Caption', button: false), greaterThan(one));
+      expect(await height(caption: 'Caption', lines: 2), greaterThan(one));
+      // The progress ring at the side takes no room below the body.
+      expect(
+        await height(progress: .5, trailing: IosIslandContent.progress),
+        greaterThan(one),
+      );
+    });
+
     testWidgets('a caption on the side leaves the island body unlimited', (
       tester,
     ) async {

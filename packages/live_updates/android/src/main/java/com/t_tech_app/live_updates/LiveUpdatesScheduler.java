@@ -7,7 +7,6 @@ import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -26,7 +25,7 @@ import org.json.JSONObject;
  * Scheduled live updates: an alarm per key posts the stored content with {@code startOrUpdate}
  * when it fires, without a Flutter engine.
  *
- * <p>Schedules are stored in SharedPreferences ({@code schedules}: key -> {@code {"at": epoch
+ * <p>Schedules are stored in {@link LiveUpdatesStore#SCHEDULES} (key -> {@code {"at": epoch
  * ms, "json": content, "exact": bool, "window": ms}}) because Android drops alarms on reboot and
  * force stop; {@link #restoreAll} sets them again after boot, app updates, clock and time zone
  * changes, exact alarm permission changes and whenever an engine attaches.
@@ -38,9 +37,6 @@ final class LiveUpdatesScheduler {
   static final String EXTRA_KEY = "com.ttechapp.live_updates.KEY";
 
   private static final String LOG_TAG = "live_updates";
-  private static final String PREF_SCHEDULES = "schedules";
-  /** Live update id -> {@code {"at", "json" (stale content, "" for none), "remote"}}. */
-  private static final String PREF_ENDS = "ends";
   private static final Object lock = new Object();
 
   private LiveUpdatesScheduler() {}
@@ -258,7 +254,7 @@ final class LiveUpdatesScheduler {
     JSONObject ends;
     synchronized (lock) {
       all = read(c);
-      ends = read(c, PREF_ENDS);
+      ends = read(c, LiveUpdatesStore.ENDS);
       for (Iterator<String> it = all.keys(); it.hasNext(); ) keys.add(it.next());
     }
     for (String key : keys) {
@@ -287,7 +283,7 @@ final class LiveUpdatesScheduler {
       return; // Not for these values.
     }
     synchronized (lock) {
-      JSONObject all = read(c, PREF_ENDS);
+      JSONObject all = read(c, LiveUpdatesStore.ENDS);
       JSONObject old = all.optJSONObject(id);
       // The same end again (an update that kept endAt): nothing to change.
       if (old != null && old.toString().equals(entry.toString())) return;
@@ -296,7 +292,7 @@ final class LiveUpdatesScheduler {
       } catch (JSONException e) {
         return;
       }
-      write(c, PREF_ENDS, all);
+      write(c, LiveUpdatesStore.ENDS, all);
     }
     armEnd(c, id, entry);
   }
@@ -305,9 +301,9 @@ final class LiveUpdatesScheduler {
   static void cancelEnd(Context c, String id) {
     boolean had;
     synchronized (lock) {
-      JSONObject all = read(c, PREF_ENDS);
+      JSONObject all = read(c, LiveUpdatesStore.ENDS);
       had = all.remove(id) != null;
-      if (had) write(c, PREF_ENDS, all);
+      if (had) write(c, LiveUpdatesStore.ENDS, all);
     }
     if (!had) return;
     PendingIntent pi = endIntent(c, id, PendingIntent.FLAG_NO_CREATE);
@@ -331,7 +327,7 @@ final class LiveUpdatesScheduler {
   private static void fireEndLocked(Context c, String id) {
     JSONObject entry;
     synchronized (lock) {
-      JSONObject all = read(c, PREF_ENDS);
+      JSONObject all = read(c, LiveUpdatesStore.ENDS);
       entry = all.optJSONObject(id);
       if (entry == null) return;
       if (entry.optLong("at") > System.currentTimeMillis() + EARLY_SLACK_MS) {
@@ -339,7 +335,7 @@ final class LiveUpdatesScheduler {
         return;
       }
       all.remove(id);
-      write(c, PREF_ENDS, all);
+      write(c, LiveUpdatesStore.ENDS, all);
     }
     PendingIntent pi = endIntent(c, id, PendingIntent.FLAG_NO_CREATE);
     if (pi != null) {
@@ -469,30 +465,24 @@ final class LiveUpdatesScheduler {
     return (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
   }
 
-  private static SharedPreferences prefs(Context c) {
-    return LiveUpdatesStore.prefs(c);
-  }
-
   private static JSONObject read(Context c) {
-    return read(c, PREF_SCHEDULES);
+    return read(c, LiveUpdatesStore.SCHEDULES);
   }
 
   private static JSONObject read(Context c, String key) {
     try {
-      return new JSONObject(prefs(c).getString(key, "{}"));
+      String stored = LiveUpdatesStore.content(c, key);
+      return stored == null ? new JSONObject() : new JSONObject(stored);
     } catch (JSONException e) {
       return new JSONObject();
     }
   }
 
   private static void write(Context c, JSONObject all) {
-    write(c, PREF_SCHEDULES, all);
+    write(c, LiveUpdatesStore.SCHEDULES, all);
   }
 
   private static void write(Context c, String key, JSONObject all) {
-    SharedPreferences.Editor e = prefs(c).edit();
-    // commit (not apply): a receiver may run in a process that ends soon after.
-    if (all.length() == 0) e.remove(key).commit();
-    else e.putString(key, all.toString()).commit();
+    LiveUpdatesStore.putContent(c, key, all.length() == 0 ? null : all.toString());
   }
 }

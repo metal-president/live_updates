@@ -186,7 +186,6 @@ public final class LiveUpdatesBridge {
    */
   static final Object stateLock = new Object();
 
-  private static final String PREF_PENDING_ACTIONS = "pendingActions";
   private static final String PREF_DISMISSED = "dismissedIds";
   private static final String PREF_REMOVAL_TOKENS = "removalTokens";
   private static final String PREF_INTENT_TOKEN = "intentToken";
@@ -948,9 +947,6 @@ public final class LiveUpdatesBridge {
     return out.toArray(new String[0]);
   }
 
-  /** Presses the background handler took and has not finished, oldest first. */
-  private static final String PREF_ACTIONS_IN_FLIGHT = "actionsInFlight";
-
   /** How many runs of the background handler a press gets before it is dropped. */
   static final int MAX_PRESS_ATTEMPTS = 3;
 
@@ -996,9 +992,9 @@ public final class LiveUpdatesBridge {
         }
         // In flight first: a process that ends in between leaves it in both
         // places, which the next one merges (see requeueActionsInFlight).
-        List<JSONObject> inFlight = readPresses(c, PREF_ACTIONS_IN_FLIGHT);
+        List<JSONObject> inFlight = readPresses(c, LiveUpdatesStore.ACTIONS_IN_FLIGHT);
         inFlight.add(p);
-        writePresses(c, PREF_ACTIONS_IN_FLIGHT, inFlight);
+        writePresses(c, LiveUpdatesStore.ACTIONS_IN_FLIGHT, inFlight);
         writePendingActions(c, pending);
         return p.toString();
       }
@@ -1014,8 +1010,8 @@ public final class LiveUpdatesBridge {
     Context c = context;
     if (c == null) return;
     synchronized (actionLock) {
-      List<JSONObject> inFlight = readPresses(c, PREF_ACTIONS_IN_FLIGHT);
-      if (removeById(inFlight, id)) writePresses(c, PREF_ACTIONS_IN_FLIGHT, inFlight);
+      List<JSONObject> inFlight = readPresses(c, LiveUpdatesStore.ACTIONS_IN_FLIGHT);
+      if (removeById(inFlight, id)) writePresses(c, LiveUpdatesStore.ACTIONS_IN_FLIGHT, inFlight);
       // Queued again meanwhile (its run stopped just as the handler finished).
       List<JSONObject> pending = readPendingActions(c);
       if (removeById(pending, id)) writePendingActions(c, pending);
@@ -1050,9 +1046,9 @@ public final class LiveUpdatesBridge {
 
   /** Under actionLock. */
   private static void requeueActionsInFlight(Context c) {
-    List<JSONObject> inFlight = readPresses(c, PREF_ACTIONS_IN_FLIGHT);
+    List<JSONObject> inFlight = readPresses(c, LiveUpdatesStore.ACTIONS_IN_FLIGHT);
     if (inFlight.isEmpty()) return;
-    List<JSONObject> pending = readPresses(c, PREF_PENDING_ACTIONS);
+    List<JSONObject> pending = readPresses(c, LiveUpdatesStore.PENDING_ACTIONS);
     Set<String> queued = new java.util.HashSet<>();
     for (JSONObject p : pending) queued.add(p.optString("id"));
     List<JSONObject> again = new ArrayList<>();
@@ -1071,7 +1067,7 @@ public final class LiveUpdatesBridge {
     pending.addAll(again);
     // Queued first: a process that ends in between leaves them in both places.
     writePendingActions(c, pending);
-    writePresses(c, PREF_ACTIONS_IN_FLIGHT, new ArrayList<>());
+    writePresses(c, LiveUpdatesStore.ACTIONS_IN_FLIGHT, new ArrayList<>());
   }
 
   /** Lets the next queue access recover presses in flight, as in a new process (tests). */
@@ -1116,17 +1112,13 @@ public final class LiveUpdatesBridge {
   }
 
   private static void writePendingActions(Context c, List<JSONObject> presses) {
-    writePresses(c, PREF_PENDING_ACTIONS, presses);
+    writePresses(c, LiveUpdatesStore.PENDING_ACTIONS, presses);
   }
 
   private static void writePresses(Context c, String name, List<JSONObject> presses) {
     org.json.JSONArray a = new org.json.JSONArray();
     for (JSONObject p : presses) a.put(p);
-    SharedPreferences.Editor e = prefs(c).edit();
-    // commit (not apply): the headless engine reads it right away, and the
-    // process may end right after.
-    if (a.length() == 0) e.remove(name).commit();
-    else e.putString(name, a.toString()).commit();
+    LiveUpdatesStore.putContent(c, name, a.length() == 0 ? null : a.toString());
   }
 
   /**
@@ -1140,7 +1132,7 @@ public final class LiveUpdatesBridge {
       requeueActionsInFlight(c);
     }
     // Older ones are left out here, so none is delivered or run, and dropped at the next write.
-    return recentPresses(readPresses(c, PREF_PENDING_ACTIONS), System.currentTimeMillis());
+    return recentPresses(readPresses(c, LiveUpdatesStore.PENDING_ACTIONS), System.currentTimeMillis());
   }
 
   /**
@@ -1148,7 +1140,7 @@ public final class LiveUpdatesBridge {
    * those are read as presses of buttons that do not open the app, made now.
    */
   private static List<JSONObject> readPresses(Context c, String name) {
-    org.json.JSONArray pending = readArray(prefs(c), name);
+    org.json.JSONArray pending = parseArray(LiveUpdatesStore.content(c, name));
     List<JSONObject> out = new ArrayList<>();
     for (int i = 0; i < pending.length(); i++) {
       JSONObject p = pending.optJSONObject(i);
@@ -1539,7 +1531,7 @@ public final class LiveUpdatesBridge {
   }
 
   private static List<String> readStrings(Context c, String key) {
-    org.json.JSONArray a = readArray(prefs(c), key);
+    org.json.JSONArray a = parseArray(prefs(c).getString(key, null));
     List<String> out = new ArrayList<>();
     for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
     return out;
@@ -1568,9 +1560,10 @@ public final class LiveUpdatesBridge {
     return LiveUpdatesStore.prefs(c);
   }
 
-  private static org.json.JSONArray readArray(SharedPreferences prefs, String key) {
+  /** {@code json} as an array: empty for {@code null} or malformed JSON. */
+  private static org.json.JSONArray parseArray(@Nullable String json) {
     try {
-      return new org.json.JSONArray(prefs.getString(key, "[]"));
+      return json == null ? new org.json.JSONArray() : new org.json.JSONArray(json);
     } catch (JSONException e) {
       return new org.json.JSONArray();
     }
@@ -2121,13 +2114,6 @@ public final class LiveUpdatesBridge {
     return warnIfUntitled(content);
   }
 
-  /**
-   * Remote updates of an update that is not shown, sent with a timestamp: id -> {"t": seconds
-   * sent, "c": content, "s": ms when kept}. FCM may deliver an update before the start sent before
-   * it; the start applies the latest one, if newer.
-   */
-  private static final String PREF_EARLY_UPDATES = "earlyUpdates";
-
   /** How long an update that came before its start is kept. */
   static final long EARLY_UPDATE_KEEP_MS = 60_000;
 
@@ -2183,9 +2169,15 @@ public final class LiveUpdatesBridge {
     writeEarlyUpdates(c, all);
   }
 
+  /**
+   * Remote updates of an update that is not shown, sent with a timestamp: id -> {"t": seconds
+   * sent, "c": content, "s": ms when kept}. FCM may deliver an update before the start sent before
+   * it; the start applies the latest one, if newer.
+   */
   private static JSONObject readEarlyUpdates(Context c) {
     try {
-      return new JSONObject(prefs(c).getString(PREF_EARLY_UPDATES, "{}"));
+      String stored = LiveUpdatesStore.content(c, LiveUpdatesStore.EARLY_UPDATES);
+      return stored == null ? new JSONObject() : new JSONObject(stored);
     } catch (JSONException e) {
       return new JSONObject();
     }
@@ -2219,10 +2211,8 @@ public final class LiveUpdatesBridge {
       if (all.length() <= MAX_EARLY_UPDATES) break;
       all.remove(id);
     }
-    SharedPreferences.Editor e = prefs(c).edit();
-    // commit (not apply): the process may end right after a remote payload.
-    if (all.length() == 0) e.remove(PREF_EARLY_UPDATES).commit();
-    else e.putString(PREF_EARLY_UPDATES, all.toString()).commit();
+    LiveUpdatesStore.putContent(
+        c, LiveUpdatesStore.EARLY_UPDATES, all.length() == 0 ? null : all.toString());
   }
 
   /** Stored push times: id -> {"t": seconds sent, "l": changed on the device since, "s": ms}. */

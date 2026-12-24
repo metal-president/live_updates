@@ -70,12 +70,12 @@ public class LiveUpdatesSchedulerTest {
   }
 
   private void makeDue(String key) throws Exception {
-    android.content.SharedPreferences prefs =
-        app.getSharedPreferences("com.ttechapp.live_updates", Context.MODE_PRIVATE);
-    org.json.JSONObject all = new org.json.JSONObject(prefs.getString("schedules", "{}"));
+    String stored = LiveUpdatesStore.content(app, "schedules");
+    if (stored == null) return;
+    org.json.JSONObject all = new org.json.JSONObject(stored);
     if (!all.has(key)) return;
     all.getJSONObject(key).put("at", System.currentTimeMillis() - 1);
-    prefs.edit().putString("schedules", all.toString()).commit();
+    LiveUpdatesStore.putContent(app, "schedules", all.toString());
   }
 
   private static String keys(String json) throws Exception {

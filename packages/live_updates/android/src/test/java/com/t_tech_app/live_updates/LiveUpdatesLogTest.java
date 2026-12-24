@@ -13,6 +13,7 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.service.notification.StatusBarNotification;
+import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
@@ -91,6 +92,21 @@ public class LiveUpdatesLogTest {
     ShadowLog.LogItem log = onlyLog();
     assertEquals("Not done: java.lang.IllegalStateException", log.msg);
     assertNull(log.throwable);
+    assertEquals(Log.ERROR, log.type);
+  }
+
+  @Test
+  public void aWarningIsLoggedAsAWarning() {
+    for (boolean debug : new boolean[] {false, true}) {
+      debuggable(debug);
+      ShadowLog.clear();
+      LiveUpdatesBridge.logWarning(
+          app, "live_updates", "Not done", new IllegalStateException("details"));
+      ShadowLog.LogItem log = onlyLog();
+      assertEquals(Log.WARN, log.type);
+      assertEquals("Not done: java.lang.IllegalStateException", log.msg);
+      assertEquals(debug, log.throwable != null);
+    }
   }
 
   @Test
@@ -98,7 +114,9 @@ public class LiveUpdatesLogTest {
     debuggable(true);
     LiveUpdatesBridge.logError(
         app, "live_updates", "Not done", new IllegalStateException("details"));
-    assertNotNull(onlyLog().throwable);
+    ShadowLog.LogItem log = onlyLog();
+    assertNotNull(log.throwable);
+    assertEquals(Log.ERROR, log.type);
   }
 
   @Test

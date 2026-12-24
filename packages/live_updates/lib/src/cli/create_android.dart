@@ -24,21 +24,9 @@ Future<int> createAndroid({
   bool force = false,
   Directory? templates,
 }) async {
-  // Resource names: lowercase letters, digits and underscores; the expanded
-  // layout adds "_expanded".
-  if (!RegExp(r'^[a-z][a-z0-9_]{0,89}$').hasMatch(layout) ||
-      _javaKeywords.contains(layout)) {
-    stderr.writeln(
-      '--layout must be a resource name (lowercase letters, digits and '
-      'underscores, starting with a letter), got "$layout".',
-    );
-    return 64;
-  }
+  final mistake = checkAndroidArguments(layout: layout, androidDir: androidDir);
+  if (mistake != null) return mistake;
   final res = Directory(_resDir(androidDir));
-  if (!res.parent.existsSync()) {
-    stderr.writeln('${res.parent.path} not found. Run from your app root.');
-    return 66;
-  }
   templates ??= await _templatesDir();
   final dir = templates;
   String render(String file) =>
@@ -95,6 +83,30 @@ Future<int> createAndroid({
     "expanded: '${layout}_expanded')).",
   );
   return 0;
+}
+
+/// Prints what is wrong with the arguments of [createAndroid] and returns
+/// the exit code for it, or `null` when they are fine. Reads only.
+int? checkAndroidArguments({
+  required String layout,
+  required String androidDir,
+}) {
+  // Resource names: lowercase letters, digits and underscores; the expanded
+  // layout adds "_expanded".
+  if (!RegExp(r'^[a-z][a-z0-9_]{0,89}$').hasMatch(layout) ||
+      _javaKeywords.contains(layout)) {
+    stderr.writeln(
+      '--layout must be a resource name (lowercase letters, digits and '
+      'underscores, starting with a letter), got "$layout".',
+    );
+    return 64;
+  }
+  final res = Directory(_resDir(androidDir));
+  if (!res.parent.existsSync()) {
+    stderr.writeln('${res.parent.path} not found. Run from your app root.');
+    return 66;
+  }
+  return null;
 }
 
 /// Every file and folder below `res/` and [androidDir] that [createAndroid]

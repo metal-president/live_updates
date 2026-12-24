@@ -45,19 +45,19 @@ public class LiveUpdatesApi37Test {
   @Config(sdk = 36)
   public void ignoredBeforeAndroid17() throws Exception {
     JSONArray metrics = new JSONArray().put(metric("Steps", "integer", 3));
-    assertFalse(LiveUpdatesApi37.setMetricStyle(builder(), metrics, 0));
+    assertFalse(LiveUpdatesApi37.setMetricStyle(context, builder(), metrics, 0));
     String text = "body";
-    assertSame(text, LiveUpdatesApi37.styledText(text, 4));
+    assertSame(text, LiveUpdatesApi37.styledText(context, text, 4));
   }
 
   @Test
   @Config(sdk = 37)
   public void styledTextHasAnnotation() {
-    CharSequence styled = LiveUpdatesApi37.styledText("Nearby", 2);
+    CharSequence styled = LiveUpdatesApi37.styledText(context, "Nearby", 2);
     assertTrue(styled instanceof Spanned);
     Object[] spans = ((Spanned) styled).getSpans(0, styled.length(), Object.class);
     assertEquals(1, spans.length);
-    assertSame("", LiveUpdatesApi37.styledText("", 2));
+    assertSame("", LiveUpdatesApi37.styledText(context, "", 2));
   }
 
   @Test
@@ -74,7 +74,7 @@ public class LiveUpdatesApi37Test {
     Notification.Builder b = builder();
     // Index 3 in the JSON is "Distance", the second metric that is kept.
     List<Integer> shown = new java.util.ArrayList<>();
-    assertTrue(LiveUpdatesApi37.setMetricStyle(b, metrics, 3, shown));
+    assertTrue(LiveUpdatesApi37.setMetricStyle(context, b, metrics, 3, shown));
     assertEquals(java.util.Arrays.asList(1, 3, 4), shown);
     Notification n = b.build();
     assertEquals(
@@ -98,7 +98,7 @@ public class LiveUpdatesApi37Test {
     Notification.Builder b = builder();
     assertTrue(
         LiveUpdatesApi37.setMetricStyle(
-            b, new JSONArray().put(metric(longLabel, "text", longLabel)), -1));
+            context, b, new JSONArray().put(metric(longLabel, "text", longLabel)), -1));
     Object style = Notification.Builder.recoverBuilder(context, b.build()).getStyle();
     List<?> kept = (List<?>) style.getClass().getMethod("getMetrics").invoke(style);
     assertEquals(64, label(kept.get(0)).length());
@@ -108,7 +108,7 @@ public class LiveUpdatesApi37Test {
   @Config(sdk = 37)
   public void noUsableMetricsFallsBack() throws Exception {
     JSONArray metrics = new JSONArray().put(metric("x", "unknown", 1)).put("not an object");
-    assertFalse(LiveUpdatesApi37.setMetricStyle(builder(), metrics, 0));
+    assertFalse(LiveUpdatesApi37.setMetricStyle(context, builder(), metrics, 0));
   }
 
   private static String label(Object metric) throws Exception {

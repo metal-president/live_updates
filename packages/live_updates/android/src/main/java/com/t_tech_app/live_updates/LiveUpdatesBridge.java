@@ -878,10 +878,17 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Logs {@code message} with the type of {@code e} and, in debug builds only, its message and
-   * stack trace, which can hold content.
+   * Logs {@code message} as an error, with the type of {@code e} and, in debug builds only, its
+   * message and stack trace, which can hold content.
    */
   static void logError(@Nullable Context c, String tag, String message, Throwable e) {
+    String text = message + ": " + e.getClass().getName();
+    if (isDebuggable(c)) Log.e(tag, text, e);
+    else Log.e(tag, text);
+  }
+
+  /** As {@link #logError}, for a failure that leaves out only a part. */
+  static void logWarning(@Nullable Context c, String tag, String message, Throwable e) {
     String text = message + ": " + e.getClass().getName();
     if (isDebuggable(c)) Log.w(tag, text, e);
     else Log.w(tag, text);
@@ -2460,7 +2467,7 @@ public final class LiveUpdatesBridge {
     } catch (JSONException | RuntimeException | LinkageError e) {
       // JSONException only for non-finite numbers, which are not written here. A system call
       // that fails leaves the remaining facts out; Dart reports them as not found.
-      logError(context, LOG_TAG, "Diagnostics incomplete", e);
+      logWarning(context, LOG_TAG, "Diagnostics incomplete", e);
     }
     return facts.toString();
   }
@@ -3298,7 +3305,7 @@ public final class LiveUpdatesBridge {
         body == null
             ? null
             : LiveUpdatesApi37.styledText(
-                body, LiveUpdatesApi37.semanticStyle(optString(content, "bodySemanticStyle")));
+                c, body, LiveUpdatesApi37.semanticStyle(optString(content, "bodySemanticStyle")));
     if (bodyText != null) b.setContentText(bodyText);
     // Custom layouts (androidLayout) replace the system template: no progress
     // style, metrics, promotion or large icon (the layout shows the image).
@@ -3378,6 +3385,7 @@ public final class LiveUpdatesBridge {
       if (chip != null) b.setShortCriticalText(chip);
       metrics =
           LiveUpdatesApi37.setMetricStyle(
+              c,
               b,
               content.optJSONArray("metrics"),
               content.optInt("criticalMetric", -1),
@@ -3491,7 +3499,7 @@ public final class LiveUpdatesBridge {
       b.setPublicVersion(builder(c, publicContent(content, pub), remote, ended, tap).build());
     } catch (JSONException e) {
       // Cannot happen: only strings, numbers and parsed JSON values are put.
-      logError(c, LOG_TAG, "publicContent left out", e);
+      logWarning(c, LOG_TAG, "publicContent left out", e);
     }
   }
 
@@ -3856,7 +3864,7 @@ public final class LiveUpdatesBridge {
         Notification.ProgressStyle.Segment segment = new Notification.ProgressStyle.Segment(length);
         if (s.has("colorArgb")) segment.setColor((int) s.optLong("colorArgb"));
         LiveUpdatesApi37.styleSegment(
-            segment, LiveUpdatesApi37.semanticStyle(optString(s, "semanticStyle")));
+            c, segment, LiveUpdatesApi37.semanticStyle(optString(s, "semanticStyle")));
         style.addProgressSegment(segment);
         total += length;
       }
@@ -3873,7 +3881,7 @@ public final class LiveUpdatesBridge {
       for (int i = 1; i < stepCount; i++) {
         Notification.ProgressStyle.Segment segment =
             new Notification.ProgressStyle.Segment(STEP_SEGMENT_LENGTH);
-        LiveUpdatesApi37.styleSegment(segment, semantic);
+        LiveUpdatesApi37.styleSegment(c, segment, semantic);
         style.addProgressSegment(segment);
         style.addProgressPoint(new Notification.ProgressStyle.Point(i * STEP_SEGMENT_LENGTH));
       }
@@ -3884,7 +3892,7 @@ public final class LiveUpdatesBridge {
       int semantic = LiveUpdatesApi37.semanticStyle(optString(content, "progressSemanticStyle"));
       if (semantic != 0 && LiveUpdatesApi37.available()) {
         Notification.ProgressStyle.Segment segment = new Notification.ProgressStyle.Segment(total);
-        LiveUpdatesApi37.styleSegment(segment, semantic);
+        LiveUpdatesApi37.styleSegment(c, segment, semantic);
         style.addProgressSegment(segment);
       }
     }
@@ -3899,7 +3907,7 @@ public final class LiveUpdatesBridge {
         Notification.ProgressStyle.Point point = new Notification.ProgressStyle.Point(at);
         if (p.has("colorArgb")) point.setColor((int) p.optLong("colorArgb"));
         LiveUpdatesApi37.stylePoint(
-            point, LiveUpdatesApi37.semanticStyle(optString(p, "semanticStyle")));
+            c, point, LiveUpdatesApi37.semanticStyle(optString(p, "semanticStyle")));
         style.addProgressPoint(point);
       }
     }

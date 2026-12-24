@@ -147,7 +147,15 @@ Future<int> create(
   final name = values['--name'] ?? 'LiveUpdatesWidget';
   final appGroup = noAppGroup ? null : values['--app-group'] ?? 'auto';
   final layout = values['--layout'] ?? defaultAndroidLayout;
-  // Before the first write, for both platforms.
+  // For both platforms before the first write: the arguments, then links.
+  final mistake =
+      (ios
+          ? checkIosArguments(name: name, iosDir: iosDir, appGroup: appGroup)
+          : null) ??
+      (android
+          ? checkAndroidArguments(layout: layout, androidDir: androidDir)
+          : null);
+  if (mistake != null) return mistake;
   if (hasLink([
     if (ios)
       ...iosWritePaths(

@@ -9,7 +9,8 @@
   or 200 megapixels first.
 - **Behavior change:** `create ios` and `create android` stop before they
   write anything when a file or folder they would write is a symbolic link,
-  and print its path. Before, they changed what the link pointed to.
+  print its path and exit with code 73. Before, they changed what the link
+  pointed to.
 - `LiveUpdateImage.network` no longer reads the body of a redirect.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in

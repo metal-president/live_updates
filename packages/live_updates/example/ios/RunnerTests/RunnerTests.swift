@@ -975,9 +975,10 @@ struct ForgedURLTests {
 }
 
 struct ImageDirectoryTests {
-  @Test func itIsKeptOutOfBackups() throws {
-    // The App Group is not available in every simulator build.
-    guard let path = LiveUpdatesBridge.imageDirectory() else { return }
+  // Shown as skipped, not passed, in a build without the App Group.
+  @Test(.enabled(if: LiveUpdatesBridge.imageDirectory() != nil, "needs the App Group"))
+  func itIsKeptOutOfBackups() throws {
+    let path = try #require(LiveUpdatesBridge.imageDirectory())
     let folder = URL(fileURLWithPath: path, isDirectory: true)
     #expect(FileManager.default.fileExists(atPath: path))
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])

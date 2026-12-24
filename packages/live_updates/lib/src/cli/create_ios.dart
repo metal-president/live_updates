@@ -21,22 +21,14 @@ Future<int> createIos({
   bool force = false,
   Directory? templates,
 }) async {
-  if (!RegExp(r'^[A-Za-z][A-Za-z0-9]*$').hasMatch(name)) {
-    stderr.writeln('--name must be a Swift identifier, got "$name".');
-    return 64;
-  }
-  if (appGroup != null &&
-      appGroup != 'auto' &&
-      !RegExp(r'^group\.[A-Za-z0-9.-]+$').hasMatch(appGroup)) {
-    stderr.writeln('--app-group must look like group.com.example.app.');
-    return 64;
-  }
+  final mistake = checkIosArguments(
+    name: name,
+    iosDir: iosDir,
+    appGroup: appGroup,
+  );
+  if (mistake != null) return mistake;
   final ios = Directory(iosDir);
-  final xcodeproj = Directory('$iosDir/Runner.xcodeproj');
-  if (!xcodeproj.existsSync()) {
-    stderr.writeln('${xcodeproj.path} not found. Run from your app root.');
-    return 66;
-  }
+  final xcodeproj = _xcodeproj(iosDir);
 
   if (editXcode && !_ensureXcodeprojGem()) return 69;
 
@@ -175,6 +167,33 @@ Future<int> createIos({
     'to refresh the LiveUpdates*.swift files (your layout is kept).',
   );
   return 0;
+}
+
+Directory _xcodeproj(String iosDir) => Directory('$iosDir/Runner.xcodeproj');
+
+/// Prints what is wrong with the arguments of [createIos] and returns the
+/// exit code for it, or `null` when they are fine. Reads only.
+int? checkIosArguments({
+  required String name,
+  required String iosDir,
+  required String? appGroup,
+}) {
+  if (!RegExp(r'^[A-Za-z][A-Za-z0-9]*$').hasMatch(name)) {
+    stderr.writeln('--name must be a Swift identifier, got "$name".');
+    return 64;
+  }
+  if (appGroup != null &&
+      appGroup != 'auto' &&
+      !RegExp(r'^group\.[A-Za-z0-9.-]+$').hasMatch(appGroup)) {
+    stderr.writeln('--app-group must look like group.com.example.app.');
+    return 64;
+  }
+  final xcodeproj = _xcodeproj(iosDir);
+  if (!xcodeproj.existsSync()) {
+    stderr.writeln('${xcodeproj.path} not found. Run from your app root.');
+    return 66;
+  }
+  return null;
 }
 
 /// Every file and folder below [iosDir] that [createIos] writes with the

@@ -75,6 +75,40 @@ void main() {
     },
   );
 
+  test('a mistake in the options is reported before a link', () async {
+    makeIos();
+    makeAndroid();
+    final outside = Directory('${root.path}/outside')..createSync();
+    Link('${root.path}/ios/LiveUpdatesWidget').createSync(outside.path);
+    Link('${root.path}/android/app/src/main/res/layout')
+        .createSync(outside.path, recursive: true);
+    for (final option in [
+      ['--name', 'Not a name'],
+      ['--app-group', 'com.example'],
+      ['--layout', 'Not-a-name'],
+    ]) {
+      expect(await run([...dirs(), ...option]), 64, reason: '$option');
+    }
+    expect(outside.listSync(), isEmpty);
+  });
+
+  test('a mistake in the options of one platform stops both', () async {
+    makeIos();
+    makeAndroid();
+    expect(await run([...dirs(), '--layout', 'Not-a-name']), 64);
+    expect(Directory('${root.path}/ios/LiveUpdatesWidget').existsSync(), false);
+  });
+
+  test('a missing app project is reported before a link', () async {
+    final outside = Directory('${root.path}/outside')..createSync();
+    Link('${root.path}/ios/LiveUpdatesWidget')
+        .createSync(outside.path, recursive: true);
+    expect(
+      await run(['ios', '--ios-dir', '${root.path}/ios', '--no-xcode']),
+      66,
+    );
+  });
+
   test('without any platform folder, fails', () async {
     expect(await run(dirs()), 66);
   });

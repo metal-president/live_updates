@@ -36,6 +36,10 @@
   26 and later the buttons keep a small gap at both sides, clear of the
   rounded corners. Run `dart run live_updates:create ios` again to get it
   (widget files version 9); your layout file does not change.
+- iOS: the compact Dynamic Island keeps a small gap before its trailing item
+  while the island is limited in width (iOS 27). On an iPhone that shows two
+  Live Activities side by side, the progress ring touched the icon. It comes
+  with the same widget files.
 - `LiveUpdateImage.network` no longer reads the body of a redirect.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in

@@ -237,6 +237,21 @@ void main() {
     }
   });
 
+  test('the compact trailing item keeps clear of the leading one', () {
+    // With two Live Activities on a wide island (iOS 27), both sides of each
+    // are next to each other.
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    final trailing = RegExp(
+      r'^struct LiveUpdatesCompactTrailing: View \{\n(.*?)^\}\n',
+      multiLine: true,
+      dotAll: true,
+    ).firstMatch(views)![1]!;
+    expect(trailing, contains('.modifier(LiveUpdatesLimitedWidthGap())'));
+    expect('LiveUpdatesLimitedWidthGap()'.allMatches(views), hasLength(1));
+    expect(views, contains('.padding(.leading, limitedInWidth ? 3 : 0)'));
+  });
+
   test('the expanded island makes room only for buttons that are shown', () {
     // Before iOS 17 the content can have actions, but no button is drawn.
     final bottom =

@@ -665,6 +665,7 @@ struct LiveUpdatesCompactTrailing: View {
       state: state,
       content: state.liveUpdatesPick(state.compactTrailing, fallback: ["progress", "timer", "title"])
     )
+    .modifier(LiveUpdatesLimitedWidthGap())
     .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
@@ -859,6 +860,33 @@ struct LiveUpdatesIslandTimer: View {
       } else {
         timer.fitted
       }
+    }
+  }
+#endif
+
+/// Keeps the compact trailing item clear of the leading one while the Dynamic
+/// Island is limited in width (iOS 27), where the two can be side by side.
+private struct LiveUpdatesLimitedWidthGap: ViewModifier {
+  func body(content: Content) -> some View {
+    #if compiler(>=6.4)
+      if #available(iOS 27.0, *) {
+        content.modifier(LiveUpdatesWidthAwareGap())
+      } else {
+        content
+      }
+    #else
+      content
+    #endif
+  }
+}
+
+#if compiler(>=6.4)
+  @available(iOS 27.0, *)
+  private struct LiveUpdatesWidthAwareGap: ViewModifier {
+    @Environment(\.isDynamicIslandLimitedInWidth) private var limitedInWidth
+
+    func body(content: Content) -> some View {
+      content.padding(.leading, limitedInWidth ? 3 : 0)
     }
   }
 #endif

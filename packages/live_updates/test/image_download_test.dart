@@ -276,6 +276,39 @@ void main() {
     });
   });
 
+  testWidgets(
+    'a rejected redirect names the URL of the app and the reason, not '
+    'the target',
+    (tester) async {
+      await tester.runAsync(() async {
+        for (final (location, reason) in [
+          ('http://other.test/token/b.png', 'not https'),
+          ('https://other.test:70000/token/b.png', 'not a valid URL'),
+        ]) {
+          final client = _FakeClient({
+            'https://cdn.test/a.png?sig=secret': _Reply(
+              302,
+              location: location,
+            ),
+          });
+          final e = await failure(client, 'https://cdn.test/a.png?sig=secret');
+          expect('$e', contains('https://cdn.test/a.png ($reason)'));
+          expect('$e', isNot(contains('other.test')), reason: location);
+          expect('$e', isNot(contains('token')), reason: location);
+          expect('$e', isNot(contains('secret')), reason: location);
+        }
+        final client = _FakeClient({
+          for (var i = 0; i < 5; i++)
+            'https://cdn.test/$i': _Reply(302, location: '/${i + 1}'),
+        });
+        expect(
+          '${await failure(client, 'https://cdn.test/0')}',
+          contains('https://cdn.test/0 (more than 3)'),
+        );
+      });
+    },
+  );
+
   testWidgets('rejects error responses and oversized images', (tester) async {
     await tester.runAsync(() async {
       final client = _FakeClient({

@@ -236,9 +236,18 @@ class ImageStore {
         // time is over. Cancelling closes the connection.
         response.listen(null).cancel().ignore();
         target = target.resolve(location);
-        if (redirects >= 3 || target.scheme != 'https' || !_reachable(target)) {
+        final problem = redirects >= 3
+            ? 'more than 3'
+            : target.scheme != 'https'
+            ? 'not https'
+            : !_reachable(target)
+            ? 'not a valid URL'
+            : null;
+        if (problem != null) {
+          // Not the target: the server chose it, so the app cannot keep
+          // secrets out of it.
           throw LiveUpdateException(
-            'Image redirect not allowed: ${_shown(target)}',
+            'Image redirect not allowed: ${_shown(url)} ($problem)',
           );
         }
       }

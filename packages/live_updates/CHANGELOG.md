@@ -44,7 +44,9 @@
   has the accent color and the icon the same size as on the leading side.
   Without buttons, the ends of the progress bar are no longer cut off by the
   rounded corners. It comes with the same widget files.
-- `LiveUpdateImage.network` no longer reads the body of a redirect.
+- `LiveUpdateImage.network` no longer reads the body of a redirect. When a
+  redirect is not allowed, the error names the URL the app passed and the
+  reason, no longer the target, which the server chose.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in
   release builds an error is logged with its type only.

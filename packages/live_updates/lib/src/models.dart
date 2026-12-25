@@ -463,6 +463,8 @@ final class LiveUpdateContent {
     android,
   );
 
+  /// The [title] and [body] as they are, which can be personal: do not log
+  /// it where others can read the log.
   @override
   String toString() =>
       'LiveUpdateContent(title: $title, body: $body, progress: $progress)';
@@ -512,6 +514,8 @@ final class LiveUpdateEndedContent {
   @override
   int get hashCode => Object.hash(title, body, icon, image);
 
+  /// The [title] and [body] as they are, which can be personal: do not log
+  /// it where others can read the log.
   @override
   String toString() => 'LiveUpdateEndedContent(title: $title, body: $body)';
 }
@@ -575,6 +579,8 @@ final class LiveUpdatePublicContent {
   @override
   int get hashCode => Object.hash(title, body, keepProgress, keepTimer);
 
+  /// The [title] and [body] as they are, which can be personal: do not log
+  /// it where others can read the log.
   @override
   String toString() => 'LiveUpdatePublicContent(title: $title, body: $body)';
 }
@@ -970,8 +976,9 @@ final class LiveUpdateIcon {
 /// image that cannot be read, downloaded, decoded or stored, or that has more
 /// than 52 million pixels, fails the call with a [LiveUpdateException] (an
 /// image of [LiveUpdateContent.extraImages] is left out instead). Its message
-/// names the image, a URL without its query, and the type of the error, not
-/// the error's own message, which can hold the whole URL.
+/// names the image and the type of the error, not the error's own message. A
+/// file is named by its path, and a URL without its query but with its host
+/// and path, so keep secrets out of those.
 @immutable
 final class LiveUpdateImage {
   /// An image from the app's assets, such as `assets/courier.png`.
@@ -1497,6 +1504,8 @@ final class LiveUpdateAlert {
   @override
   int get hashCode => Object.hash(title, body, iosSound);
 
+  /// The [title] and [body] as they are, which can be personal: do not log
+  /// it where others can read the log.
   @override
   String toString() =>
       'LiveUpdateAlert(title: $title, body: $body, iosSound: $iosSound)';

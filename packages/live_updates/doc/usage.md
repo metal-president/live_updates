@@ -68,6 +68,10 @@ To make sure updates do not outlive their purpose, use what always works:
 - **From your server:** send an `end` when the activity or the session is
   over (see [Remote updates](remote-updates.md)).
 
+Live updates that start (`onStarted`) and taps (`onTap`) before your app
+listens are kept for the first listener while the app's process runs: the
+last 64 starts and the last 16 taps, on both platforms. The tap that
+launched the app is not among them: read it with `LiveUpdates.launchTap()`.
 
 ## One live update per key
 
@@ -233,8 +237,9 @@ after it keep their order. Download from a slow source yourself and pass
 the file or bytes. An image that cannot be read, downloaded or decoded, or
 that has more than 52 million pixels (scale down photos of 108 or 200
 megapixels first), fails the call with a `LiveUpdateException` that names
-the image (a URL without its query) and the type of the error. A picture of
-`extraImages` that fails is left out instead.
+the image and the type of the error. A file is named by its path, and a URL
+without its query but with its host and path, so keep secrets out of those.
+A picture of `extraImages` that fails is left out instead.
 
 To show a picture in a circle, such as a profile photo, pass
 `imageShape: LiveUpdateImageShape.circle`. The middle of the picture fills

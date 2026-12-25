@@ -43,8 +43,9 @@ ask for promotion, and `RECEIVE_BOOT_COMPLETED` if it never calls `schedule`
 
 Android backs up an app's preferences and files by default and restores them
 on a new device ([source][android-auto-backup]). The plugin keeps the content
-it stores (schedules, content for `endAt`, waiting button presses and images)
-in the folder that backups always leave out.
+it stores (schedules, content for `endAt`, remote updates that came before
+their start, waiting button presses and images) in the folder that backups
+always leave out.
 
 Its preferences (`com.ttechapp.live_updates.xml`) are part of the backup: they
 hold ids and keys of live updates, such as an order number used as a key, the

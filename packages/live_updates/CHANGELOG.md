@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.1
 
 - **Behavior change:** an image with more than 52 million pixels (width x
   height) is no longer decoded, because a small file can declare a size
@@ -54,11 +54,14 @@
   right after an `end` returned the state from before. A read made while such
   a call runs returns later than before: when the call is done, or after 10
   seconds for a call that does not finish. Calls made after a read do not
-  wait for it, and `active` and `scheduled` leave out what they add.
-  `LiveUpdates.watchActive` and the other streams do not wait.
-- In widget tests that do not replace the platform (such as with
-  `FakeLiveUpdates`), calls such as `startOrUpdate` and `endAll` no longer
-  hang in every test after the first.
+  wait for it. `active` and `scheduled` leave out what is added while they
+  wait, by such a call or from elsewhere (a push, a schedule that comes due,
+  the background action handler); the next read has it, and
+  `LiveUpdates.watchActive` and `onStarted` report an update that starts.
+  These and the other streams do not wait.
+- In widget tests that keep one platform for several tests (for example a
+  `FakeLiveUpdates` set once in `setUpAll`), calls such as `startOrUpdate`
+  and `endAll` no longer hang in every test after the first.
 - iOS: the compact Dynamic Island keeps a small gap before its trailing item
   while the island is limited in width (iOS 27). On an iPhone that shows two
   Live Activities side by side, the progress ring touched the icon. It comes

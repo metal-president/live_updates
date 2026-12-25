@@ -1001,15 +1001,14 @@ final class LiveUpdateImage {
       filePath = null,
       url = null;
 
-  /// An image downloaded over HTTPS when the update is posted (redirects
-  /// must stay on HTTPS). The images of one call, downloads and resizing
+  /// An image downloaded over HTTPS when the update is posted (at most three
+  /// redirects, all to HTTPS). The images of one call, downloads and resizing
   /// together, have 8 seconds: a slower download fails the call with a
   /// [LiveUpdateException] (an image of [LiveUpdateContent.extraImages] is
-  /// left out instead). It is downloaded again on every call that passes
-  /// it, so the call fails while the device is offline. For a slow source,
-  /// or a picture that stays the same across updates, download the image
-  /// yourself and pass it with [LiveUpdateImage.file] or
-  /// [LiveUpdateImage.memory].
+  /// left out instead). It is downloaded again on every call that passes it,
+  /// so the call fails while the device is offline. For a slow source, or a
+  /// picture that stays the same across updates, download the image yourself
+  /// and pass it with [LiveUpdateImage.file] or [LiveUpdateImage.memory].
   const LiveUpdateImage.network(Uri this.url, {this.maxDimension = 256})
     : assert(maxDimension > 0, 'maxDimension must be positive'),
       assetName = null,

@@ -470,6 +470,26 @@ void main() {
       expect(await LiveUpdates.active(), hasLength(6));
     });
 
+    test(
+      'active, without what a push or a schedule started meanwhile',
+      () async {
+        await LiveUpdates.schedule('due', _c('0'), at: DateTime(2100));
+        final gate = fake.gate = Completer();
+        unawaited(LiveUpdates.startOrUpdate('k1', _c('1')));
+        await pumpEventQueue();
+        final active = LiveUpdates.active();
+        fake
+          ..simulateRemoteStart(_c('2'), key: 'remote')
+          ..simulateScheduleDue('due');
+        gate.complete();
+        expect([for (final u in await active) u.key], ['k1']);
+        expect(
+          {for (final u in await LiveUpdates.active()) u.key},
+          {'k1', 'remote', 'due'},
+        );
+      },
+    );
+
     test('scheduled, without what later calls scheduled meanwhile', () async {
       final at = DateTime(2100);
       await LiveUpdates.schedule('k0', _c('0'), at: at);

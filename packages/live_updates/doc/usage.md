@@ -142,11 +142,13 @@ update.end(
   most 10 seconds for each, for example after a `startOrUpdate` has
   downloaded its image.
 - Calls made after a read do not wait for it. `active` and `scheduled` leave
-  out what such a call adds while they wait, so an app that ends every update
-  in the list does not end one it has just started. A key that was in use
-  already can stay in the list when a later call ends its update and starts
-  it again: on Android, and for schedules, the key stands for whatever is
-  shown or scheduled with it.
+  out what is added while they wait, by such a call or from elsewhere (a push,
+  a schedule that comes due, the background handler), so an app that ends
+  every update in the list does not end one that has just started. The next
+  read has it, and `watchActive` and `onStarted` report an update that starts.
+  A key that was in use already can stay in the list when a later call ends
+  its update and starts it again: on Android, and for schedules, the key
+  stands for whatever is shown or scheduled with it.
 - Streams such as `watchActive` and `LiveUpdate.states` do not wait. They
   report each change when it happens, so use them for a screen that should
   not wait.
@@ -528,6 +530,8 @@ Future<void> main() async {
   `@pragma('vm:entry-point')`, and it has limited time (about 9 seconds on
   Android, 25 seconds on iOS). Presses it did not finish in time come again
   in a later run (see [Buttons](#buttons)).
+- It runs in its own isolate, where your `main` did not run: set up what it
+  needs, such as the `api` above, in the handler.
 - live_updates itself works in the handler. On iOS, other plugins that use
   platform channels need to be registered for the background engine:
 
@@ -679,9 +683,9 @@ final pending = await LiveUpdates.scheduled();
   user is logged out on the server or does not open the app, a schedule
   still shows its update at its time; on iOS a push cannot cancel it either,
   because a scheduled activity gets its push token only once it starts. Call
-  `endAll(forgetDismissed: true)` at logout and `endAll()` at app start
-  when the session is no longer valid,
-  and keep sensitive details out of scheduled content (or give it a
+  `endAll(forgetDismissed: true)` at logout, and at app start when the
+  session is no longer valid, and keep sensitive details out of scheduled
+  content (or give it a
   `publicContent`, see [Hiding content on the Lock Screen](#hiding-content-on-the-lock-screen)).
 - **iOS 26 and later:** the system starts the Live Activity at that time
   ([source][ios-request-start]) and presents an alert:

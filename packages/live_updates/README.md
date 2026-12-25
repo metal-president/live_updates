@@ -57,8 +57,9 @@ Screenshots of the example app in this repository. See also the
 Flutter 3.50+ (the plugin's Android and iOS build settings follow the
 defaults of that release), iOS 15.0+, Android 7.0 (API 24)+, and
 Xcode 26+ to build (the plugin builds against iOS 26 APIs). Live Activities
-need iOS 16.2: on iOS 15.0 to 16.1 every call does nothing and
-`isSupported()` returns `false`, as it does on iOS 16 when the app's widget
+need iOS 16.2: on iOS 15.0 to 16.1 `start` and `startOrUpdate` return a
+`LiveUpdate` but show nothing, `schedule` throws as on every iOS before 26,
+and `isSupported()` returns `false`, as it does on iOS 16 when the app's widget
 extension targets a newer iOS. Some features need a newer iOS: buttons need
 iOS 17.0 (before that none are shown; a tap on the activity still opens the
 app with its route), and push-to-start needs iOS 17.2.

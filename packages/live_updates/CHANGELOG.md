@@ -18,6 +18,13 @@
   stored. An earlier version of the plugin does not read the new files, so an
   app that goes back to one does not show its schedules, and can show them
   late once it uses this version again.
+- **Behavior change:** on Android 11 and earlier, buttons with
+  `requiresUnlock: true` ask the user to unlock the device first, as on
+  Android 12 and later and on iOS. Before, they could be pressed on the lock
+  screen without unlocking. The press goes to the same place as before
+  (`LiveUpdates.onAction` or the background handler) and the app is not
+  opened, but the notification shade closes when such a button is pressed,
+  also on an unlocked device.
 - `LiveUpdateImage.network` no longer reads the body of a redirect.
 - Android: the log no longer has icon and asset names that are not valid
   names (they can come from a remote payload), only their length, and in

@@ -1092,9 +1092,17 @@ class _IosExpanded extends StatelessWidget {
     }
     final sides = [leading, trailingChoice];
     // The body and caption are 2 points apart, as on the Lock Screen. With
-    // a caption below it, the body keeps to two lines unless bodyMaxLines.
+    // a caption below it, the body keeps to two lines unless bodyMaxLines;
+    // with buttons and a caption or the progress bar, to one.
     final caption = sides.contains('caption') ? null : s.caption;
-    final bodyLines = s.bodyMaxLines ?? (caption == null ? null : 2);
+    final progress = sides.contains('progress') ? null : s.progressAt(now);
+    final bodyLines =
+        s.bodyMaxLines ??
+        (s.actions.isNotEmpty && (caption != null || progress != null)
+            ? 1
+            : caption == null
+            ? null
+            : 2);
     final texts = _texts([
       if (s.body case final body? when !sides.contains('body'))
         Text(
@@ -1125,9 +1133,9 @@ class _IosExpanded extends StatelessWidget {
         ],
         _ => [
           ?texts,
-          if (s.progressAt(now) case final p? when !sides.contains('progress'))
+          if (progress != null)
             _LinearProgress(
-              value: p,
+              value: progress,
               color: palette.accent,
               track: _islandSecondary,
             ),
@@ -1259,7 +1267,7 @@ class _IslandItem extends StatelessWidget {
       ),
       'icon' => _IslandIcon(
         state: state,
-        size: large ? 36 : 22,
+        size: large ? 40 : 22,
         tint: state.tint,
       ),
       final String text? when state.text(text) != null => ConstrainedBox(

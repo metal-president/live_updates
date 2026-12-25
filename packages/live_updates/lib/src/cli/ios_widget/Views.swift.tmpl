@@ -391,6 +391,10 @@ struct LiveUpdatesJourneyRow: View {
 
 /// Expanded Dynamic Island, center region: the title (the public one while
 /// the system hides private data).
+///
+/// The four expanded regions limit the text size: the island has a limited
+/// height and cuts off what does not fit, the buttons at the bottom first.
+/// The Lock Screen follows the user's text size.
 struct LiveUpdatesExpandedCenter: View {
   let state: LiveUpdatesAttributes.ContentState
   @Environment(\.redactionReasons) private var redactionReasons
@@ -400,6 +404,7 @@ struct LiveUpdatesExpandedCenter: View {
     Text(isPublic ? state.liveUpdatesPublicState.title : state.title)
       .font(.headline).lineLimit(1)
       .liveUpdatesUnredacted(isPublic)
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 
@@ -463,6 +468,7 @@ struct LiveUpdatesExpandedLeading: View {
     .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 
@@ -486,7 +492,13 @@ struct LiveUpdatesExpandedTrailing: View {
     let state = isPublic ? self.state.liveUpdatesPublicState : self.state
     let choice = state.liveUpdatesExpandedTrailing
     Group {
-      if let choice, choice != "timer" {
+      if choice == "progress" {
+        // The size on the leading side too: the ring would fill the region
+        // and push the buttons out of the island.
+        LiveUpdatesIslandItem(state: state, content: "progress").frame(width: 36, height: 36)
+      } else if choice == "icon" {
+        LiveUpdatesIslandIcon(state: state).frame(width: 40, height: 40)
+      } else if let choice, choice != "timer" {
         LiveUpdatesIslandItem(state: state, content: choice).font(.headline)
       } else if state.liveUpdatesHasTimer
         && (choice == "timer" || LiveUpdatesLayoutFile.expandedLeading(state) != "timer")
@@ -499,8 +511,10 @@ struct LiveUpdatesExpandedTrailing: View {
       }
     }
     .modifier(LiveUpdatesCornerInset(edge: .trailing))
+    .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 
@@ -510,10 +524,11 @@ struct LiveUpdatesExpandedTrailing: View {
 /// their look.
 private struct LiveUpdatesCornerInset: ViewModifier {
   let edge: Edge.Set
+  var length: CGFloat = 6
 
   func body(content: Content) -> some View {
     if #available(iOS 26.0, *) {
-      content.padding(edge, 6)
+      content.padding(edge, length)
     } else {
       content
     }
@@ -540,14 +555,25 @@ struct LiveUpdatesExpandedBottom: View {
     // The Dynamic Island keeps its own dark colors: only the accent (and the
     // button colors) apply.
     let island = palette.islandOnly
-    // Tighter with the stepper or journey row and buttons, which leave the
-    // short island little room: the buttons stay clear of its corners.
+    let hasButtons = !LiveUpdatesActionButtons.shown(state.actions).isEmpty
+    // A text or the progress ring shown on the leading or trailing side
+    // moves there.
+    let sides = [
+      LiveUpdatesLayoutFile.expandedLeading(state), state.liveUpdatesExpandedTrailing,
+    ]
+    let text = sides.contains("body") ? nil : state.body
+    let caption = sides.contains("caption") ? nil : state.liveUpdatesCaption
+    let showsProgress = state.liveUpdatesHasProgress && !sides.contains("progress")
+    // The rows take the room of the text: the expanded island is short.
+    let rows = [state.liveUpdatesLayout, state.liveUpdatesSecondaryRow] as [String?]
+    let showsText = !rows.contains { ["metrics", "stepper", "journey"].contains($0) }
+    // Tighter with buttons below the text, caption and progress bar or below
+    // the stepper or journey row, which leave them little room: the buttons
+    // stay clear of the island's lower corners.
+    let isCrowded = showsText && text != nil && caption != nil && showsProgress
     let tight =
-      ([state.liveUpdatesLayout, state.liveUpdatesSecondaryRow] as [String?]).contains { row in
-        row == "stepper" || row == "journey"
-      } && !state.actions.isEmpty
+      hasButtons && (isCrowded || rows.contains { $0 == "stepper" || $0 == "journey" })
     VStack(alignment: .leading, spacing: tight ? 4 : 6) {
-      // The rows take the room of the body: the expanded island is short.
       switch state.liveUpdatesLayout {
       case "metrics":
         LiveUpdatesMetricsRow(state: state, palette: island)
@@ -563,40 +589,43 @@ struct LiveUpdatesExpandedBottom: View {
           LiveUpdatesSecondaryRow(state: state, palette: island, inline: false)
             .modifier(LiveUpdatesCornerInset(edge: row == "metrics" ? [] : .horizontal))
         } else {
-          // A text or the progress ring shown on the leading or trailing
-          // side moves there; the body keeps to `bodyMaxLines` when set,
-          // else to two lines with a caption below it (the expanded island is
-          // short).
+          // The body keeps to `bodyMaxLines` when set, else to one line with
+          // buttons and a caption or the progress bar, which would push the
+          // buttons out of the short island, and to two lines with a caption
+          // only.
           // The body and caption are 2 points apart, as on the Lock Screen.
-          let sides = [
-            LiveUpdatesLayoutFile.expandedLeading(state), state.liveUpdatesExpandedTrailing,
-          ]
-          let body = sides.contains("body") ? nil : state.body
-          let caption = sides.contains("caption") ? nil : state.liveUpdatesCaption
-          if body != nil || caption != nil {
+          let isFull = hasButtons && (caption != nil || showsProgress)
+          if text != nil || caption != nil {
             VStack(alignment: .leading, spacing: 2) {
-              if let body {
-                Text(body).font(.subheadline).foregroundStyle(.secondary)
+              if let text {
+                Text(text).font(.subheadline).foregroundStyle(.secondary)
                   .lineLimit(
-                    state.bodyMaxLines.map { max(1, min($0, 3)) } ?? (caption == nil ? nil : 2))
+                    state.bodyMaxLines.map { max(1, min($0, 3)) }
+                      ?? (isFull ? 1 : caption == nil ? nil : 2))
               }
               if let caption {
                 Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
               }
             }
           }
-          if state.liveUpdatesHasProgress, !sides.contains("progress") {
+          if showsProgress {
+            // Without buttons it is at the bottom, where the island's corners
+            // cut off more.
             LiveUpdatesProgressBar(state: state)
+              .modifier(LiveUpdatesCornerInset(edge: hasButtons ? [] : .horizontal, length: 12))
           }
         }
       }
       LiveUpdatesActionButtons(
         actions: state.actions, activityID: activityID,
         background: palette.buttonBackground, foreground: palette.buttonForeground,
-        border: palette.buttonBorder, borderWidth: palette.buttonBorderWidth)
+        border: palette.buttonBorder, borderWidth: palette.buttonBorderWidth
+      )
+      .modifier(LiveUpdatesCornerInset(edge: .horizontal))
     }
     .tint(palette.tint)
     .liveUpdatesUnredacted(isPublic)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 
@@ -643,6 +672,7 @@ struct LiveUpdatesCompactTrailing: View {
       state: state,
       content: state.liveUpdatesPick(state.compactTrailing, fallback: ["progress", "timer", "title"])
     )
+    .modifier(LiveUpdatesLimitedWidthGap())
     .tint(palette.tint)
     .foregroundStyle(palette.tint ?? .primary)
     .liveUpdatesUnredacted(isPublic)
@@ -841,6 +871,33 @@ struct LiveUpdatesIslandTimer: View {
   }
 #endif
 
+/// Keeps the compact trailing item clear of the leading one while the Dynamic
+/// Island is limited in width (iOS 27), where the two can be side by side.
+private struct LiveUpdatesLimitedWidthGap: ViewModifier {
+  func body(content: Content) -> some View {
+    #if compiler(>=6.4)
+      if #available(iOS 27.0, *) {
+        content.modifier(LiveUpdatesWidthAwareGap())
+      } else {
+        content
+      }
+    #else
+      content
+    #endif
+  }
+}
+
+#if compiler(>=6.4)
+  @available(iOS 27.0, *)
+  private struct LiveUpdatesWidthAwareGap: ViewModifier {
+    @Environment(\.isDynamicIslandLimitedInWidth) private var limitedInWidth
+
+    func body(content: Content) -> some View {
+      content.padding(.leading, limitedInWidth ? 3 : 0)
+    }
+  }
+#endif
+
 /// Text that is hidden when the Dynamic Island is limited in width (iOS 27).
 struct LiveUpdatesNarrowText: View {
   let text: String
@@ -968,13 +1025,13 @@ struct LiveUpdatesActionButtons: View {
 
   /// Buttons need iOS 17 (App Intents in Live Activities): before that none
   /// are shown, and a tap on the activity opens the app with its route.
-  private var shown: [LiveUpdatesAction] {
+  fileprivate static func shown(_ actions: [LiveUpdatesAction]) -> [LiveUpdatesAction] {
     if #available(iOS 17.0, *) { return actions }
     return []
   }
 
   var body: some View {
-    if !shown.isEmpty {
+    if !Self.shown(actions).isEmpty {
       if let background {
         shaped(row.buttonStyle(.borderedProminent).tint(background))
       } else {
@@ -985,7 +1042,7 @@ struct LiveUpdatesActionButtons: View {
 
   private var row: some View {
     HStack(spacing: 8) {
-      ForEach(shown) { action in
+      ForEach(Self.shown(actions)) { action in
         if action.opensApp, let url = action.liveUpdatesURL(activityID: activityID) {
           Link(destination: url) { label(action) }
             .modifier(LiveUpdatesButtonBorder(color: border, width: borderWidth))

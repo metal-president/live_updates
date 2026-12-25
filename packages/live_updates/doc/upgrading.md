@@ -8,6 +8,18 @@ file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
 
+## From 0.8.0 to 0.8.1
+
+- **iOS: buttons in the expanded Dynamic Island with a large text size.**
+  Run `dart run live_updates:create ios` (as after every update), so that
+  the island limits its text size, keeps a long body to one line above a
+  caption or a progress bar, and no longer cuts off the buttons.
+  Until then the widget works as before and `LiveUpdates.diagnose()` warns
+  that the widget files are older than the plugin. Your layout file needs
+  no change; if you show views of your own in the expanded regions, see
+  [Dynamic Island](ios-building-blocks.md#dynamic-island) for the same
+  limit.
+
 ## From 0.7.x to 0.8.0
 
 - **Taps:** `LiveUpdates.onTap` gives a `LiveUpdateTap` instead of the

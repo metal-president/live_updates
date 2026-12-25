@@ -182,6 +182,134 @@ void main() {
     );
   });
 
+  test('only the expanded island limits the text size', () {
+    // Larger text there cuts off the buttons: the island cannot grow. The
+    // Lock Screen follows the text size of the user.
+    final source = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    final limited = [
+      for (final m in RegExp(
+        r'^(?:private )?struct (\w+)[^\n]*\{\n(.*?)^\}\n',
+        multiLine: true,
+        dotAll: true,
+      ).allMatches(source))
+        if (m[2]!.contains('.dynamicTypeSize(')) m[1],
+    ];
+    expect(limited, [
+      'LiveUpdatesExpandedCenter',
+      'LiveUpdatesExpandedLeading',
+      'LiveUpdatesExpandedTrailing',
+      'LiveUpdatesExpandedBottom',
+    ]);
+    expect(
+      RegExp(r'\.dynamicTypeSize\(\.\.\.DynamicTypeSize\.xLarge\)')
+          .allMatches(source)
+          .length,
+      4,
+    );
+    expect('.dynamicTypeSize('.allMatches(source).length, 4);
+    // The layout file, which is yours, needs no change for it.
+    expect(
+      File('lib/src/cli/ios_widget/LiveActivityWidget.swift.tmpl')
+          .readAsStringSync(),
+      isNot(contains('dynamicTypeSize')),
+    );
+  });
+
+  test('a progress ring beside the expanded title has a fixed size', () {
+    // Without one it fills the region and pushes the buttons out.
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    for (final side in ['Leading', 'Trailing']) {
+      final region = RegExp(
+        '^struct LiveUpdatesExpanded$side: View \\{\\n(.*?)^\\}\\n',
+        multiLine: true,
+        dotAll: true,
+      ).firstMatch(views)![1]!;
+      expect(
+        region,
+        contains(
+          'LiveUpdatesIslandItem(state: state, content: "progress")'
+          '.frame(width: 36, height: 36)',
+        ),
+        reason: side,
+      );
+    }
+  });
+
+  test('the expanded trailing icon and ring look like the leading ones', () {
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    for (final side in ['Leading', 'Trailing']) {
+      final region = RegExp(
+        '^struct LiveUpdatesExpanded$side: View \\{\\n(.*?)^\\}\\n',
+        multiLine: true,
+        dotAll: true,
+      ).firstMatch(views)![1]!;
+      expect(region, contains('.tint(palette.tint)'), reason: side);
+      expect(
+        region,
+        contains(
+          'LiveUpdatesIslandIcon(state: state).frame(width: 40, height: 40)',
+        ),
+        reason: side,
+      );
+    }
+  });
+
+  test(
+    'a progress bar at the bottom of the island keeps clear of the corners',
+    () {
+      final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+          .readAsStringSync();
+      expect(
+        views,
+        contains(
+          '.modifier(LiveUpdatesCornerInset(edge: hasButtons ? [] : .horizontal, length: 12))',
+        ),
+      );
+    },
+  );
+
+  test('the compact trailing item keeps clear of the leading one', () {
+    // With two Live Activities on a wide island (iOS 27), both sides of each
+    // are next to each other.
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    final trailing = RegExp(
+      r'^struct LiveUpdatesCompactTrailing: View \{\n(.*?)^\}\n',
+      multiLine: true,
+      dotAll: true,
+    ).firstMatch(views)![1]!;
+    expect(trailing, contains('.modifier(LiveUpdatesLimitedWidthGap())'));
+    expect('LiveUpdatesLimitedWidthGap()'.allMatches(views), hasLength(1));
+    expect(views, contains('.padding(.leading, limitedInWidth ? 3 : 0)'));
+  });
+
+  test('the expanded island makes room only for buttons that are shown', () {
+    // Before iOS 17 the content can have actions, but no button is drawn.
+    final bottom =
+        RegExp(
+          r'^struct LiveUpdatesExpandedBottom: View \{\n(.*?)^\}\n',
+          multiLine: true,
+          dotAll: true,
+        ).firstMatch(
+          File('lib/src/cli/ios_widget/Views.swift.tmpl').readAsStringSync(),
+        )![1]!;
+    expect(bottom, isNot(contains('actions.isEmpty')));
+    expect(bottom, contains('LiveUpdatesActionButtons.shown(state.actions)'));
+    // And keeps them clear of the rounded corners, whatever is above them.
+    expect(
+      bottom,
+      matches(
+        RegExp(
+          r'LiveUpdatesActionButtons\([^)]*\)\s*'
+          r'\.modifier\(LiveUpdatesCornerInset\(edge: \.horizontal\)\)',
+        ),
+      ),
+    );
+  });
+
   test('the building blocks are listed as stable or marked internal', () {
     final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
         .readAsStringSync();

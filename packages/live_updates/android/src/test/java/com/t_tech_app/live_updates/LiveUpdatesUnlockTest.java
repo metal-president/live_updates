@@ -31,6 +31,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowApplication;
 
 /** Buttons with requiresUnlock below Android 12, which an activity of the plugin handles. */
 @RunWith(RobolectricTestRunner.class)
@@ -60,6 +61,13 @@ public class LiveUpdatesUnlockTest {
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setPackage(app.getPackageName()),
             info);
+    // The tests deliver the broadcasts themselves (receive), to choose when. Robolectric would
+    // also deliver them to the receiver in the manifest, and every press would arrive twice.
+    for (ShadowApplication.Wrapper w : shadowOf(app).getRegisteredReceivers()) {
+      if (w.broadcastReceiver instanceof LiveUpdatesActionReceiver) {
+        app.unregisterReceiver(w.broadcastReceiver);
+      }
+    }
     manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
     LiveUpdatesBridge.engineAttached(app, 1, false);
     LiveUpdatesBridge.forgetKeptForTests();

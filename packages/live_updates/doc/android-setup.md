@@ -47,9 +47,11 @@ it stores (schedules, content for `endAt`, waiting button presses and images)
 in the folder that backups always leave out.
 
 Its preferences (`com.ttechapp.live_updates.xml`) are part of the backup: they
-hold ids and keys of live updates, such as an order number used as a key, and
-the times of their changes. Versions before 0.8.1 also kept the content there.
-On another device the plugin drops them before it uses them. To leave them out
+hold ids and keys of live updates, such as an order number used as a key, the
+times of their changes, and tokens and settings of the plugin itself. Versions
+before 0.8.1 also kept the content there, and content whose file cannot be
+written, such as on a full disk, still stays there until it can. On another
+device the plugin drops the preferences before it uses them. To leave them out
 of the backup, exclude the file in your app's backup rules. Android 12 and
 later read `android:dataExtractionRules`, Android 11 and earlier
 `android:fullBackupContent`:

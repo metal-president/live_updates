@@ -148,18 +148,45 @@ called it before the `end` arrived, because it waits for earlier calls with
 that key and prepares images first (see
 [Calls in order](usage.md#calls-in-order)). So:
 
-- use `startOrUpdate` to show an update, or to show it again on purpose;
+- use `startOrUpdate` to show an update, or to show it again on purpose. It
+  returns `null` and shows nothing for a key the user dismissed; on iOS an
+  update that a push ended while the app was suspended can count as
+  dismissed (see
+  [Platform guidelines](platform-limits.md#platform-guidelines));
 - change its content with `LiveUpdate.update`. After an `end` it throws a
   `LiveUpdateException` with the reason `LiveUpdateFailure.ended` and shows
   nothing.
 
 ```dart
+// Once, to show it.
+final update = await LiveUpdates.startOrUpdate(
+  'order-1234',
+  content,
+  push: LiveUpdatePush.token,
+);
+
+// For each change after that.
 try {
-  await (await LiveUpdates.find('order-1234'))?.update(content);
+  await update?.update(
+    const LiveUpdateContent(title: 'Order #1234', body: 'On the way'),
+  );
 } on LiveUpdateException catch (e) {
   if (e.reason != LiveUpdateFailure.ended) rethrow;
 }
 ```
+
+After an app restart, `LiveUpdates.find` gets the running update back. It
+does not wait for a `startOrUpdate` that is still running, and returns `null`
+until that has shown the update: wait for the call first, or the change is
+lost.
+
+On iOS an update that is shown again is a new activity:
+
+- Change it with the `LiveUpdate` it was shown with, or the one `find` gives
+  now. The one of the ended activity still throws with `ended`.
+- It has a push token of its own. Pass `push: LiveUpdatePush.token` each time
+  (the default is no token), and let your server use the new token from
+  `LiveUpdates.tokens` for that key.
 
 See [docs/testing-remote.md](https://github.com/metal-president/live_updates/blob/main/docs/testing-remote.md)
 for a step-by-step verification guide and

@@ -12,12 +12,14 @@
     <receiver
       android:name="com.t_tech_app.live_updates.LiveUpdatesActionReceiver"
       android:exported="false" />
-    <!-- Below Android 12: presses of buttons with requiresUnlock. It shows nothing. -->
+    <!-- Below Android 12: presses of buttons with requiresUnlock. It shows nothing. Resizeable also
+         in an app that is not: starting it would end split-screen mode otherwise. -->
     <activity
       android:name="com.t_tech_app.live_updates.LiveUpdatesUnlockActivity"
       android:excludeFromRecents="true"
       android:exported="false"
       android:noHistory="true"
+      android:resizeableActivity="true"
       android:taskAffinity=""
       android:theme="@android:style/Theme.NoDisplay" />
     <!-- Scheduled live updates: alarms, and events that drop or move them. -->

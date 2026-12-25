@@ -372,41 +372,66 @@ String _codeOf(File file) =>
 @visibleForTesting
 String withoutComments(String code) {
   final out = StringBuffer();
-  var depth = 0; // Of block comments.
-  String? quote; // Of the string around `i`.
+  // The strings around `i`, from the outside in, and for each interpolation
+  // in them (`\(...)`, which is code) its open parentheses. In a string,
+  // there is one more string than interpolations.
+  final strings = <({String quote, String hashes})>[];
+  final parentheses = <int>[];
   for (var i = 0; i < code.length;) {
     bool at(String token) => code.startsWith(token, i);
-    if (quote == null && at('/*')) {
-      depth++;
-      i += 2;
-    } else if (depth > 0) {
-      if (at('*/')) {
-        depth--;
-        i += 2;
-      } else {
-        i++;
+    var length = 1;
+    if (strings.length > parentheses.length) {
+      final (:quote, :hashes) = strings.last;
+      final escape = '\\$hashes';
+      if (at('$escape(')) {
+        length = escape.length + 1;
+        parentheses.add(1);
+      } else if (at(escape)) {
+        length = escape.length + 1;
+      } else if (at('$quote$hashes')) {
+        length = quote.length + hashes.length;
+        strings.removeLast();
+      } else if (quote == '"' && at('\n')) {
+        strings.removeLast(); // Ends with its line at the latest.
       }
-    } else if (quote == null && at('//')) {
+    } else if (at('//')) {
       final end = code.indexOf('\n', i);
       i = end < 0 ? code.length : end;
-    } else {
-      var length = 1;
-      if (quote != null && at(r'\')) {
-        length = i + 1 < code.length ? 2 : 1;
-      } else if (quote != null && at(quote)) {
-        length = quote.length;
-        quote = null;
-      } else if (quote == null && at('"')) {
-        quote = at('"""') ? '"""' : '"';
-        length = quote.length;
-      } else if (quote == '"' && at('\n')) {
-        quote = null; // Such a string ends with its line at the latest.
+      continue;
+    } else if (at('/*')) {
+      final end = _blockCommentEnd(code, i);
+      if (end != null) {
+        i = end;
+        continue;
       }
-      out.write(code.substring(i, i + length));
-      i += length;
+    } else if (_stringStart.matchAsPrefix(code, i) case final start?) {
+      length = start.end - i;
+      strings.add((quote: start[2]!, hashes: start[1]!));
+    } else if (parentheses.isNotEmpty && at('(')) {
+      parentheses.last++;
+    } else if (parentheses.isNotEmpty && at(')')) {
+      if (--parentheses.last == 0) parentheses.removeLast();
     }
+    final end = i + length > code.length ? code.length : i + length;
+    out.write(code.substring(i, end));
+    i = end;
   }
   return out.toString();
+}
+
+/// The start of a Swift string: `"`, `"""`, or a raw one such as `#"`.
+final _stringStart = RegExp('(#*)("""|")');
+
+/// Where the block comment at [start] in Swift [code] ends (they nest), or
+/// `null` when it is never closed: then it is not one, since the code would
+/// not compile.
+int? _blockCommentEnd(String code, int start) {
+  var depth = 0;
+  for (final token in RegExp(r'/\*|\*/').allMatches(code, start)) {
+    depth += token[0] == '/*' ? 1 : -1;
+    if (depth == 0) return token.end;
+  }
+  return null;
 }
 
 /// The Swift files in the folder of [layoutFile] and below, without itself

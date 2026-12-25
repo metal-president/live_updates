@@ -157,12 +157,13 @@ app:
 3. Update the `// live_updates layout version:` comment, if your file has
    one, to `3`.
 
-From layout version 3 on, a tap URL that has only a route is no longer
-reported to `LiveUpdates.onTap`: another app or a web page could open such a
-URL. A Live Activity that was drawn before the app was updated to version 3
-can keep the old URL until its next update. A tap on it opens the app, but
-its route is not reported. Keep the older line only together with an older
-layout version: when a widget records version 3 and still uses
+From layout version 3 on, with the widget files of `create ios` 0.8.1 or
+later, a tap URL that has only a route is no longer reported to
+`LiveUpdates.onTap`: another app or a web page could open such a URL. A Live
+Activity that was drawn before the app was updated to version 3 can keep the
+old URL until its next update. A tap on it opens the app, but its route is
+not reported. Keep the older line only together with an older layout
+version: when a widget records version 3 and still uses
 `.widgetURL(state.liveUpdatesTapURL)`, taps are not reported. `create ios`
 looks for that line in all Swift files of the widget's folder and records
 version 2 when it finds one, but it does not see code outside that folder.

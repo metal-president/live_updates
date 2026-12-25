@@ -451,11 +451,14 @@ extension LiveUpdatesBridge {
   static let takesRouteTaps = mayTapWithRouteOnly(widgetExtensions)
 
   /// Whether the layout of one of `widgets` may send only the route: also
-  /// without a marked widget, and for one without a layout version (before
-  /// 0.5.7).
+  /// without a marked widget, for one without a layout version (before
+  /// 0.5.7), and for one with widget files before version 9. Until that
+  /// version (0.8.1), `create ios` looked for the older URL in the layout
+  /// file only, not in the files next to it.
   static func mayTapWithRouteOnly(_ widgets: [LiveUpdatesWidgetExtension]) -> Bool {
     let marked = widgets.filter(\.marked)
-    return marked.isEmpty || marked.contains { ($0.layoutVersion ?? 1) < 3 }
+    return marked.isEmpty
+      || marked.contains { ($0.layoutVersion ?? 1) < 3 || ($0.templateVersion ?? 1) < 9 }
   }
 
   /// Returns `true` if `url` is a live_updates URL (a tap or an open-app

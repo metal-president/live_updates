@@ -278,6 +278,13 @@ void fileRules() {
     );
     // Not closed: the string ends with its line.
     expect(withoutComments('a("b\nc // d'), 'a("b\nc ');
+    // Strings in an interpolation, and raw strings.
+    const nested = r'Text("\(type ?? "image/*") \(f("a//b")) //") ';
+    expect(withoutComments('$nested// c\nd'), '$nested\nd');
+    const raw = r'#"a "b/*" \ \#(g("//")) c"# ';
+    expect(withoutComments('$raw/* c */d'), '${raw}d');
+    // Never closed: not a comment, whatever it is.
+    expect(withoutComments('a /* b\nc'), 'a /* b\nc');
   });
 
   test('another file with the older tap URL makes the layout version 2', () {

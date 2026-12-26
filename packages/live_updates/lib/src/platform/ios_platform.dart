@@ -180,7 +180,9 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
       LiveUpdatesBridge.idForKeyIncludingEnded(_ns(key))?.toDartString();
 
   @override
-  Future<String?> keyForId(String id) async =>
+  Future<String?> keyForId(String id) async => _keyForId(id);
+
+  String? _keyForId(String id) =>
       LiveUpdatesBridge.keyForId(_ns(id))?.toDartString();
 
   @override
@@ -268,14 +270,26 @@ class IosLiveUpdatesPlatform extends LiveUpdatesPlatform with ContentEncoder {
   }
 
   @override
-  Future<List<String>> activeIds() async => [
-    for (final o in LiveUpdatesBridge.activeIds().asDart())
-      objc.NSString.as(o).toDartString(),
-  ];
+  Future<List<String>> activeIds() async => _activeIds(includeEnded: false);
 
   @override
-  Future<List<String>> activeIdsIncludingEnded() async => [
-    for (final o in LiveUpdatesBridge.activeIdsIncludingEnded().asDart())
+  Future<List<String>> activeIdsIncludingEnded() async =>
+      _activeIds(includeEnded: true);
+
+  @override
+  Future<List<(String, String?)>> activeWithKeys({
+    bool includeEnded = false,
+  }) async => [
+    for (final id in _activeIds(includeEnded: includeEnded))
+      (id, _keyForId(id)),
+  ];
+
+  List<String> _activeIds({required bool includeEnded}) => [
+    for (final o
+        in (includeEnded
+                ? LiveUpdatesBridge.activeIdsIncludingEnded()
+                : LiveUpdatesBridge.activeIds())
+            .asDart())
       objc.NSString.as(o).toDartString(),
   ];
 

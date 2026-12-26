@@ -75,7 +75,10 @@ final class LiveUpdate {
   /// system decides on promotion after the notification is posted and updates
   /// its list asynchronously, so this may be `false` for a moment right after
   /// [LiveUpdates.start] or [update].
-  Future<bool> isPromoted() => _platform.isPromoted(id);
+  ///
+  /// Waits for earlier calls to this update (see [LiveUpdates]).
+  Future<bool> isPromoted() =>
+      _CallOrder.current.read(_queue, () => _platform.isPromoted(id));
 
   /// The current state of this live update, or `null` when the platform no
   /// longer knows it (it ended and is no longer shown, or was never shown).
@@ -87,11 +90,14 @@ final class LiveUpdate {
   /// update, calls [LiveUpdates.endAll] with `forgetDismissed: true` or a
   /// remote `start` shows its key again (the plugin remembers the dismissal,
   /// see [LiveUpdates.startOrUpdate]).
-  Future<LiveUpdateState?> state() async =>
-      switch (await _platform.stateForId(id)) {
-        final name? => _stateFromName(name),
-        null => null,
-      };
+  ///
+  /// Waits for earlier calls to this update (see [LiveUpdates]), so after
+  /// [end] it is not the state from before.
+  Future<LiveUpdateState?> state() async => switch (await _CallOrder.current
+      .read(_queue, () => _platform.stateForId(id))) {
+    final name? => _stateFromName(name),
+    null => null,
+  };
 
   /// The state of this live update: first its current state (as [state]
   /// reports it, unless a change arrives first), then each change, such as
@@ -234,6 +240,7 @@ final class ScheduledLiveUpdate {
     final when = at ?? this.at;
     await _CallOrder.current.run(
       key,
+      starts: true,
       () => _platform.reschedule(key, at: when, content: content),
     );
     return ScheduledLiveUpdate._(key, when);
@@ -273,8 +280,18 @@ LiveUpdateState? _stateFromName(String name) => switch (name) {
 /// stop the next one, and one that takes longer than 10 seconds no longer
 /// holds the ones after it. Calls to other live updates do not wait.
 /// [endAll] and [cancelAllScheduled] wait for the calls made before them,
-/// and calls made after them wait until they are done. Reads such as
-/// [find], [active] and [LiveUpdate.state] do not wait.
+/// and calls made after them wait until they are done.
+///
+/// Reads wait for the calls made before them too, so they show what those
+/// did: [find], [stateOf], [findScheduled], [LiveUpdate.state] and
+/// [LiveUpdate.isPromoted] for the calls to that live update, [active] and
+/// [scheduled] for all calls. A read holds no call made after it; [active]
+/// and [scheduled] leave out what such a call adds while they wait.
+/// Streams such as [watchActive] and [LiveUpdate.states] do not wait: they
+/// report each change when it happens.
+///
+/// All of this is for calls in the same isolate. Calls in another one, such
+/// as in the background action handler, are not waited for.
 abstract final class LiveUpdates {
   static LiveUpdatesPlatform get _platform => LiveUpdatesPlatform.instance;
 
@@ -334,8 +351,10 @@ abstract final class LiveUpdates {
   }) async {
     // Checked inside the future, as the other failures are.
     _checkPush(push);
-    return _CallOrder.current.runStart(
-      () async => LiveUpdate._(await _platform.start(content, push: push)),
+    return LiveUpdate._(
+      await _CallOrder.current.runStart(
+        () => _platform.start(content, push: push),
+      ),
     );
   }
 
@@ -401,7 +420,7 @@ abstract final class LiveUpdates {
   }) async {
     _checkKey(key);
     _checkPush(push);
-    return _CallOrder.current.run(key, () async {
+    return _CallOrder.current.run(key, starts: true, () async {
       final id = await _platform.startOrUpdate(key, content, push: push);
       return id == null ? null : LiveUpdate._(id, key);
     });
@@ -411,9 +430,14 @@ abstract final class LiveUpdates {
   /// a running one if there is one, else one that ended and is still shown,
   /// else one the user dismissed. Unlike [find], it also reports updates that
   /// have ended.
+  ///
+  /// Waits for earlier calls with [key] (see [LiveUpdates]).
   static Future<LiveUpdateState?> stateOf(String key) async {
     _checkKey(key);
-    return switch (await _platform.stateForKey(key)) {
+    return switch (await _CallOrder.current.read(
+      key,
+      () => _platform.stateForKey(key),
+    )) {
       final name? => _stateFromName(name),
       null => null,
     };
@@ -430,14 +454,20 @@ abstract final class LiveUpdates {
   /// ended and is still shown. Remove that one with
   /// `end(dismissAfter: Duration.zero)` (or use [remove]); it can no longer
   /// be updated. Dismissed ones are never returned.
+  ///
+  /// Waits for earlier calls with [key] (see [LiveUpdates]), such as a
+  /// [startOrUpdate] that still prepares an image.
   static Future<LiveUpdate?> find(
     String key, {
     bool includeEnded = false,
   }) async {
     _checkKey(key);
-    return switch (await (includeEnded
-        ? _platform.idForKeyIncludingEnded(key)
-        : _platform.idForKey(key))) {
+    return switch (await _CallOrder.current.read(
+      key,
+      () => includeEnded
+          ? _platform.idForKeyIncludingEnded(key)
+          : _platform.idForKey(key),
+    )) {
       final id? => LiveUpdate._(id, key),
       null => null,
     };
@@ -520,12 +550,21 @@ abstract final class LiveUpdates {
   /// [includeEnded] is `true`, for example to remove them with
   /// `end(dismissAfter: Duration.zero)`; [LiveUpdate.state] tells them
   /// apart.
-  static Future<List<LiveUpdate>> active({bool includeEnded = false}) async => [
-    for (final id
-        in await (includeEnded
-            ? _platform.activeIdsIncludingEnded()
-            : _platform.activeIds()))
-      LiveUpdate._(id, await _platform.keyForId(id)),
+  ///
+  /// Waits for all earlier calls, and leaves out what later calls add
+  /// meanwhile (see [LiveUpdates]).
+  static Future<List<LiveUpdate>> active({bool includeEnded = false}) =>
+      _CallOrder.current.list(
+        () => _activeNow(includeEnded),
+        idOf: (update) => update.id,
+        keyOf: (update) => update.key,
+      );
+
+  static Future<List<LiveUpdate>> _activeNow(bool includeEnded) async => [
+    for (final (id, key) in await _platform.activeWithKeys(
+      includeEnded: includeEnded,
+    ))
+      LiveUpdate._(id, key),
   ];
 
   /// Live updates that appear while the app runs, including ones started by
@@ -584,7 +623,9 @@ abstract final class LiveUpdates {
           try {
             do {
               again = false;
-              final list = await active(includeEnded: includeEnded);
+              // Without waiting: what the calls still to come change is an
+              // event, which reads the list again.
+              final list = await _activeNow(includeEnded);
               if (cancelled) return;
               if (last == null || !_sameUpdates(last!, list)) {
                 last = list;
@@ -769,6 +810,7 @@ abstract final class LiveUpdates {
     }
     await _CallOrder.current.run(
       key,
+      starts: true,
       () => _platform.schedule(
         key,
         content,
@@ -782,9 +824,17 @@ abstract final class LiveUpdates {
 
   /// Live updates scheduled with [schedule] that have not been shown yet,
   /// in the order they are due.
+  ///
+  /// Waits for all earlier calls, and leaves out what later calls add
+  /// meanwhile (see [LiveUpdates]).
   static Future<List<ScheduledLiveUpdate>> scheduled() async {
+    final schedules = await _CallOrder.current.list(
+      _platform.scheduled,
+      idOf: (schedule) => schedule.$1,
+      keyOf: (schedule) => schedule.$1,
+    );
     // Same time: by key, so the order does not depend on the platform.
-    final list = [...await _platform.scheduled()]
+    final list = [...schedules]
       ..sort((a, b) {
         final byTime = a.$2.compareTo(b.$2);
         return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
@@ -794,9 +844,14 @@ abstract final class LiveUpdates {
 
   /// The live update scheduled with [key] that has not been shown yet, if
   /// any.
+  ///
+  /// Waits for earlier calls with [key] (see [LiveUpdates]).
   static Future<ScheduledLiveUpdate?> findScheduled(String key) async {
     _checkKey(key);
-    for (final (k, at) in await _platform.scheduled()) {
+    for (final (k, at) in await _CallOrder.current.read(
+      key,
+      _platform.scheduled,
+    )) {
       if (k == key) return ScheduledLiveUpdate._(k, at);
     }
     return null;
@@ -963,9 +1018,9 @@ abstract final class LiveUpdates {
       _platform.handleRemotePayload(data);
 }
 
-/// Runs the calls that change one live update in the order they are made
-/// (see [LiveUpdates]). One per platform instance, so replacing the platform
-/// (in tests) starts afresh.
+/// Runs the calls that change one live update in the order they are made,
+/// and reads after the calls made before them (see [LiveUpdates]). One per
+/// platform instance, so replacing the platform (in tests) starts afresh.
 final class _CallOrder {
   static final _byPlatform = Expando<_CallOrder>();
 
@@ -981,12 +1036,19 @@ final class _CallOrder {
   /// one), done when it is, failed or not, or after [runLimit].
   final _last = <String, Future<void>>{};
 
-  /// The last [runAll] call.
-  Future<void> _all = Future.value();
+  /// The last [runAll] call, until it is done. No future is kept after that:
+  /// one of a widget test that finished never calls back in the next test.
+  Future<void>? _all;
 
   /// Runs [call] after the earlier calls of [queue] and the last [runAll].
-  Future<T> run<T>(String queue, Future<T> Function() call) {
-    final (result, done) = _schedule([?_last[queue], _all], call);
+  /// [starts]: it can start or schedule an update with the key [queue].
+  Future<T> run<T>(
+    String queue,
+    Future<T> Function() call, {
+    bool starts = false,
+  }) {
+    final (result, done) = _schedule(_before(queue), call);
+    if (starts) _addStart(_Start(key: queue), done);
     _last[queue] = done;
     done.then((_) {
       if (identical(_last[queue], done)) _last.remove(queue);
@@ -994,24 +1056,74 @@ final class _CallOrder {
     return result;
   }
 
-  /// Calls that start a new update (no queue yet), until they are done.
-  final _starts = <Future<void>>{};
+  /// Calls that can start an update, until they are done.
+  final _starts = <_Start, Future<void>>{};
 
-  /// Runs [call], which starts a new update, after the last [runAll].
-  Future<T> runStart<T>(Future<T> Function() call) {
-    final (result, done) = _schedule([_all], call);
-    _starts.add(done);
-    done.then((_) => _starts.remove(done));
+  void _addStart(_Start start, Future<void> done) {
+    _starts[start] = done;
+    done.then((_) => _starts.remove(start));
+  }
+
+  /// Runs [call], which starts a new update (no queue yet) and returns its
+  /// id, after the last [runAll].
+  Future<String> runStart(Future<String> Function() call) {
+    final start = _Start();
+    final (result, done) = _schedule([
+      ?_all,
+    ], () async => start.id = await call());
+    _addStart(start, done);
     return result;
   }
 
   /// Runs [call] after every call made before it; calls made after it wait
   /// for it.
   Future<T> runAll<T>(Future<T> Function() call) {
-    final (result, done) = _schedule([..._last.values, ..._starts, _all], call);
+    final (result, done) = _schedule(_beforeAll, call);
     _all = done;
+    done.then((_) {
+      if (identical(_all, done)) _all = null;
+    });
     return result;
   }
+
+  /// Runs [call], which only reads the live update of [queue], after the
+  /// calls [run] would wait for. No later call waits for it.
+  Future<T> read<T>(String queue, Future<T> Function() call) {
+    final before = _before(queue);
+    return before.isEmpty ? call() : Future.wait(before).then((_) => call());
+  }
+
+  /// Reads a list of updates with [call] after every call made before it. No
+  /// later call waits for it, so the updates that later calls add meanwhile
+  /// are left out: an app that ends all it gets would end those too. One that
+  /// a later call starts again with the same id stays: a [LiveUpdate] with
+  /// that id controls it, whenever it was made.
+  Future<List<T>> list<T>(
+    Future<List<T>> Function() call, {
+    required String Function(T) idOf,
+    required String? Function(T) keyOf,
+  }) async {
+    final before = _beforeAll;
+    if (before.isEmpty) return call();
+    final ready = Future.wait(before);
+    final starts = [..._starts.keys];
+    final known = {for (final update in await call()) idOf(update)};
+    await ready;
+    return [
+      for (final update in await call())
+        if (known.contains(idOf(update)) ||
+            starts.any((s) => s.started(idOf(update), keyOf(update))))
+          update,
+    ];
+  }
+
+  List<Future<void>> _before(String queue) => [?_last[queue], ?_all];
+
+  List<Future<void>> get _beforeAll => [
+    ..._last.values,
+    ..._starts.values,
+    ?_all,
+  ];
 
   /// Runs [call] once [before] are done. Returns its result, and a future
   /// that is done when the call is, failed or not, or [runLimit] after it
@@ -1035,4 +1147,17 @@ final class _CallOrder {
     );
     return (result, done);
   }
+}
+
+/// A call that can start an update: with [key], or a new one without a key,
+/// whose [id] is known once it is shown.
+final class _Start {
+  _Start({this.key});
+
+  final String? key;
+  String? id;
+
+  /// Whether this call can have started the update [id] with [key].
+  bool started(String id, String? key) =>
+      this.key == null ? this.id == id : this.key == key;
 }

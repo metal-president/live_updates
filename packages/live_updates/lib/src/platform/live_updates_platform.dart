@@ -125,6 +125,19 @@ abstract class LiveUpdatesPlatform {
   /// still shown. Defaults to [activeIds].
   Future<List<String>> activeIdsIncludingEnded() => activeIds();
 
+  /// The live updates of [activeIds], or with [includeEnded] of
+  /// [activeIdsIncludingEnded], each with its key ([keyForId]). The native
+  /// backends read both without a break, so that no call ends an update in
+  /// between, after which its key is unknown. The default asks for one after
+  /// the other.
+  Future<List<(String id, String? key)>> activeWithKeys({
+    bool includeEnded = false,
+  }) async => [
+    for (final id
+        in await (includeEnded ? activeIdsIncludingEnded() : activeIds()))
+      (id, await keyForId(id)),
+  ];
+
   /// See [LiveUpdates.preloadIcons].
   Future<void> preloadIcons(List<String> assets) async {}
 

@@ -765,6 +765,15 @@ class FakeLiveUpdates extends LiveUpdatesPlatform {
   ];
 
   @override
+  Future<List<(String, String?)>> activeWithKeys({
+    bool includeEnded = false,
+  }) async => [
+    for (final u in _updates)
+      if (u._running || (includeEnded && u._state == LiveUpdateState.ended))
+        (u.id, u.key),
+  ];
+
+  @override
   Future<void> preloadIcons(List<String> assets) async =>
       _record('preloadIcons', {'assets': List.of(assets)});
 

@@ -135,11 +135,26 @@ update.end(
 - Calls to other live updates do not wait.
 - `endAll` and `cancelAllScheduled` wait for the calls made before them, and
   calls made after them wait until they are done.
-- Reads such as `find`, `active` and `stateOf` do not wait.
-- The [background handler](#handling-presses-while-the-app-is-not-running)
-  runs in another Flutter engine. Its calls and the app's calls to the same
-  live update are applied one at a time, in the order they reach the
-  platform.
+- Reads wait for the calls made before them, so they show what those did:
+  `find`, `stateOf`, `findScheduled`, `LiveUpdate.state` and
+  `LiveUpdate.isPromoted` for the calls to that live update, `active` and
+  `scheduled` for all calls. A read returns once those calls are done, at
+  most 10 seconds for each, for example after a `startOrUpdate` has
+  downloaded its image.
+- Calls made after a read do not wait for it. `active` and `scheduled` leave
+  out what such a call adds while they wait, so an app that ends every update
+  in the list does not end one it has just started. A key that was in use
+  already can stay in the list when a later call ends its update and starts
+  it again: on Android, and for schedules, the key stands for whatever is
+  shown or scheduled with it.
+- Streams such as `watchActive` and `LiveUpdate.states` do not wait. They
+  report each change when it happens, so use them for a screen that should
+  not wait.
+- All of this is for calls in one Flutter engine. The
+  [background handler](#handling-presses-while-the-app-is-not-running) runs
+  in another one: its calls and the app's calls to the same live update are
+  applied one at a time, in the order they reach the platform, and reads do
+  not wait for calls in the other engine.
 
 ## Timers
 

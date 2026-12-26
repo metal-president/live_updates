@@ -202,7 +202,9 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
           ?.toDartString(releaseOriginal: true);
 
   @override
-  Future<String?> keyForId(String id) async =>
+  Future<String?> keyForId(String id) async => _keyForId(id);
+
+  String? _keyForId(String id) =>
       LiveUpdatesBridge.keyForId(_j(id))?.toDartString(releaseOriginal: true);
 
   @override
@@ -292,17 +294,24 @@ class AndroidLiveUpdatesPlatform extends LiveUpdatesPlatform
   }
 
   @override
-  Future<List<String>> activeIds() async {
-    final ids = LiveUpdatesBridge.activeIds();
-    return [
-      for (var i = 0; i < ids.length; i++)
-        ids[i]!.toDartString(releaseOriginal: true),
-    ];
-  }
+  Future<List<String>> activeIds() async => _activeIds(includeEnded: false);
 
   @override
-  Future<List<String>> activeIdsIncludingEnded() async {
-    final ids = LiveUpdatesBridge.activeIdsIncludingEnded();
+  Future<List<String>> activeIdsIncludingEnded() async =>
+      _activeIds(includeEnded: true);
+
+  @override
+  Future<List<(String, String?)>> activeWithKeys({
+    bool includeEnded = false,
+  }) async => [
+    for (final id in _activeIds(includeEnded: includeEnded))
+      (id, _keyForId(id)),
+  ];
+
+  List<String> _activeIds({required bool includeEnded}) {
+    final ids = includeEnded
+        ? LiveUpdatesBridge.activeIdsIncludingEnded()
+        : LiveUpdatesBridge.activeIds();
     return [
       for (var i = 0; i < ids.length; i++)
         ids[i]!.toDartString(releaseOriginal: true),

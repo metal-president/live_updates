@@ -176,9 +176,9 @@ try {
 ```
 
 After an app restart, `LiveUpdates.find` gets the running update back. It
-does not wait for a `startOrUpdate` that is still running, and returns `null`
-until that has shown the update: wait for the call first, or the change is
-lost.
+waits for a `startOrUpdate` with that key that the app called before, also
+when the app did not wait for that call (see
+[Calls in order](usage.md#calls-in-order)).
 
 On iOS an update that is shown again is a new activity:
 

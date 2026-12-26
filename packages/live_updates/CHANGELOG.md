@@ -45,6 +45,19 @@
   `doc/ios-setup.md`). A live update drawn before the app was updated to
   layout version 3 can still have such a URL until its next update; a tap on
   it opens the app without its route.
+- **Behavior change:** reads wait for the calls made before them in the same
+  isolate: `LiveUpdates.find`, `stateOf`, `findScheduled`,
+  `LiveUpdate.state` and `isPromoted` for calls to the same live update, and
+  `LiveUpdates.active` and `scheduled` for all calls. Before, `find` right
+  after a `startOrUpdate` that was not awaited returned `null`, and `stateOf`
+  right after an `end` returned the state from before. A read made while such
+  a call runs returns later than before: when the call is done, or after 10
+  seconds for a call that does not finish. Calls made after a read do not
+  wait for it, and `active` and `scheduled` leave out what they add.
+  `LiveUpdates.watchActive` and the other streams do not wait.
+- In widget tests that do not replace the platform (such as with
+  `FakeLiveUpdates`), calls such as `startOrUpdate` and `endAll` no longer
+  hang in every test after the first.
 - iOS: the compact Dynamic Island keeps a small gap before its trailing item
   while the island is limited in width (iOS 27). On an iPhone that shows two
   Live Activities side by side, the progress ring touched the icon. It comes

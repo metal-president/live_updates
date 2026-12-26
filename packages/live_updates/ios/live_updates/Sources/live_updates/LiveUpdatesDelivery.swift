@@ -495,6 +495,7 @@ extension LiveUpdatesBridge {
       // that shows it.
       activity = shown.first { $0.content.state.route == route }
     } else {
+      if item("route") != nil { logIgnoredRouteTap() }
       return true
     }
     guard let activity else { return true }
@@ -503,6 +504,17 @@ extension LiveUpdatesBridge {
     tap["route"] = activity.content.state.route
     if let json = jsonString(tap) { deliverTap(json) }
     return true
+  }
+
+  /// Tells the developer why `onTap` does not get a tap: a Swift file that
+  /// `create ios` does not look at may still use the older tap URL.
+  private static func logIgnoredRouteTap() {
+    #if DEBUG
+      NSLog(
+        "live_updates: A tap URL with only a route was not reported to LiveUpdates.onTap. "
+          + "If it is from your widget, replace .widgetURL(state.liveUpdatesTapURL) with "
+          + ".widgetURL(state.liveUpdatesTapURL(activityID: context.activityID)).")
+    #endif
   }
 
   /// The launch tap: the first tap before the app was active, within the

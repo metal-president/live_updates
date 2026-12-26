@@ -44,7 +44,8 @@
   and records version 2 when it finds one (see "Upgrading the layout file" in
   `doc/ios-setup.md`). A live update drawn before the app was updated to
   layout version 3 can still have such a URL until its next update; a tap on
-  it opens the app without its route.
+  it opens the app without its route. A debug build logs each tap that is not
+  reported for this reason.
 - **Behavior change:** reads wait for the calls made before them in the same
   isolate: `LiveUpdates.find`, `stateOf`, `findScheduled`,
   `LiveUpdate.state` and `isPromoted` for calls to the same live update, and

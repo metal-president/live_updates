@@ -444,6 +444,23 @@ extension LiveUpdatesBridge {
     waiters.forEach { $0.handler(tap) }
   }
 
+  /// Whether a tap URL with only a route is taken. Not when every widget of
+  /// the app sends the activity id: such a URL then comes from another app,
+  /// which can guess a route more easily than an id, or from an activity
+  /// drawn before the app was updated, whose tap only opens the app.
+  static let takesRouteTaps = mayTapWithRouteOnly(widgetExtensions)
+
+  /// Whether the layout of one of `widgets` may send only the route: also
+  /// without a marked widget, for one without a layout version (before
+  /// 0.5.7), and for one with widget files before version 9. Until that
+  /// version (0.8.1), `create ios` looked for the older URL in the layout
+  /// file only, not in the files next to it.
+  static func mayTapWithRouteOnly(_ widgets: [LiveUpdatesWidgetExtension]) -> Bool {
+    let marked = widgets.filter(\.marked)
+    return marked.isEmpty
+      || marked.contains { ($0.layoutVersion ?? 1) < 3 || ($0.templateVersion ?? 1) < 9 }
+  }
+
   /// Returns `true` if `url` is a live_updates URL (a tap or an open-app
   /// press). Every URL of the plugin's scheme is handled here, also one that
   /// is malformed or not for this iOS version: one left unhandled would reach
@@ -473,7 +490,7 @@ extension LiveUpdatesBridge {
     let activity: Activity<LiveUpdatesAttributes>?
     if let id = item("activity") {
       activity = shown.first { $0.id == id }
-    } else if let route = item("route") {
+    } else if takesRouteTaps, let route = item("route") {
       // Layout files before version 3 only send the route: the activity
       // that shows it.
       activity = shown.first { $0.content.state.route == route }

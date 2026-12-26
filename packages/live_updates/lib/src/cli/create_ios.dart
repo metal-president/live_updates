@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -210,11 +211,10 @@ List<String> iosWritePaths({
   final catalog = File('$out/Assets.xcassets/Contents.json');
   return [
     out,
-    for (final file in [
-      _attributesFile,
-      'LiveUpdatesViews.swift',
-      'LiveUpdatesActionIntent.swift',
-    ]) ...['$out/$file', if (file != _attributesFile) '$out/$file.bak'],
+    for (final file in _ownedFiles) ...[
+      '$out/$file',
+      if (file != _attributesFile) '$out/$file.bak',
+    ],
     for (final file in ['${name}LiveActivity.swift', '${name}Bundle.swift'])
       if (force || !File('$out/$file').existsSync()) '$out/$file',
     // Also changed when it is kept (see _markWidgetPlist).
@@ -226,6 +226,13 @@ List<String> iosWritePaths({
 
 /// The file that is copied from the plugin sources.
 const _attributesFile = 'LiveUpdatesAttributes.swift';
+
+/// The files the plugin replaces on every run.
+const _ownedFiles = [
+  _attributesFile,
+  'LiveUpdatesViews.swift',
+  'LiveUpdatesActionIntent.swift',
+];
 
 /// Text that every plugin-owned template contains (the second one as written
 /// before 0.5.0).
@@ -318,19 +325,15 @@ bool _plistBuddy(String command, String plist) =>
 /// `liveUpdatesTapURL` (without the activity id), at least version 3. A file
 /// without the first call is version 1, since the building blocks would
 /// otherwise leave out of the expanded island what its leading region does
-/// not show; one without the second is version 2. Later versions come from
-/// the comment.
+/// not show; one without the second is version 2. So is one next to another
+/// Swift file of the widget that uses the older URL: the app does not take
+/// its taps when every widget is version 3. Later versions come from the
+/// comment.
 @visibleForTesting
 int? layoutFileVersion(File file) {
   final stated = statedLayoutVersion(file);
   if (stated == null) return null;
-  // Without comments (block, then line ones).
-  final code = file
-      .readAsStringSync()
-      .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
-      .split('\n')
-      .map((line) => line.split('//').first)
-      .join('\n');
+  final code = _codeOf(file);
   // The leading region runs to the next region or presentation closure.
   const region = 'DynamicIslandExpandedRegion(.leading)';
   final start = code.indexOf(region);
@@ -348,11 +351,100 @@ int? layoutFileVersion(File file) {
   // Every tap URL with the activity id: a surface that still passes the
   // older one (only the route) is not version 3.
   if (!RegExp(r'liveUpdatesTapURL\(\s*activityID\s*:').hasMatch(code) ||
-      RegExp(r'liveUpdatesTapURL\b(?!\s*\()').hasMatch(code)) {
+      _usesOlderTapURL(code) ||
+      _otherSwiftFiles(file).any((f) => _usesOlderTapURL(_codeOf(f)))) {
     return 2;
   }
   return stated < 3 ? 3 : stated;
 }
+
+/// Whether Swift [code] uses the tap URL without the activity id.
+bool _usesOlderTapURL(String code) =>
+    RegExp(r'liveUpdatesTapURL\b(?!\s*\()').hasMatch(code);
+
+/// The code of a Swift file without comments. Files of the app can have
+/// another encoding; the names looked for are ASCII.
+String _codeOf(File file) =>
+    withoutComments(utf8.decode(file.readAsBytesSync(), allowMalformed: true));
+
+/// Swift [code] without line comments and (nested) block comments. `//` and
+/// `/*` in a string are not comments, such as in a URL.
+@visibleForTesting
+String withoutComments(String code) {
+  final out = StringBuffer();
+  // The strings around `i`, from the outside in, and for each interpolation
+  // in them (`\(...)`, which is code) its open parentheses. In a string,
+  // there is one more string than interpolations.
+  final strings = <({String quote, String hashes})>[];
+  final parentheses = <int>[];
+  for (var i = 0; i < code.length;) {
+    bool at(String token) => code.startsWith(token, i);
+    var length = 1;
+    if (strings.length > parentheses.length) {
+      final (:quote, :hashes) = strings.last;
+      final escape = '\\$hashes';
+      if (at('$escape(')) {
+        length = escape.length + 1;
+        parentheses.add(1);
+      } else if (at(escape)) {
+        length = escape.length + 1;
+      } else if (at('$quote$hashes')) {
+        length = quote.length + hashes.length;
+        strings.removeLast();
+      } else if (quote == '"' && at('\n')) {
+        strings.removeLast(); // Ends with its line at the latest.
+      }
+    } else if (at('//')) {
+      final end = code.indexOf('\n', i);
+      i = end < 0 ? code.length : end;
+      continue;
+    } else if (at('/*')) {
+      final end = _blockCommentEnd(code, i);
+      if (end != null) {
+        i = end;
+        continue;
+      }
+    } else if (_stringStart.matchAsPrefix(code, i) case final start?) {
+      length = start.end - i;
+      strings.add((quote: start[2]!, hashes: start[1]!));
+    } else if (parentheses.isNotEmpty && at('(')) {
+      parentheses.last++;
+    } else if (parentheses.isNotEmpty && at(')')) {
+      if (--parentheses.last == 0) parentheses.removeLast();
+    }
+    final end = i + length > code.length ? code.length : i + length;
+    out.write(code.substring(i, end));
+    i = end;
+  }
+  return out.toString();
+}
+
+/// The start of a Swift string: `"`, `"""`, or a raw one such as `#"`.
+final _stringStart = RegExp('(#*)("""|")');
+
+/// Where the block comment at [start] in Swift [code] ends (they nest), or
+/// `null` when it is never closed: then it is not one, since the code would
+/// not compile.
+int? _blockCommentEnd(String code, int start) {
+  var depth = 0;
+  for (final token in RegExp(r'/\*|\*/').allMatches(code, start)) {
+    depth += token[0] == '/*' ? 1 : -1;
+    if (depth == 0) return token.end;
+  }
+  return null;
+}
+
+/// The Swift files in the folder of [layoutFile] and below, without itself
+/// and the plugin's own.
+Iterable<File> _otherSwiftFiles(File layoutFile) => layoutFile.parent
+    .listSync(recursive: true) // Also links: the app is built with them.
+    .whereType<File>()
+    .where((f) {
+      final name = f.uri.pathSegments.last;
+      return name.endsWith('.swift') &&
+          name != layoutFile.uri.pathSegments.last &&
+          !_ownedFiles.contains(name);
+    });
 
 /// What the layout file needs for layout [version] (2 or 3), for messages.
 @visibleForTesting
@@ -361,7 +453,7 @@ String layoutVersionNeeds(int version) => version <= 2
           'DynamicIslandExpandedRegion(.leading)'
     : 'pass state.liveUpdatesTapURL(activityID: context.activityID) to '
           'every .widgetURL (no line may still use state.liveUpdatesTapURL '
-          'without the activity id)';
+          'without the activity id, also in other Swift files of the widget)';
 
 /// The number in the layout [file]'s [iosWidgetLayoutMarker] comment, 1
 /// without one, `null` when there is no such file.

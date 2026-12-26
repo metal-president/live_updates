@@ -36,6 +36,15 @@
   26 and later the buttons keep a small gap at both sides, clear of the
   rounded corners. Run `dart run live_updates:create ios` again to get it
   (widget files version 9); your layout file does not change.
+- **Behavior change:** on iOS, when every widget with the `LiveUpdatesWidget`
+  mark has layout version 3 or later, a tap URL that has only a route is no
+  longer reported: another app or a web page could open one. It takes effect
+  once you run `dart run live_updates:create ios` again, which now also looks
+  for the older tap URL in Swift files of your own next to the layout file,
+  and records version 2 when it finds one (see "Upgrading the layout file" in
+  `doc/ios-setup.md`). A live update drawn before the app was updated to
+  layout version 3 can still have such a URL until its next update; a tap on
+  it opens the app without its route.
 - iOS: the compact Dynamic Island keeps a small gap before its trailing item
   while the island is limited in width (iOS 27). On an iPhone that shows two
   Live Activities side by side, the progress ring touched the icon. It comes

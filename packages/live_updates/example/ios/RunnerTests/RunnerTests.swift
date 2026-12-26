@@ -974,6 +974,47 @@ struct ForgedURLTests {
   }
 }
 
+/// Whether a tap URL without the activity id is taken.
+struct RouteTapTests {
+  private func widget(marked: Bool = true, layout: Int?, template: Int? = 9)
+    -> LiveUpdatesBridge.LiveUpdatesWidgetExtension
+  {
+    (marked: marked, minimum: "16.2", runs: true, templateVersion: template, layoutVersion: layout)
+  }
+
+  @Test func onlyWhileAWidgetMaySendNoId() {
+    #expect(!LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3)]))
+    #expect(!LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 4), widget(layout: 3)]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 2)]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3), widget(layout: 1)]))
+    // Before 0.5.7 no version was recorded.
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: nil)]))
+  }
+
+  // `create ios` before 0.8.1 looked for the older URL in the layout file only.
+  @Test func theyAreKeptUntilCreateRanAgain() {
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3, template: 8)]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3, template: nil)]))
+    #expect(!LiveUpdatesBridge.mayTapWithRouteOnly([widget(layout: 3, template: 10)]))
+  }
+
+  @Test func otherWidgetsDoNotCount() {
+    #expect(
+      !LiveUpdatesBridge.mayTapWithRouteOnly([
+        widget(layout: 3), widget(marked: false, layout: nil),
+      ]))
+  }
+
+  @Test func theyAreKeptWithoutAMarkedWidget() {
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([]))
+    #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(marked: false, layout: 3)]))
+  }
+
+  @Test func theExampleSendsTheId() {
+    #expect(!LiveUpdatesBridge.takesRouteTaps)
+  }
+}
+
 struct ImageDirectoryTests {
   // Shown as skipped, not passed, in a build without the App Group.
   @Test(.enabled(if: LiveUpdatesBridge.imageDirectory() != nil, "needs the App Group"))

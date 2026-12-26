@@ -167,7 +167,9 @@ version: when a widget records version 3 and still uses
 `.widgetURL(state.liveUpdatesTapURL)`, taps are not reported. `create ios`
 looks for that line in all Swift files of the widget's folder and records
 version 2 when it finds one, but it does not see code outside that folder.
-A debug build of the app logs each such tap that it does not report.
+A debug build of the app logs each tap URL with only a route that it does not
+report. With the older line, an update without a route has no tap URL, so its
+taps are not logged.
 
 If you have not edited the layout file, `create ios --force` writes the
 current one instead (it also replaces the widget bundle and `Info.plist`).

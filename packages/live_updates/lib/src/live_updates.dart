@@ -285,8 +285,11 @@ LiveUpdateState? _stateFromName(String name) => switch (name) {
 /// Reads wait for the calls made before them too, so they show what those
 /// did: [find], [stateOf], [findScheduled], [LiveUpdate.state] and
 /// [LiveUpdate.isPromoted] for the calls to that live update, [active] and
-/// [scheduled] for all calls. A read holds no call made after it; [active]
-/// and [scheduled] leave out what such a call adds while they wait.
+/// [scheduled] for all calls. A read holds no call made after it. [active]
+/// and [scheduled] leave out what is added while they wait, by such a call or
+/// from elsewhere (a push, a schedule that comes due, the background action
+/// handler): the next read has it, and [watchActive] and [onStarted] report
+/// an update that starts.
 /// Streams such as [watchActive] and [LiveUpdate.states] do not wait: they
 /// report each change when it happens.
 ///
@@ -340,6 +343,9 @@ abstract final class LiveUpdates {
   /// [LiveUpdateFailure.disabled] (offer [openSettings]),
   /// [LiveUpdateFailure.limitReached], [LiveUpdateFailure.notInForeground]
   /// and [LiveUpdateFailure.unsupported].
+  ///
+  /// Before iOS 16.2 and on platforms other than iOS and Android it returns a
+  /// [LiveUpdate] too, but shows nothing.
   ///
   /// [push] sets how the update receives pushes from your server on iOS:
   /// its own token ([LiveUpdatePush.token]) or a broadcast channel
@@ -534,7 +540,8 @@ abstract final class LiveUpdates {
   /// ```dart
   /// @pragma('vm:entry-point')
   /// Future<void> onBackgroundAction(LiveUpdateActionEvent event) async {
-  ///   if (event.actionId == 'cancel') await api.cancelOrder(event.updateId);
+  ///   // The key passed to startOrUpdate, such as your order id.
+  ///   if (event.actionId == 'cancel') await api.cancelOrder(event.key);
   /// }
   /// ```
   static Future<void> setBackgroundActionHandler(
@@ -551,8 +558,10 @@ abstract final class LiveUpdates {
   /// `end(dismissAfter: Duration.zero)`; [LiveUpdate.state] tells them
   /// apart.
   ///
-  /// Waits for all earlier calls, and leaves out what later calls add
-  /// meanwhile (see [LiveUpdates]).
+  /// Waits for all earlier calls, and leaves out the updates that start
+  /// meanwhile, by a later call or from elsewhere (a push, a schedule that
+  /// comes due, the background action handler). The next read has them, and
+  /// [watchActive] and [onStarted] report them.
   static Future<List<LiveUpdate>> active({bool includeEnded = false}) =>
       _CallOrder.current.list(
         () => _activeNow(includeEnded),
@@ -825,8 +834,9 @@ abstract final class LiveUpdates {
   /// Live updates scheduled with [schedule] that have not been shown yet,
   /// in the order they are due.
   ///
-  /// Waits for all earlier calls, and leaves out what later calls add
-  /// meanwhile (see [LiveUpdates]).
+  /// Waits for all earlier calls, and leaves out what is scheduled meanwhile,
+  /// by a later call or in the background action handler: the next read has
+  /// it.
   static Future<List<ScheduledLiveUpdate>> scheduled() async {
     final schedules = await _CallOrder.current.list(
       _platform.scheduled,

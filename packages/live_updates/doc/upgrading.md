@@ -19,6 +19,40 @@ upward, oldest first.
   no change; if you show views of your own in the expanded regions, see
   [Dynamic Island](ios-building-blocks.md#dynamic-island) for the same
   limit.
+- **iOS: taps with only a route.** The same command also makes the app
+  ignore tap URLs that have only a route, which another app or a web page
+  could open, if your layout file has layout version 3 and every tap URL of
+  your widget sends the activity id. When a Swift file in the widget's folder
+  still uses `state.liveUpdatesTapURL`, it records layout version 2 and taps
+  work as before; replace it with
+  `state.liveUpdatesTapURL(activityID: context.activityID)` and run the
+  command again. It does not see code outside that folder: replace it there
+  first, since taps with the older URL are not reported then, only logged in
+  a debug build (see
+  [Upgrading the layout file](ios-setup.md#upgrading-the-layout-file)).
+- **Reads wait for earlier calls.** `LiveUpdates.find`, `stateOf`,
+  `findScheduled`, `LiveUpdate.state` and `isPromoted` return after the calls
+  made before them to the same live update are done, `LiveUpdates.active` and
+  `scheduled` after all calls made before them, at most 10 seconds for each
+  call (see [Calls in order](usage.md#calls-in-order)).
+  - A `find` after a `startOrUpdate` that is not awaited returned `null`; now
+    it returns the update.
+  - A screen that awaits `active` while a `startOrUpdate` prepares an image
+    shows later than before. If it should not wait, listen to
+    `LiveUpdates.watchActive` or `LiveUpdate.states`.
+  - A test with a platform of its own that holds a call back: awaiting a read
+    of that live update, or a list, before the call is released waits for it.
+    Release the call first, or await the read after that.
+- **Large images:** an image with more than 52 million pixels is refused.
+  If your app shows photos as the user took them, scale down those of 108 or
+  200 megapixels first; 48 and 50 megapixels still work.
+- **`create ios` and `create android` in a script:** they stop with exit
+  code 73 and write nothing when a file or folder they would write is a
+  symbolic link. Replace the link with a real file or folder.
+- **Android: going back to 0.8.0 or earlier.** If you release an app with an
+  earlier version of the plugin again, the schedules that exist then are not
+  shown, also those made with 0.8.0. Schedules made after going back are
+  shown as usual, so set the ones you need again.
 
 ## From 0.7.x to 0.8.0
 

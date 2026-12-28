@@ -324,8 +324,9 @@ in `packages/live_updates/doc/android-setup.md`).
 CI (`.github/workflows/ci.yaml`) runs these jobs on the stable Flutter in
 `.fvmrc`: `analyze-test`, `analyze-test-lowest`, `build-android`,
 `android-unit-test`, `build-ios` with Swift Package Manager (which also runs
-the Swift unit tests) and with CocoaPods, and `build-ios-xcode-27` (both
-dependency managers in one job). The integration tests
+the Swift unit tests, and builds a new app that uses `live_updates_fcm` with
+the versions in `pubspec.lock`) and with CocoaPods, and `build-ios-xcode-27`
+(both dependency managers in one job). The integration tests
 (`.github/workflows/integration.yaml`) run on an iOS simulator and Android
 emulators; the iOS test on the Xcode 27 image runs only in that workflow's
 weekly scheduled run and when it is started by hand. A new push to a pull

@@ -231,6 +231,31 @@ jobs:
           xcodebuild test -workspace Runner.xcworkspace -scheme Runner \
             -destination "id=$UDID" \
             -only-testing:RunnerTests -parallel-testing-enabled NO
+      # The example does not use Firebase, so only this step builds the iOS
+      # packages that live_updates_fcm brings to an app. Each of them says
+      # which versions of the Firebase iOS SDK it takes, so versions in
+      # pubspec.lock that do not fit together fail here.
+      - name: Build a new app with live_updates_fcm
+        if: env.IOS == 'true' && matrix.dependency-manager == 'swiftpm'
+        run: |
+          app="$RUNNER_TEMP/fcm_app"
+          flutter create --no-pub --platforms=ios --org com.example --project-name fcm_app "$app"
+          # Start from the versions this repository has locked.
+          cp pubspec.lock "$app/"
+          python3 - "$app/pubspec.yaml" <<'PY'
+          import os, sys
+          def dep(name):
+              return f'  {name}:\n    path: {os.getcwd()}/packages/{name}\n'
+          path = sys.argv[1]
+          text = open(path).read().replace('dependencies:\n', 'dependencies:\n' + dep('live_updates_fcm'), 1)
+          open(path, 'w').write(text + '\ndependency_overrides:\n' + dep('live_updates'))
+          PY
+          cd "$app"
+          flutter build ios --simulator --debug
+          # The app had the Firebase packages, and Swift Package Manager
+          # built them: Flutter creates a Podfile only to use CocoaPods.
+          grep -q '"name":"firebase_messaging"' .flutter-plugins-dependencies
+          test ! -e ios/Podfile
       # A new app with Swift Package Manager turned off, so the plugins
       # are built with CocoaPods as such an app builds them.
       - name: Build a new app with CocoaPods

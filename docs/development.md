@@ -211,12 +211,106 @@ cd packages/live_updates/example && fvm flutter test integration_test -d <device
   Android 16 and later sandboxes.
 <!-- /repo-specific -->
 
+## Security
+
+### Promises
+
+What the packages protect, the places where that data is kept or passes
+through, and the test, or the place in the code, that holds each promise.
+A promise, in bold, is what every change is reviewed against. Its rows name
+the places, failures, overlaps and restarts that are covered; the README of
+the package tells the limits. Add a row with every change that adds a place
+or a situation. This document is public:
+report a weakness that is not fixed yet as `SECURITY.md` says, not here.
+
+<!-- repo-specific: security-promises -->
+What the packages protect is the content of a live update (such as an order,
+a code or an address), its key, push tokens and the URLs of images. Java
+tests are in `packages/live_updates/android/src/test`, Swift tests in
+`packages/live_updates/example/ios/RunnerTests`, Dart tests in
+`packages/live_updates/test`.
+
+**When the system hides private content on a locked device, it shows the
+public content that the app gives instead of the full content.**
+
+| Place and situation | Held by |
+| --- | --- |
+| Android: private by default, with a public version only when the app gives one, and hidden with `secret` | `LiveUpdatesBridgeTest.java`: `visibilityIsPrivateWithoutPublicVersionByDefault`, `publicContentBecomesThePublicVersion`, `secretVisibilityHidesTheNotification` |
+| Android: the same for remote payloads | `LiveUpdatesBridgeTest.java`: `remotePayloadsUseThePublicContentKeys` |
+| iOS: malformed public content is read as public content without details | `RunnerTests.swift`: `aMalformedPublicContentStillHidesTheFullContent`, `keepFlagsThatAreNotBooleansHideProgressAndTimer` |
+| iOS: the views of the widget template | `widget_template_test.dart`: "the building blocks show publicContent while private data is hidden", and `liveUpdatesShowsPublic` in `Views.swift.tmpl` |
+
+**On Android, a button with `requiresUnlock` acts only after the unlock.**
+
+| Place and situation | Held by |
+| --- | --- |
+| Android 12 and later: the system asks for the unlock | `LiveUpdatesUnlockTest.java`: `fromAndroid12TheSystemAsksForTheUnlock`; `LiveUpdatesBridgeTest.java`: `actionButtonsAreAddedWithUnlockRequirement` |
+| Android before 12: the button starts an activity, for which the system asks for the unlock first | `LiveUpdatesUnlockTest.java`: `onlyRequiresUnlockButtonsUseTheActivity` |
+
+**A tap or press that another app makes up, without the token or the id of a
+live update that is shown, is ignored.** On iOS, a tap with only the route of
+a live update that is shown is still taken while the widget may send one
+(see `packages/live_updates/doc/ios-setup.md`).
+
+| Place and situation | Held by |
+| --- | --- |
+| Android: an intent for the unlock activity without the token, or with a guessed one | `LiveUpdatesUnlockTest.java`: `intentsWithoutTheTokenAreIgnored` |
+| Android: the same for the app's launch activity | `LiveUpdatesBridgeTest.java`: `tapRoutesNeedTheIntentToken` |
+| Android: activities and receivers in the manifest | `android:exported="false"` on each one |
+| iOS: a URL of the plugin's scheme | `RunnerTests.swift`: `aPressForAnUnknownActivityIsDropped`, `aTapNoActivityMatchesIsNotDelivered`, `everyURLOfThePluginSchemeIsHandled`, `onlyWhileAWidgetMaySendNoId` |
+
+**In release builds, `live_updates` logs the type of an error it catches and
+not its text. Errors about images leave out the query of a URL.**
+
+| Place and situation | Held by |
+| --- | --- |
+| Errors caught in Java and Dart | `LiveUpdatesLogTest.java`: `anErrorIsLoggedByTypeOnlyInReleaseBuilds`; `log_error_test.dart` |
+| Android: names of icons that fail the check are not logged | `LiveUpdatesLogTest.java`: `anIconNameThatFailsTheCheckIsNotLogged` |
+| Android: the error for a malformed remote payload does not quote it | `LiveUpdatesBridgeTest.java`: `malformedRemoteContentIsNotQuotedInTheError` |
+| Image downloads that fail or are redirected | `image_download_test.dart`: "leaves the query of a URL out of errors" and "a rejected redirect names the URL of the app and the reason, not the target" |
+| `toString` of push tokens, and of the handle of a schedule | `packages/live_updates_fcm/test/tokens_test.dart`: "toString does not reveal the token"; `schedule_test.dart`: "handles compare by key and time and keep the key out of logs" |
+
+**The files with stored content are in places that are left out of
+backups.** On Android, the preferences are part of backups: they hold ids and
+keys, and content whose file cannot be written until it can be (see "Backups"
+in `packages/live_updates/doc/android-setup.md`).
+
+| Place and situation | Held by |
+| --- | --- |
+| Android: the files are in the no-backup directory, also for content that an earlier version stored in the preferences | `LiveUpdatesStoreTest.java`: `contentIsNotKeptInThePreferences`, `contentOfAnEarlierVersionIsMoved` |
+| Android: restored data with the id of another install, or without an id in an app not updated since its install, is dropped | `LiveUpdatesStoreTest.java`: `dataRestoredFromAnotherDeviceIsDropped`, `dataOfAnEarlierVersionOnAFreshInstallIsDropped` |
+| iOS: the folder of the stored data is marked to be left out | `RunnerTests.swift`: `theQueueIsKeptOutOfBackups` |
+
+**Images and payloads from outside are checked and limited.**
+
+| Place and situation | Held by |
+| --- | --- |
+| Images: https only, also after redirects, with a limit of redirects, size and time | `image_store_test.dart`: "rejects non-https network images"; `image_download_test.dart` |
+| Images that declare too many pixels | `image_store_test.dart`, `icon_store_test.dart` |
+| Android: a remote payload whose content is not a JSON object changes nothing | `LiveUpdatesPushOrderTest.java`: `aMalformedEarlyUpdateIsDropped`, `aRemoteStartWithMalformedContentChangesNothing`, `aRemoteEndWithMalformedContentChangesNothing` |
+<!-- /repo-specific -->
+
+### Review
+
+- Every pull request gets a security review by a reviewer who did not write
+  the change. A change that touches a promise gets two.
+- The review ends with the commit status `security-review` on the reviewed
+  commit, which the `main` branch requires. It does not carry over to a new
+  commit: review that one again.
+- Any open finding, or anything that could not be checked, keeps the pull
+  request from being merged. Documenting a weakness, leaving it for the next
+  version or skipping its test does not close it.
+- A fix comes with a test that fails without it.
+- One pull request has one purpose and stays small enough to be read in
+  full: split it when it changes more than about 1,000 lines besides tests
+  and generated files.
+
 ## Pull requests and CI
 
 - Work on a branch, open a pull request and squash-merge it once every CI
-  job passes. The squash commit takes the pull request's title and the
-  messages of its commits, so write each commit message as it should read
-  on main.
+  job and the [security review](#review) pass. The squash commit takes the
+  pull request's title and the messages of its commits, so write each
+  commit message as it should read on main.
 - Workflows run with read-only repository permissions (`contents: read`)
   and use no secrets. Pull requests from forks use the `pull_request`
   event, never `pull_request_target`. Workflows of first-time contributors

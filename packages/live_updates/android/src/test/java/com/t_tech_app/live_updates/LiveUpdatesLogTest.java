@@ -80,8 +80,19 @@ public class LiveUpdatesLogTest {
 
   @Test
   public void anIconThatIsNotFoundIsNamed() throws Exception {
+    debuggable(true);
     assertTrue(iconLog("native", "ic_missing").contains("\"ic_missing\""));
     assertTrue(iconLog("asset", "assets/missing.png").contains("\"assets/missing.png\""));
+  }
+
+  /** Any text passes the check of an asset name, unlike that of a resource. */
+  @Test
+  public void aTextInPlaceOfAnAssetIsNotLoggedInReleaseBuilds() throws Exception {
+    debuggable(false);
+    assertTrue(iconLog("native", "ic_missing").contains("\"ic_missing\""));
+    String log = iconLog("asset", "Gate code 4321");
+    assertFalse(log, log.contains("4321"));
+    assertTrue(log, log.contains("(14 characters)"));
   }
 
   @Test

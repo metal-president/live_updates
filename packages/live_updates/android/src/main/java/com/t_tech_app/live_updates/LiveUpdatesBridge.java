@@ -4415,7 +4415,14 @@ public final class LiveUpdatesBridge {
       }
       Icon icon = asset(c, asset, maxPx);
       if (icon == null) {
-        Log.w(LOG_TAG, what + ": Flutter asset \"" + asset + "\" not found or not an image.");
+        // The name only in debug builds: unlike that of a resource it can be any text, also from a
+        // remote payload.
+        Log.w(
+            LOG_TAG,
+            what
+                + ": Flutter asset "
+                + (isDebuggable(c) ? "\"" + asset + "\"" : "(" + asset.length() + " characters)")
+                + " not found or not an image.");
       }
       return icon;
     }

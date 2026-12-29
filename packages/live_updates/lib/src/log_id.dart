@@ -30,3 +30,16 @@ String logError(Object error, {bool? withText}) {
   }());
   return text ? '$error' : '${error.runtimeType}';
 }
+
+/// [name] (of an asset, or a key of `extraImages`) as a log line shows it:
+/// only its length in release builds, since the app can build a name from its
+/// data; in quotes in debug builds. [withText] overrides the build mode, for
+/// tests.
+String logName(String name, {bool? withText}) {
+  var text = withText ?? false;
+  assert(() {
+    text = withText ?? true;
+    return true;
+  }());
+  return text ? '"$name"' : '(${name.length} characters)';
+}

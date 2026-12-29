@@ -501,13 +501,14 @@ abstract final class LiveUpdates {
   /// to the background action handler: they wait until the app listens,
   /// however long it takes to start.
   ///
-  /// A press handed to a listener does not come again, also when the app is
-  /// stopped right after. While the only subscriptions that want a press are
-  /// paused, such as an `await for` loop busy with the previous press, they
-  /// do not take it: it waits until one of them resumes, and goes to the
-  /// background action handler once none of them listens any more. Presses
-  /// made while the app is in the background go to the background action
-  /// handler; the run they start also takes the presses that were waiting.
+  /// A press handed to a listener normally does not come again, also when
+  /// the app is stopped right after. While the only subscriptions that want
+  /// a press are paused, such as an `await for` loop busy with the previous
+  /// press, they do not take it: it waits until one of them resumes, and goes
+  /// to the background action handler once none of them listens any more.
+  /// Presses made while the app is in the background go to the background
+  /// action handler; the run they start also takes the presses that were
+  /// waiting.
   ///
   /// Presses reach the listeners of one Flutter engine: the app's. Inside
   /// the background action handler, which gets each press as its argument,

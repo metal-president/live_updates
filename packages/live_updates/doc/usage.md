@@ -477,8 +477,8 @@ Where a press is delivered:
     press that may be out of date. A handler that throws has handled its
     press.
   - A press handed to an `onAction` or `LiveUpdate.actions` listener is
-    delivered: it does not come again, also when the app is stopped right
-    after.
+    delivered: it normally does not come again, also when the app is stopped
+    right after.
   - While the only listeners of a press are paused, such as an `await for`
     loop busy with the previous press, they do not take it: it waits until
     one of them resumes, and goes to the background handler once none of
@@ -631,11 +631,11 @@ On Android (see [Remote updates](remote-updates.md#android)):
   user turned notifications off: it waits as one that comes before its `start`.
 - the plugin no longer knows the time of the last message: it keeps those of 200
   ids, also of updates that are still shown, and drops one 30 days after the last
-  message or change once the update is no longer shown. When the device cannot
-  store them, they are gone when the process ends. Clearing the data of the app
-  removes them, and so can setting the clock forward by more than 30 days. Those
-  of two ids that differ only in half of an emoji (a surrogate without its pair)
-  can be mixed up.
+  message, or after the first change by the app or the user that followed it, once
+  the update is no longer shown. When the device cannot store them, they are gone
+  when the process ends. Clearing the data of the app removes them, and so can
+  setting the clock forward by more than 30 days. Those of two ids that differ
+  only in half of an emoji (a surrogate without its pair) can be mixed up.
 
 #### Two Live Activities with one key
 

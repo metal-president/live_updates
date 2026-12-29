@@ -1761,14 +1761,10 @@ public final class LiveUpdatesBridge {
       recentlyPosted.remove(id);
       recentlyEnded.put(id, SystemClock.uptimeMillis());
     }
-    // Reported once, like the iOS activity state: not again for an update
-    // that already ended (also when nothing is shown, for example with
-    // notifications blocked, as long as it was reported started).
     boolean wasKnown;
     synchronized (known) {
       wasKnown = known.contains(id);
     }
-    if (emit && (running || wasKnown)) emit("ended", id);
     if (!remote) changedOnDevice(c, id);
     // The ended notification keeps the key, as an ended iOS activity does (keyedIds keeps it
     // until the notification is removed).
@@ -1827,7 +1823,15 @@ public final class LiveUpdatesBridge {
       // A removal of the running update reported from now on removes this one (also final content
       // replacing an ended notification keeps the token of the update it replaced).
       if (removalToken != null) rememberEndedRemovalToken(id, removalToken);
-      manager(c).notify(TAG_PREFIX + id, NOTIFICATION_ID, builder.build());
+      try {
+        manager(c).notify(TAG_PREFIX + id, NOTIFICATION_ID, builder.build());
+      } catch (RuntimeException e) {
+        // What was shown before is still there and counts again: the same end can come again.
+        synchronized (recentlyPosted) {
+          recentlyEnded.remove(id);
+        }
+        throw e;
+      }
     } else if (finalContent == null && keep && !running) {
       // Ended before (for example a repeated remote end): an ended
       // notification stays as it is.
@@ -1844,6 +1848,11 @@ public final class LiveUpdatesBridge {
       // No longer shown: presses that open the app for it are stale.
       dropOpenAppPresses(c, id);
     }
+    // Reported once, like the iOS activity state: not again for an update
+    // that already ended (also when nothing is shown, for example with
+    // notifications blocked, as long as it was reported started). Last: an end
+    // that the system refused to show has not ended it.
+    if (emit && (running || wasKnown)) emit("ended", id);
   }
 
   /** Whether the system shows a notification for {@code id}, running or ended. */
@@ -2143,7 +2152,9 @@ public final class LiveUpdatesBridge {
       Log.i(LOG_TAG, "A remote " + event + " older than the one applied last was dropped");
       return true;
     }
-    // Before it is decided whether it is shown.
+    // First the buttons that the new content stops, whatever fails after that. Then its time is
+    // written to disk (pushApplied), and only then it is shown: if showing it fails or the
+    // process ends, an older push that comes later must not bring back what is over.
     Content arrived = null;
     if (content != null) {
       JSONObject sentContent = parse(content, "live_updates_content");
@@ -2154,8 +2165,9 @@ public final class LiveUpdatesBridge {
         {
           clearDismissed(c, id);
           if (sent != null) pushApplied(c, id, sent);
-          // An update sent after this start that came before it.
-          JSONObject early = takeEarlyUpdate(c, id);
+          // An update sent after this start that came before it. It is kept until its own time is
+          // written: if this start cannot be shown, it waits for the next one.
+          JSONObject early = freshEarlyUpdate(c, id);
           // Nothing could be shown: post nothing, so nothing is reported
           // started (as for local starts and schedules).
           String reason = notShowableReason(c, content, true);
@@ -2170,12 +2182,11 @@ public final class LiveUpdatesBridge {
           JSONObject next = later == null ? null : remoteContent(c, later);
           if (next != null) askForTheUnlockOf(next, arrived.json);
           post(arrived, true, true);
-          if (next != null) {
-            Content update = new Content(c, id, next);
-            if (notShowableReason(c, later, true) == null) {
-              post(update, true, true);
-              pushApplied(c, id, early.optLong("t"));
-            }
+          Content update = next == null ? null : new Content(c, id, next);
+          if (update != null) pushApplied(c, id, early.optLong("t"));
+          dropEarlyUpdate(c, id, null);
+          if (update != null && notShowableReason(c, later, true) == null) {
+            post(update, true, true);
           }
           return true;
         }
@@ -2184,8 +2195,8 @@ public final class LiveUpdatesBridge {
         // nothing does not count: a start sent before it may still come, and then this one
         // (see keepEarlyUpdate).
         if (!isDismissed(c, id) && isShown(id)) {
-          post(arrived, true, true);
           if (sent != null) pushApplied(c, id, sent);
+          post(arrived, true, true);
         } else if (sent != null) {
           keepEarlyUpdate(c, id, sent, content);
         }
@@ -2197,6 +2208,9 @@ public final class LiveUpdatesBridge {
           // hours, as with LiveUpdate.end().
           boolean dismissed = isDismissed(c, id);
           boolean visible = isShown(id) && !dismissed;
+          // Also when nothing is shown: a start sent before it may still come.
+          if (sent != null) pushApplied(c, id, sent);
+          dropEarlyUpdate(c, id, sent);
           end(
               id,
               visible ? arrived : null,
@@ -2209,9 +2223,6 @@ public final class LiveUpdatesBridge {
               !dismissed,
               // As on iOS: the key stays dismissed (a remote start shows it again).
               true);
-          // Also when nothing was shown: a start sent before it may still come.
-          if (sent != null) pushApplied(c, id, sent);
-          dropEarlyUpdate(c, id, sent);
           return true;
         }
     }
@@ -2269,17 +2280,10 @@ public final class LiveUpdatesBridge {
     writeEarlyUpdates(c, all);
   }
 
-  /**
-   * Removes and returns the kept update of {@code id} if it is still fresh, else {@code null}.
-   * Under stateLock.
-   */
+  /** The kept update of {@code id} if it is still fresh, else {@code null}. Under stateLock. */
   @Nullable
-  private static JSONObject takeEarlyUpdate(Context c, String id) {
-    JSONObject all = readEarlyUpdates(c);
-    if (!all.has(id)) return null;
-    JSONObject kept = all.optJSONObject(id);
-    all.remove(id);
-    writeEarlyUpdates(c, all);
+  private static JSONObject freshEarlyUpdate(Context c, String id) {
+    JSONObject kept = readEarlyUpdates(c).optJSONObject(id);
     if (kept == null) return null;
     long age = System.currentTimeMillis() - kept.optLong("s");
     return age >= 0 && age <= EARLY_UPDATE_KEEP_MS ? kept : null;
@@ -2407,7 +2411,10 @@ public final class LiveUpdatesBridge {
    */
   private static final Object pushTimesLock = new Object();
 
-  /** Records that a payload for {@code id} sent at {@code seconds} was applied. */
+  /**
+   * Records on disk that a payload for {@code id} sent at {@code seconds} is applied. Before it is
+   * shown: the same payload may still come again then, but none sent before it.
+   */
   private static void pushApplied(Context c, String id, long seconds) {
     synchronized (pushTimesLock) {
       JSONObject all = readPushTimes(c);

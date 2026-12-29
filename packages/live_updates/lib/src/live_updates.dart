@@ -1017,13 +1017,19 @@ abstract final class LiveUpdates {
   /// the server sent them: one sent before the message applied last for the
   /// same id is dropped, and so is one sent in the same second or before
   /// once the app or the user changed the update since. Only the server's
-  /// times are compared. A dropped message still returns `true`.
+  /// times are compared. A dropped message still returns `true`. Send it with
+  /// every message: without it, messages apply as they arrive, so an older one
+  /// can bring back its content and buttons.
   ///
   /// A payload without `live_updates_event` is not a live_updates message.
   /// On Android, a live_updates message that cannot be applied throws a
   /// [LiveUpdateException] and changes nothing: an event other than `start`,
   /// `update` or `end`, no `live_updates_id`, `start` or `update` without
-  /// `live_updates_content`, or content that is not a JSON object.
+  /// `live_updates_content`, or content that is not a JSON object. It also
+  /// throws when the system rejects the notification itself. The message counts
+  /// then: older ones are dropped, and the same one can be applied again. When
+  /// the user turned off notifications or the channel, it does not throw: it
+  /// returns `true`, and nothing is shown.
   static Future<bool> handleRemotePayload(Map<String, Object?> data) =>
       _platform.handleRemotePayload(data);
 }

@@ -641,6 +641,28 @@ struct PressRoutingTests {
     }
   }
 
+  @Test func eachOfTwoActivitiesWithOneKeyGoesByItsOwnContent() async throws {
+    guard #available(iOS 26.0, *) else { return }
+    try #require(ActivityAuthorizationInfo().areActivitiesEnabled)
+    // As a push-to-start for a key that is running adds a second one.
+    let key = "two-of-one-key"
+    let plain = #"{"title":"T","actions":[{"id":"a","title":"A"}]}"#
+    let locked = #"{"title":"T","actions":[{"id":"a","title":"A","requiresUnlock":true}]}"#
+    let first = try LiveUpdatesBridge.request(try Payload.decode(plain), key: key)
+    let second = try LiveUpdatesBridge.request(try Payload.decode(locked), key: key)
+    LiveUpdatesBridge.pendingActions = []
+    LiveUpdatesBridge.$hasCurrentWidgets.withValue(true) {
+      LiveUpdatesBridge.enqueueAction(second.id, actionId: "a")
+      #expect(queued.isEmpty)
+      LiveUpdatesBridge.enqueueAction(first.id, actionId: "a")
+      #expect(queued.count == 1)
+    }
+    LiveUpdatesBridge.pendingActions = []
+    for activity in [first, second] {
+      await activity.end(nil, dismissalPolicy: .immediate)
+    }
+  }
+
   @Test func theQueueIsKeptOutOfBackups() throws {
     let x = press("u", "x")
     LiveUpdatesBridge.pendingActions = [x]

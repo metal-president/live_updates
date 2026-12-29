@@ -19,6 +19,7 @@ import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import java.io.File;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONObject;
@@ -33,6 +34,7 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowAlarmManager;
 import org.robolectric.shadows.ShadowNotificationManager;
+import org.robolectric.shadows.ShadowSystemClock;
 
 /**
  * The screen can still show a button without the unlock after content arrived that needs the unlock
@@ -174,6 +176,28 @@ public class LiveUpdatesOldButtonTest {
 
   // Pushes.
 
+  /** Nothing is shown for a key that the user dismissed, but a screen can still show the button. */
+  @Test
+  public void theUserDismissedIt() throws Exception {
+    for (String call : new String[] {"startOrUpdate", "update", "end"}) {
+      LiveUpdatesBridge.endAll(true);
+      PendingIntent old = drawn();
+      new LiveUpdatesDismissReceiver()
+          .onReceive(app, shadowOf(shown().deleteIntent).getSavedIntent());
+      switch (call) {
+        case "startOrUpdate":
+          assertNull(LiveUpdatesBridge.startOrUpdate(KEY, LOCKED));
+          break;
+        case "update":
+          assertThrows(IllegalStateException.class, () -> LiveUpdatesBridge.update(KEY, LOCKED));
+          break;
+        default:
+          LiveUpdatesBridge.end(KEY, LOCKED, 0);
+      }
+      assertStopped(call, old);
+    }
+  }
+
   @Test
   public void aPushUpdatesIt() throws Exception {
     PendingIntent old = drawn();
@@ -186,6 +210,210 @@ public class LiveUpdatesOldButtonTest {
     PendingIntent old = drawn();
     push("start", LOCKED, null);
     assertStopped(old);
+  }
+
+  /**
+   * A push that could not be shown still counts for the order: one sent before it, which comes
+   * later, does not bring the button without the unlock back.
+   */
+  @Test
+  public void anOlderPushAfterOneThatCouldNotBeShown() throws Exception {
+    push("start", PLAIN, 100L);
+    PendingIntent old = shown().actions[0].actionIntent;
+    refused(() -> push("update", LOCKED, 200L));
+    assertStopped(old);
+    push("update", PLAIN, 150L);
+    push("start", PLAIN, 150L);
+    assertStopped(old);
+    assertStopped(shown().actions[0].actionIntent);
+    // The same push again is shown.
+    push("update", LOCKED, 200L);
+    assertAsks(shown());
+  }
+
+  @Test
+  public void anOlderPushAfterAnEndThatCouldNotBeShown() throws Exception {
+    push("start", PLAIN, 100L);
+    PendingIntent old = shown().actions[0].actionIntent;
+    refused(() -> push("end", LOCKED, 200L));
+    assertStopped(old);
+    push("update", PLAIN, 150L);
+    push("start", PLAIN, 150L);
+    assertStopped(shown().actions[0].actionIntent);
+    // The same push again ends it.
+    push("end", LOCKED, 200L);
+    assertEquals("ended", LiveUpdatesBridge.stateOf(KEY));
+    assertFinal(shown());
+  }
+
+  @Test
+  public void theProcessEndsBeforeAPushedEndIsShown() throws Exception {
+    push("start", PLAIN, 100L);
+    PendingIntent old = shown().actions[0].actionIntent;
+    Screen.beforePost =
+        () -> {
+          throw new ThreadDeath();
+        };
+    assertThrows(ThreadDeath.class, () -> push("end", LOCKED, 200L));
+    Screen.beforePost = null;
+    assertStopped(old);
+    restart();
+    // Longer than an end in this process counts, which a real restart forgets.
+    ShadowSystemClock.advanceBy(Duration.ofMinutes(1));
+    LiveUpdatesBridge.engineAttached(app, 1, false);
+    push("start", PLAIN, 150L);
+    assertStopped(shown().actions[0].actionIntent);
+    push("end", LOCKED, 200L);
+    assertFinal(shown());
+  }
+
+  private static void assertFinal(Notification notification) {
+    assertEquals("B", notification.extras.getString(Notification.EXTRA_TITLE));
+    assertEquals(0, notification.flags & Notification.FLAG_ONGOING_EVENT);
+    assertNull(notification.actions);
+  }
+
+  /** The update has ended, and its notification may still be on the screen. */
+  @Test
+  public void aPushUpdatesItAfterItsEnd() throws Exception {
+    PendingIntent old = drawn();
+    LiveUpdatesBridge.end(KEY, null, 0);
+    push("update", LOCKED, null);
+    assertNull(shown());
+    assertStopped(old);
+  }
+
+  @Test
+  public void aPushEndsItAfterItsEnd() throws Exception {
+    PendingIntent old = drawn();
+    LiveUpdatesBridge.end(KEY, null, 0);
+    push("end", LOCKED, null);
+    assertNull(shown());
+    assertStopped(old);
+  }
+
+  @Test
+  public void theProcessEndsBeforeAPushIsShown() throws Exception {
+    push("start", PLAIN, 100L);
+    PendingIntent old = shown().actions[0].actionIntent;
+    boolean[] onDisk = {false};
+    Screen.beforePost =
+        () -> {
+          // Written, not only kept in memory: the process can end right here.
+          onDisk[0] = timeOnDisk(200);
+          throw new ThreadDeath();
+        };
+    assertThrows(ThreadDeath.class, () -> push("update", LOCKED, 200L));
+    Screen.beforePost = null;
+    assertTrue(onDisk[0]);
+    restart();
+    LiveUpdatesBridge.engineAttached(app, 1, false);
+    push("update", PLAIN, 150L);
+    assertStopped(old);
+    assertStopped(shown().actions[0].actionIntent);
+    push("update", LOCKED, 200L);
+    assertAsks(shown());
+  }
+
+  /** Nothing is shown then, until the same start comes again. */
+  @Test
+  public void anOlderStartAfterOneThatCouldNotBeShownIsDropped() throws Exception {
+    refused(() -> push("start", LOCKED, 200L));
+    push("start", PLAIN, 100L);
+    assertNull(shown());
+    push("start", LOCKED, 200L);
+    assertAsks(shown());
+  }
+
+  /** The start that it waits for could not be shown: it waits for the next one. */
+  @Test
+  public void anUpdateThatCameBeforeItsStartWaitsWhileTheStartFails() throws Exception {
+    push("update", LOCKED, 200L);
+    refused(() -> push("start", PLAIN, 100L));
+    shadowOf(manager).setNotificationsEnabled(false);
+    push("start", PLAIN, 100L);
+    assertNull(shown());
+    shadowOf(manager).setNotificationsEnabled(true);
+    push("start", PLAIN, 100L);
+    assertAsks(shown());
+    assertEquals("B", shown().extras.getString(Notification.EXTRA_TITLE));
+    assertNull(LiveUpdatesStore.content(app, LiveUpdatesStore.EARLY_UPDATES));
+    push("update", PLAIN, 150L);
+    assertAsks(shown());
+  }
+
+  /** The start's button asks also when the update that waits opens the app with it. */
+  @Test
+  public void anUpdateThatCameBeforeItsStartOpensTheApp() throws Exception {
+    push(
+        "update",
+        "{\"title\":\"B\",\"actions\":[{\"id\":\"a\",\"title\":\"A\",\"opensApp\":true}]}",
+        200L);
+    push("start", PLAIN, 100L);
+    assertAsks(Screen.posted.get(0));
+  }
+
+  @Test
+  public void anOlderEndLeavesAnUpdateThatCameBeforeItsStart() throws Exception {
+    push("update", LOCKED, 200L);
+    push("end", PLAIN, 50L);
+    push("start", PLAIN, 100L);
+    assertAsks(shown());
+  }
+
+  @Test
+  public void anUpdateThatCameBeforeItsStartCannotBeShown() throws Exception {
+    push("update", LOCKED, 200L);
+    int[] posts = {0};
+    Screen.beforePost =
+        () -> {
+          if (posts[0]++ == 1) throw new IllegalArgumentException("refused");
+        };
+    assertThrows(IllegalArgumentException.class, () -> push("start", PLAIN, 100L));
+    Screen.beforePost = null;
+    assertAsks(shown());
+    push("update", PLAIN, 150L);
+    assertAsks(shown());
+    push("update", LOCKED, 200L);
+    assertEquals("B", shown().extras.getString(Notification.EXTRA_TITLE));
+  }
+
+  private interface Push {
+    void run() throws Exception;
+  }
+
+  /** The system refuses to show what {@code push} brings. */
+  private static void refused(Push push) {
+    Screen.beforePost =
+        () -> {
+          throw new IllegalArgumentException("refused");
+        };
+    assertThrows(IllegalArgumentException.class, push::run);
+    Screen.beforePost = null;
+  }
+
+  /** Also when nothing else is stored right after it, which would write it too. */
+  @Test
+  public void theTimeOfAPushIsOnDiskOnceItReturns() throws Exception {
+    push("end", LOCKED, 200L);
+    assertTrue(timeOnDisk(200));
+    push("end", LOCKED, 201L);
+    assertTrue(timeOnDisk(201));
+  }
+
+  /** Whether the file of the preferences holds {@code seconds} as the time of a push. */
+  private boolean timeOnDisk(long seconds) {
+    File[] files = new File(app.getDataDir(), "shared_prefs").listFiles();
+    if (files == null) return false;
+    for (File file : files) {
+      try {
+        String text = new String(java.nio.file.Files.readAllBytes(file.toPath()));
+        if (text.contains("&quot;t&quot;:" + seconds + ",")) return true;
+      } catch (java.io.IOException e) {
+        throw new AssertionError(e);
+      }
+    }
+    return false;
   }
 
   @Test
@@ -227,6 +455,9 @@ public class LiveUpdatesOldButtonTest {
     if (Build.VERSION.SDK_INT >= 26) assertEquals(1, Screen.posted.size());
     assertAsks(shown());
     assertStopped(old);
+    // The update still counts for the order.
+    push("update", PLAIN, now - 2);
+    assertAsks(shown());
   }
 
   /** The first button comes with the unlock: the system asks, or it starts the activity. */
@@ -490,6 +721,26 @@ public class LiveUpdatesOldButtonTest {
     assertStopped(old);
   }
 
+  /** Not even the time of the push. The order still counts until the process ends. */
+  @Test
+  public void theTimeOfAPushCannotBeStored() throws Exception {
+    PendingIntent old = drawn();
+    File folder = new File(app.getDataDir(), "shared_prefs");
+    delete(folder);
+    assertTrue(folder.createNewFile());
+    try {
+      push("update", LOCKED, 200L);
+      assertStopped(old);
+      assertAsks(shown());
+      push("update", PLAIN, 150L);
+      assertAsks(shown());
+    } finally {
+      assertTrue(folder.delete());
+    }
+    restart();
+    assertStopped(old);
+  }
+
   private static void delete(File file) {
     File[] files = file.listFiles();
     if (files != null) for (File f : files) delete(f);
@@ -505,6 +756,74 @@ public class LiveUpdatesOldButtonTest {
     PendingIntent button = shown().actions[0].actionIntent;
     push("update", LOCKED, now - 5);
     assertWorks(button);
+  }
+
+  // Older content that is applied last brings its button back: the documentation tells when
+  // (remote-updates.md). As before 0.8.2.
+
+  @Test
+  public void anOlderPushWithoutATimestampBringsItBack() throws Exception {
+    push("start", LOCKED, null);
+    push("update", PLAIN, null);
+    assertWorks(shown().actions[0].actionIntent);
+    // Also when only one of the two has none.
+    push("update", LOCKED, 200L);
+    push("update", PLAIN, null);
+    assertWorks(shown().actions[0].actionIntent);
+  }
+
+  @Test
+  public void anOlderPushOfTheSameSecondBringsItBack() throws Exception {
+    push("start", LOCKED, 200L);
+    push("update", PLAIN, 200L);
+    assertWorks(shown().actions[0].actionIntent);
+  }
+
+  /** Newer than the push applied last, but made before the app changed it. */
+  @Test
+  public void anOlderPushAfterAChangeOfTheAppBringsItBack() throws Exception {
+    push("start", PLAIN, 100L);
+    LiveUpdatesBridge.update(KEY, LOCKED);
+    push("update", PLAIN, 150L);
+    assertWorks(shown().actions[0].actionIntent);
+  }
+
+  @Test
+  public void aScheduleFromBeforeTheChangeBringsItBack() throws Exception {
+    LiveUpdatesBridge.schedule(KEY, PLAIN, System.currentTimeMillis() + 60_000, true, 0);
+    LiveUpdatesBridge.startOrUpdate(KEY, LOCKED);
+    AlarmManager alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+    PendingIntent alarm = shadowOf(alarms).peekNextScheduledAlarm().operation;
+    scheduleIsDue(KEY);
+    new LiveUpdatesScheduleReceiver().onReceive(app, shadowOf(alarm).getSavedIntent());
+    assertWorks(shown().actions[0].actionIntent);
+  }
+
+  @Test
+  public void anUpdateThatCameTooLongBeforeItsStartIsForgotten() throws Exception {
+    push("update", LOCKED, 200L);
+    JSONObject all = new JSONObject(LiveUpdatesStore.content(app, LiveUpdatesStore.EARLY_UPDATES));
+    JSONObject kept = all.getJSONObject(KEY);
+    kept.put("s", kept.getLong("s") - LiveUpdatesBridge.EARLY_UPDATE_KEEP_MS - 1);
+    LiveUpdatesStore.putContent(app, LiveUpdatesStore.EARLY_UPDATES, all.toString());
+    push("start", PLAIN, 100L);
+    assertWorks(shown().actions[0].actionIntent);
+  }
+
+  @Test
+  public void anUpdateIsForgottenWhenManyOthersComeBeforeTheirStart() throws Exception {
+    push("update", LOCKED, 200L);
+    for (int i = 0; i < LiveUpdatesBridge.MAX_EARLY_UPDATES; i++) {
+      LiveUpdatesBridge.handleRemotePayload(
+          new JSONObject()
+              .put("live_updates_event", "update")
+              .put("live_updates_id", "other" + i)
+              .put("live_updates_content", PLAIN)
+              .put("live_updates_timestamp", 200)
+              .toString());
+    }
+    push("start", PLAIN, 100L);
+    assertWorks(shown().actions[0].actionIntent);
   }
 
   @Test

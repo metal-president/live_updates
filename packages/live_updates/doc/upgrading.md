@@ -22,6 +22,10 @@ upward, oldest first.
     also with the text `"true"` for `requiresUnlock`. Widget files made with
     live_updates 0.0.1 or 0.0.2 never ask for the unlock, not even for `true`,
     and the app cannot tell: only the new files help.
+  - A button from before the content changed does nothing once the button asks
+    for the unlock. Until then the app cannot tell a press of the old one when
+    the new one has `requiresUnlock: true` and an `id` of its own, so the press
+    runs.
   - A locked device that hides private content shows the title of
     `publicContent`, and no other text, once the update shows its
     `endedContent`. Until then the app sends that title in place of its own
@@ -51,6 +55,19 @@ upward, oldest first.
   When one of them asks for the unlock or opens the app, the others ask for the
   unlock now. On Android, a button whose `id` (or whose `live_updates_id`) has
   half of a surrogate pair alone, such as an emoji cut in two, is left out.
+- **Buttons that start to ask for the unlock:** the screen can still show a
+  button from before the content changed. Its press does nothing now once new
+  content is applied in which the button asks for the unlock or opens the app,
+  also when the call that brought it fails because the notification channel is
+  off. The content applied last decides, and that can be an older one: best set
+  `requiresUnlock` from the start and in all content of that key. When content
+  is applied, and what can still go wrong, is in [When a button starts to ask
+  for the unlock](usage.md#when-a-button-starts-to-ask-for-the-unlock).
+- **Android remote messages:** the time of a message
+  (`live_updates_timestamp`) now counts even when its content cannot be shown:
+  an older message that arrives later is dropped, and the same message is
+  applied when it is delivered again (see
+  [Remote updates](remote-updates.md#android)).
 - **Android: buttons on a locked device.** A notification that the app posted
   before the update keeps its old buttons, which may not ask for the unlock
   although they should. While the device is locked, the app ignores them and

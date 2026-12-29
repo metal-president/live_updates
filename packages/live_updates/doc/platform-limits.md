@@ -166,20 +166,21 @@ differently.
   the title. (`Notification.Builder.applyStandardTemplate` in
   [Android 16][android-16-notification], [15][android-15-notification] and
   [11][android-11-notification])
-- **Buttons that require unlocking:** `requiresUnlock` asks Android to send
-  the press only on an unlocked device, a setting that Android 12 (API 31)
-  added ([source][android-action-authentication]). On Android 11 and
+- **Buttons that require unlocking:** from Android 12 (API 31) on, for
+  `requiresUnlock` the system asks for the unlock when the user presses the
+  button on the screen of a locked device
+  ([source][android-action-authentication]). On Android 11 and
   earlier the button starts an activity of the plugin instead, which shows
   nothing and only passes the press on: the system asks for the unlock
   before it starts an activity, and closes the notification shade
-  (`handleRemoteViewClick` in [Android 11][android-11-action-click]). The
-  system asks when the user presses the button in its own notification. An app
+  (`handleRemoteViewClick` in [Android 11][android-11-action-click]). An app
   that the user gave notification access gets the notifications
   ([source][android-notification-listener]) with the intents of their buttons
-  ([source][android-action-intent]) and can send them itself. On Android 12
-  and 16, such a press reached the app on a locked device without the unlock.
-  On Android 11 it did not: the system did not start the activity for that app.
-  (All tried on an emulator.) For an action that must never run on a locked
+  ([source][android-action-intent]) and can send them itself. Expect that such
+  a press reaches your app on a locked device without the unlock on every version
+  from Android 12 on: it did on Android 12 and 16, the two that were tried. On
+  Android 11 it did not: the system did not start the activity for that app.
+  (All on an emulator.) For an action that must never run on a locked
   device, use `opensApp` and ask in your app.
 - **Duration:** on Android 8.0 and later, a live update is removed 8 hours
   after it started by default, as on iOS, even if the app is not running; later updates do not

@@ -759,13 +759,27 @@ final class LiveUpdateAction {
   /// it (without one, it waits until the app listens in the foreground).
   final bool opensApp;
 
-  /// Requires the device to be unlocked before a background press is
-  /// handled (Lock Screen presses ask for Face ID / passcode). Use it for
-  /// destructive actions such as cancelling an order. On iOS, a press on
-  /// another device on which the user is authenticated, such as an Apple Watch,
-  /// counts too. On Android 11 and earlier, pressing such a button also closes
-  /// the notification shade.
+  /// Asks for the unlock when the user presses the button on a locked device
+  /// (on iOS, Face ID or the passcode), before the press is handled in the
+  /// background. Use it for destructive actions such as cancelling an order.
   /// Ignored for [opensApp] buttons, which always open the app.
+  ///
+  /// On iOS, a press on another device on which the user is authenticated, such
+  /// as an Apple Watch, counts too. On Android 12 and later the system asks for
+  /// presses on the screen: an app that the user gave notification access can
+  /// send the press without the unlock (see
+  /// [Android limits](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/platform-limits.md#android-limits)).
+  /// For an action that must never run on a locked device, use [opensApp] and
+  /// ask in your app. On Android 11 and earlier, pressing such a button also
+  /// closes the notification shade.
+  ///
+  /// Set it from the start and in all content of a key, also in what your
+  /// server sends and in schedules: the content applied last to a live update
+  /// decides, and that can be an older one. The screen can still show a button
+  /// from before the content changed. A press of that one does nothing once
+  /// content is applied in which it asks for the unlock, on iOS only with the
+  /// widget files of 0.8.2 or later. See [When a button starts to ask for the
+  /// unlock](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/usage.md#when-a-button-starts-to-ask-for-the-unlock).
   ///
   /// When one of several buttons with the same [id] requires the unlock or
   /// opens the app, the others require the unlock too: their presses cannot be

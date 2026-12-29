@@ -286,7 +286,8 @@ void _openAppPresses(
 const _beforeVersion10 =
     'It also shows a pushed endedContent on a locked device that hides private '
     'content, and the app ignores presses that may need an unlock the widget '
-    'does not ask for.';
+    'does not ask for, but not those of a button drawn before the content '
+    'changed to ask for it.';
 
 /// Diagnostics from the facts the iOS bridge reports
 /// (`LiveUpdatesBridge.diagnosticsJson`).

@@ -69,6 +69,11 @@ Send pushes with `apns-push-type: liveactivity` and topic
   `"tintArgb": null` keeps the default accent on iOS.
 - For push-to-start, set `"attributes-type": "LiveUpdatesAttributes"`,
   `"attributes": {"key": "<your id>"}` (or `{}` without a key) and an `alert`.
+  Send it only for a key that is not running: iOS adds a second activity, and
+  the first one keeps its content and buttons. So does one that a push, or the
+  system at its eight-hour limit, ended and that is still on the Lock Screen:
+  leave `actions` out of the content of an `end` (see [Two Live Activities with one
+  key](usage.md#two-live-activities-with-one-key)).
 
 ## iOS broadcast (iOS 18+)
 
@@ -118,11 +123,28 @@ sent them:
 
 - A message sent before the one applied last for the same id is dropped.
   Messages of the same second apply in the order they arrive.
+- The plugin stores the time of a message before it shows the content. So when
+  the content cannot be shown, or the process ends just then, an older message
+  that arrives later is dropped all the same, and nothing new is shown, or
+  nothing at all, until a newer message comes. The same message is applied when
+  it is delivered again.
+- The plugin keeps the time for an id while its update is shown, and otherwise
+  for 30 days after the last message or after the first change by the app or the
+  user that followed it. It keeps the times of at most 200 ids, also of updates
+  that are still shown: those without a message or such a change for the longest
+  time go first. If the device cannot store the time, for example because it is
+  full, the order counts until the process of the app ends. The times are gone
+  too when the data of the app is cleared, or when the clock of the device is
+  set forward by more than 30 days.
 - After the app or the user changed the update (a `start`, `update` or `end`
   of the app, a swipe, a timeout), a message sent in the same second as the
   one applied last, or before it, is dropped too.
-- Only your server's times are compared, so the clock of the device does
-  not matter. Messages without a timestamp apply as they arrive, and so do
+- Only your server's times are compared: a wrong clock of the device does not
+  change the order (it counts only for how long the plugin keeps a time, and an
+  `update` that waits for its `start`). When several servers send messages for
+  one id, their clocks must agree: after a message from a server whose clock is
+  ahead, messages with an earlier time are dropped, also when they were sent after
+  it. Messages without a timestamp apply as they arrive, and so do
   ones whose timestamp is not a number of seconds (a value after the year
   5000, such as milliseconds, is ignored with a warning in the log).
 - A late `start` still shows the update if no message with a timestamp was
@@ -130,8 +152,15 @@ sent them:
   end an update for sure, also send an `end` from your server.
 - An `update` that arrives before its `start` is kept for 60 seconds, and
   applied after the `start` when it was sent in a later second (both need a
-  timestamp). Without timestamps it is dropped, and the update shows the
-  content of the `start` until the next message.
+  timestamp). Later than that, without timestamps, when more than 16 updates
+  wait for their `start`, when the clock of the device changes meanwhile, or when
+  the device cannot store it and the process of the app ends, it is dropped, and the update shows the content of the `start` until the next
+  message. Until its `start` comes, it does not hold back older messages.
+- Older content that is applied last also brings back its buttons, which may
+  not ask for the unlock yet (see [When a button starts to ask for the
+  unlock](usage.md#when-a-button-starts-to-ask-for-the-unlock)). Send the
+  timestamp with every message, and set `requiresUnlock` in all content of that
+  id, from the `start` on.
 
 With Firebase, [`live_updates_fcm`](https://pub.dev/packages/live_updates_fcm)
 does this for you.

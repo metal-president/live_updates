@@ -84,7 +84,12 @@ Future<void> main() async {
 `handleMessage` returns `false` for messages that are not live_updates
 messages, so you can chain your own handling. On Android it throws a
 `LiveUpdateException` for a live_updates message it cannot apply (such as
-one without `live_updates_id`), which changes nothing.
+one without `live_updates_id`), which changes nothing. It also throws when the
+system rejects the notification itself. That message still counts for the order:
+a later delivery of an older one is dropped. To show its content, call
+`handleMessage` with it again, or send it again. When the user turned off
+notifications or the channel, it does not throw: it returns `true`, and nothing
+is shown.
 
 ## Registering tokens with your server
 
@@ -172,7 +177,7 @@ shows complete messages for both platforms. For Android, send a data message
 | `live_updates_id` | Your id; later messages with the same id update the same notification |
 | `live_updates_content` | JSON string with the keys of `LiveUpdateContent` (`title`, `body`, `progress`, `timerEnd`, `actions`, `publicContent`, ...) and Android options (including `androidLayout` / `androidExpandedLayout` and `extra` for [custom layouts](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/custom-layouts.md#customizing-the-android-notification)) |
 | `live_updates_dismiss_after` | Optional, seconds to keep the final content on `end` (at most and by default 4 hours, like `dismissAfter` of `LiveUpdate.end`) |
-| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds (not milliseconds). Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id ([details](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/remote-updates.md#android)) |
+| `live_updates_timestamp` | Optional, recommended: when your server sent the message, in seconds (not milliseconds). Messages can arrive late or out of order; the app drops one sent before the message it applied last for that id. Without it, an older message can bring back its content and buttons ([details](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/remote-updates.md#android)) |
 
 High priority lets the message wake the device, but Firebase Cloud
 Messaging can lower the priority of an app's later messages when high

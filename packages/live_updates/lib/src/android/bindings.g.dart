@@ -1785,7 +1785,7 @@ extension type LiveUpdatesBridge._(jni$_.JObject _$this)
   /// Returns {@code false} when the payload is not a live_updates message (no {@code
   /// live_updates_event}); throws JSONException for a live_updates message it cannot apply
   /// (an unknown event, no id, start or update without content, content that is not a JSON
-  /// object), without quoting the payload.
+  /// object) and for a payload that is not a JSON object itself, without quoting the payload.
   static core$_.bool handleRemotePayload(jni$_.JString json) {
     final _$$classRef = _class.reference;
     final _$json = json.reference;

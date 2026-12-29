@@ -2092,7 +2092,7 @@ public final class LiveUpdatesBridge {
    * Returns {@code false} when the payload is not a live_updates message (no {@code
    * live_updates_event}); throws {@link JSONException} for a live_updates message it cannot apply
    * (an unknown event, no id, start or update without content, content that is not a JSON
-   * object), without quoting the payload.
+   * object) and for a payload that is not a JSON object itself, without quoting the payload.
    */
   public static boolean handleRemotePayload(@NonNull String json) throws JSONException {
     synchronized (stateLock) {
@@ -2100,8 +2100,21 @@ public final class LiveUpdatesBridge {
     }
   }
 
+  /**
+   * {@code json} as an object. For text that is not one, the error names it as {@code what} and
+   * does not quote it, as the error of JSONObject does: it can hold private data, and errors reach
+   * logs.
+   */
+  static JSONObject parse(String json, String what) throws JSONException {
+    try {
+      return new JSONObject(json);
+    } catch (JSONException e) {
+      throw new JSONException(what + " is not a JSON object");
+    }
+  }
+
   private static boolean handleRemotePayloadLocked(String json) throws JSONException {
-    JSONObject data = new JSONObject(json);
+    JSONObject data = parse(json, "The payload");
     if (!data.has("live_updates_event")) return false;
     // A live_updates message that cannot be applied fails, so a server's mistake shows up. The
     // errors do not quote the payload.
@@ -2117,15 +2130,8 @@ public final class LiveUpdatesBridge {
       throw new JSONException("live_updates_content is missing");
     }
     // Read before anything changes: content that is not a JSON object fails the payload and
-    // changes nothing (no dismissal forgotten, no push time noted, nothing reported). The error
-    // does not quote the content, which can hold private data and reaches logs.
-    if (content != null) {
-      try {
-        new JSONObject(content);
-      } catch (JSONException e) {
-        throw new JSONException("live_updates_content is not a JSON object");
-      }
-    }
+    // changes nothing (no dismissal forgotten, no push time noted, nothing reported).
+    if (content != null) parse(content, "live_updates_content");
     Context c = requireContext();
     // Early updates whose start never came: their content can be personal, and the preferences
     // are backed up, so they go once stale, whatever this message does.
@@ -2140,7 +2146,7 @@ public final class LiveUpdatesBridge {
     // Before it is decided whether it is shown.
     Content arrived = null;
     if (content != null) {
-      JSONObject sentContent = new JSONObject(content);
+      JSONObject sentContent = parse(content, "live_updates_content");
       arrived = new Content(c, id, event.equals("end") ? sentContent : remoteContent(c, content));
     }
     switch (event) {
@@ -2217,7 +2223,7 @@ public final class LiveUpdatesBridge {
    * removed the key), so updating the app does not make their updates alert.
    */
   private static JSONObject remoteContent(Context c, String json) throws JSONException {
-    JSONObject content = new JSONObject(json);
+    JSONObject content = parse(json, "live_updates_content");
     if (content.has("androidAlert")) {
       // As before 0.8.0: a value that is not true (false, "false", null) kept it silent.
       boolean silent = !content.optBoolean("androidAlert", false);
@@ -3327,7 +3333,7 @@ public final class LiveUpdatesBridge {
    * of date. A channel that does not exist yet gets its name when the first post creates it.
    */
   private static void nameChannel(Context c, String json) throws JSONException {
-    if (Build.VERSION.SDK_INT >= 26) nameChannel(c, new JSONObject(json));
+    if (Build.VERSION.SDK_INT >= 26) nameChannel(c, parse(json, "The content"));
   }
 
   @RequiresApi(26)
@@ -4096,7 +4102,7 @@ public final class LiveUpdatesBridge {
 
     /** Throws for text that is not a JSON object, which changes nothing. */
     Content(Context c, String id, String json) throws JSONException {
-      this(c, id, new JSONObject(json));
+      this(c, id, parse(json, "The content"));
     }
 
     Content(Context c, String id, JSONObject json) {

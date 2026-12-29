@@ -25,6 +25,7 @@ import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.function.ThrowingRunnable;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
@@ -2819,6 +2820,51 @@ public class LiveUpdatesBridgeTest {
               JSONException.class, () -> remote(event, "r43", "{\"title\":\"Gate code 4321\","));
       assertFalse(e.toString(), e.toString().contains("4321"));
     }
+  }
+
+  @Test
+  public void aMalformedRemotePayloadIsNotQuotedInTheError() {
+    for (String payload :
+        new String[] {
+          "Gate code 4321", "[\"Gate code 4321\"]", "\"Gate code 4321\"", "{\"title\":\"Gate code 4321\","
+        }) {
+      JSONException e =
+          assertThrows(
+              payload, JSONException.class, () -> LiveUpdatesBridge.handleRemotePayload(payload));
+      assertFalse(e.toString(), e.toString().contains("4321"));
+      assertNull(e.getCause());
+    }
+  }
+
+  /** Native code can pass any text; Dart passes JSON objects only. */
+  @Test
+  public void malformedContentIsNotQuotedInTheErrors() throws Exception {
+    long past = System.currentTimeMillis() - 1000;
+    long future = System.currentTimeMillis() + 3_600_000;
+    String id = LiveUpdatesBridge.startOrUpdate("trip", "{\"title\":\"A\"}");
+    LiveUpdatesBridge.schedule("later", "{\"title\":\"A\"}", future, false, 0);
+    for (String text :
+        new String[] {"Gate code 4321", "[\"Gate code 4321\"]", "{\"title\":\"Gate code 4321\","}) {
+      ThrowingRunnable[] calls = {
+        () -> LiveUpdatesBridge.start(text),
+        () -> LiveUpdatesBridge.startOrUpdate("trip", text),
+        () -> LiveUpdatesBridge.startOrUpdate("other", text),
+        () -> LiveUpdatesBridge.update(id, text),
+        () -> LiveUpdatesBridge.end(id, text, 0),
+        () -> LiveUpdatesBridge.schedule("other", text, future, false, 0),
+        () -> LiveUpdatesBridge.schedule("other", text, past, false, 0),
+        () -> LiveUpdatesBridge.reschedule("later", text, future),
+        () -> LiveUpdatesBridge.reschedule("later", text, past),
+      };
+      for (int i = 0; i < calls.length; i++) {
+        JSONException e = assertThrows("call " + i, JSONException.class, calls[i]);
+        assertFalse(i + ": " + e, e.toString().contains("4321"));
+        assertNull(e.getCause());
+      }
+    }
+    // Nothing changed.
+    assertEquals("A", shown(id).extras.getString(Notification.EXTRA_TITLE));
+    assertEquals(1, new org.json.JSONArray(LiveUpdatesBridge.scheduledJson()).length());
   }
 
   @Test

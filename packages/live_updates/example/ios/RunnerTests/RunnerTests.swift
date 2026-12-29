@@ -1584,6 +1584,25 @@ struct FailureReasonTests {
     #expect(LiveUpdatesBridge.reason(of: ActivityAuthorizationError.attributesTooLarge) == .other)
   }
 
+  /// The text of these errors reaches Dart, whose errors reach logs.
+  @Test func errorsAboutMalformedContentDoNotQuoteIt() throws {
+    for text in [
+      "Gate code 4321", #"["Gate code 4321"]"#, #"{"title":"Gate code 4321","#,
+      #"{"title":["Gate code 4321"]}"#, #"{"title":"A","endAt":{"Gate code 4321":1}}"#,
+    ] {
+      do {
+        _ = try Payload.decode(text)
+      } catch {
+        let bridged = LiveUpdatesBridge.bridged(error)
+        #expect(!bridged.localizedDescription.contains("4321"))
+        #expect(!"\(bridged.userInfo)".contains("4321"))
+      }
+    }
+    #expect(throws: (any Error).self) {
+      try Payload.decode("Gate code 4321")
+    }
+  }
+
   @Test func bridgedErrorsCarryTheReasonAsTheirCode() {
     let denied = LiveUpdatesBridge.bridged(ActivityAuthorizationError.denied)
     #expect(denied.domain == LiveUpdatesBridge.errorDomain)

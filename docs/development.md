@@ -284,7 +284,7 @@ not its text. Errors about images leave out the query of a URL.**
 | --- | --- |
 | Errors caught in Java and Dart | `LiveUpdatesLogTest.java`: `anErrorIsLoggedByTypeOnlyInReleaseBuilds`; `log_error_test.dart` |
 | Android: names of icons that fail the check are not logged | `LiveUpdatesLogTest.java`: `anIconNameThatFailsTheCheckIsNotLogged` |
-| Android: the error for a malformed remote payload does not quote it | `LiveUpdatesBridgeTest.java`: `malformedRemoteContentIsNotQuotedInTheError` |
+| The error for malformed content or a malformed remote payload does not quote it | `LiveUpdatesBridgeTest.java`: `malformedContentIsNotQuotedInTheErrors`, `malformedRemoteContentIsNotQuotedInTheError`, `aMalformedRemotePayloadIsNotQuotedInTheError`; `RunnerTests.swift`: `errorsAboutMalformedContentDoNotQuoteIt` |
 | Image downloads that fail or are redirected | `image_download_test.dart`: "leaves the query of a URL out of errors" and "a rejected redirect names the URL of the app and the reason, not the target" |
 | `toString` of push tokens, and of the handle of a schedule | `packages/live_updates_fcm/test/tokens_test.dart`: "toString does not reveal the token"; `schedule_test.dart`: "handles compare by key and time and keep the key out of logs" |
 

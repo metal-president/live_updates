@@ -36,6 +36,9 @@ final class LiveUpdate {
   /// are turned off for the app or for its channel
   /// ([LiveUpdateFailure.disabled]).
   ///
+  /// On iOS the system drops content over ActivityKit's 4 KB limit without an
+  /// error: this returns normally, and the old content and its buttons stay.
+  ///
   /// Calls to one update run in the order they are made, also when they are
   /// not awaited (see [LiveUpdates]).
   Future<void> update(LiveUpdateContent content) =>
@@ -52,6 +55,11 @@ final class LiveUpdate {
   /// removal is not reported as [LiveUpdateState.dismissed]. Below Android
   /// 8.0 the system cannot remove it later: there only [finalContent] stays,
   /// until the user dismisses it.
+  ///
+  /// On iOS the system drops a [finalContent] over ActivityKit's 4 KB limit
+  /// without an error: this returns normally, but the update does not end and
+  /// keeps its buttons. Keep [finalContent] small, or leave it out; calling
+  /// this again that way ends it.
   Future<void> end({LiveUpdateContent? finalContent, Duration? dismissAfter}) =>
       _CallOrder.current.run(
         _queue,
@@ -413,6 +421,10 @@ abstract final class LiveUpdates {
   /// as [start] does; on Android also when updating a running one while
   /// notifications are turned off for the app or for its channel (as
   /// [LiveUpdate.update]). See [LiveUpdateException.reason].
+  ///
+  /// On iOS the system drops content over ActivityKit's 4 KB limit without an
+  /// error when the live update is running: this returns normally, and the old
+  /// content and its buttons stay.
   ///
   /// [push] (see [start]) only applies when a new activity is started: an
   /// existing activity keeps the push setting it was started with.

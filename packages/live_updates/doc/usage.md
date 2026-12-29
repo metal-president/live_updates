@@ -601,10 +601,16 @@ On iOS:
 
 - the content of `update`, of `startOrUpdate` for a live update that is running,
   or of `end` (`finalContent`) is over ActivityKit's 4 KB limit: the system drops
-  it, and the call returns without an exception (seen on iOS 27). After such an
-  `end` the live update still runs, with its buttons.
-  Keep the content small, and let [`check()`](previews.md#check-content-in-tests)
-  report content that is likely too large.
+  it, and the call returns without an exception (seen on iOS 27). The live update
+  keeps its content and buttons, and still runs after such an `end`. So:
+  - set `requiresUnlock: true` from the start and in all content of that key,
+  - keep the content small, and let
+    [`check()`](previews.md#check-content-in-tests) report content that is likely
+    too large,
+  - keep `finalContent` small, or call `end` without it when it can be large (see
+    [iOS limits](platform-limits.md#ios-limits)), and
+  - when a press arrives, check the current state in your app or on your server
+    before you act on it.
 - your server or the system ended the live update: it keeps its last content with
   the buttons, and `end` with `finalContent` does not change it any more. Remove it
   with `LiveUpdates.remove`.

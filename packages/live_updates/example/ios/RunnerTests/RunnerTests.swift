@@ -706,6 +706,38 @@ struct PressRoutingTests {
     await activity.end(nil, dismissalPolicy: .immediate)
   }
 
+  /// The widget changes to the ended content by itself: it is no new content.
+  @Test func theEndedContentAtEndAtStopsNoButton() async throws {
+    guard #available(iOS 26.0, *) else { return }
+    try #require(ActivityAuthorizationInfo().areActivitiesEnabled)
+    // `endAt` comes from Dart as the stale date.
+    let endAt = Int(Date().timeIntervalSince1970) + 1
+    let activity = try LiveUpdatesBridge.request(
+      try Payload.decode(
+        #"{"title":"T","actions":[{"id":"a","title":"A"},"#
+          + #"{"id":"b","title":"B","requiresUnlock":true}],"#
+          + #""staleDate":\#(endAt),"endedContent":{"title":"E"}}"#), key: "ended-button")
+    try await Task.sleep(for: .seconds(2))
+    let staleDate = try #require(activity.content.staleDate)
+    try #require(staleDate <= Date())
+    try #require(activity.content.state.endedContent?.title == "E")
+    for current in [true, false] {
+      LiveUpdatesBridge.$hasCurrentWidgets.withValue(current) {
+        LiveUpdatesBridge.pendingActions = []
+        LiveUpdatesBridge.enqueueAction(activity.id, actionId: "a")
+        #expect(queued.count == 1)
+        // Earlier widget files send this only after the unlock.
+        LiveUpdatesBridge.enqueueAction(activity.id, actionId: "b")
+        #expect(queued.count == (current ? 1 : 2))
+        LiveUpdatesBridge.pendingActions = []
+        LiveUpdatesBridge.enqueueSecureAction(activity.id, actionId: "b")
+        #expect(queued.count == 1)
+      }
+    }
+    LiveUpdatesBridge.pendingActions = []
+    await activity.end(nil, dismissalPolicy: .immediate)
+  }
+
   @Test func theQueueIsKeptOutOfBackups() throws {
     let x = press("u", "x")
     LiveUpdatesBridge.pendingActions = [x]

@@ -934,6 +934,42 @@ public class LiveUpdatesOldButtonTest {
     }
   }
 
+  /** The change to the ended content at endAt is no new content: it stops no button. */
+  @Test
+  public void theEndedContentAtEndAtStopsNoButton() throws Exception {
+    shadowOf((KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE))
+        .setIsDeviceLocked(true);
+    String ends =
+        ",\"endAt\":"
+            + (System.currentTimeMillis() + 60_000) / 1000
+            + ",\"endedContent\":{\"title\":\"E\"}}";
+    for (String content : new String[] {PLAIN, LOCKED}) {
+      LiveUpdatesBridge.startOrUpdate(KEY, content.substring(0, content.length() - 1) + ends);
+      Notification.Action old = shown().actions[0];
+      JSONObject all = new JSONObject(LiveUpdatesStore.content(app, "ends"));
+      all.getJSONObject(KEY).put("at", System.currentTimeMillis() - 1);
+      LiveUpdatesStore.putContent(app, "ends", all.toString());
+      AlarmManager alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+      PendingIntent alarm = shadowOf(alarms).peekNextScheduledAlarm().operation;
+      new LiveUpdatesScheduleReceiver().onReceive(app, shadowOf(alarm).getSavedIntent());
+      assertEquals("E", shown().extras.getString(Notification.EXTRA_TITLE));
+      assertNull(shown().actions);
+      if (content.equals(PLAIN)) {
+        assertEquals(1, presses(old.actionIntent));
+      } else {
+        // It asks as it was drawn: the system starts an activity only after the unlock.
+        assertWorks(old.actionIntent);
+        assertTrue(
+            shadowOf(old.actionIntent).isActivityIntent()
+                || (android.os.Build.VERSION.SDK_INT >= 31 && old.isAuthenticationRequired()));
+      }
+      // Content that asks for the unlock stops it after the end too.
+      LiveUpdatesBridge.update(KEY, LOCKED);
+      if (content.equals(PLAIN)) assertStopped(old.actionIntent);
+      LiveUpdatesBridge.endAll(true);
+    }
+  }
+
   /** What is shown is the newer message without the button, so the one that asks is not applied. */
   @Test
   public void aMessageThatIsNeverAppliedStopsNoButton() throws Exception {

@@ -58,15 +58,27 @@ differently.
   timer and timer or stopwatch metrics from it, since they would keep
   running; an `end` sent by push shows what the server sends. Without
   `finalContent` it starts from the content as the app last received it,
-  which can be older than an update shown a moment ago: if you update by push,
-  or end a live update right after an `update`, pass `finalContent` to `end`.
+  which can be older than an update shown a moment ago, and buttons that only
+  the newer content has can stay: if you update by push, or end a live update
+  right after an `update`, pass a small `finalContent` to `end`.
 - **Size:** the attributes and the content together must stay under 4 KB,
   for local updates and push payloads alike. Long texts, many buttons and
   large `extra` maps count toward it. ([source][ios-activitykit]) `start`
   throws when they are larger. The system drops a larger update without an
   error (seen on iOS 27): `update`, `startOrUpdate` of a live update that is
   running, and `end` with such a `finalContent` return normally, and the Live
-  Activity keeps what it showed. After such an `end` it still runs.
+  Activity keeps what it showed. After such an `end`, a running one still runs,
+  also with `dismissAfter: Duration.zero`, while the plugin reports its push
+  token as gone. Call `end` again, without `finalContent` or with a smaller one.
+  To avoid this:
+  - Let [`check()`](previews.md#check-content-in-tests) report content that is
+    likely too large.
+  - Keep `finalContent` small, such as a title and a body. When it can still be
+    large, call `end` without it. What stays can then be older than the last
+    update, or keep its buttons, right after an `update` or a push (see
+    **After `end`** above).
+  - For buttons, see [When a button starts to ask for the
+    unlock](usage.md#when-a-button-starts-to-ask-for-the-unlock).
 - **Height:** the Lock Screen view is 84 to 160 points high
   ([source][ios-hig-specs]); the system may truncate taller content
   ([source][ios-activitykit]).

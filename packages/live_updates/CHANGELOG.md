@@ -42,13 +42,18 @@
   returned without an exception (one that fails, such as with the notification
   channel off, may stop the button too), and for a message on Android once its
   time is stored. On iOS this needs the new widget files, can take a moment
-  longer, and does not happen for content over ActivityKit's 4 KB limit, which
-  the system drops without an error. Older content can be
+  longer, and does not happen for content over ActivityKit's 4 KB limit (see
+  below). Older content can be
   the one applied last, for example with messages without
   `live_updates_timestamp`, and its buttons work as it says. So set
   `requiresUnlock` from the start and in all content of a key:
   [When a button starts to ask for the unlock](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/usage.md#when-a-button-starts-to-ask-for-the-unlock)
   tells more.
+- Docs: on iOS the system drops content over ActivityKit's 4 KB limit without an
+  error (seen on iOS 27). `start` throws, but `update`, and `startOrUpdate` or
+  `end` of a running live update, return normally and the Live Activity stays as
+  it was. How to avoid it, for example with `check()` and a small `finalContent`:
+  [Platform limits](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/platform-limits.md#ios-limits).
 - **Behavior change:** on Android, a button that an earlier version of the app
   showed does nothing while the device is locked, until the live update is
   posted again.

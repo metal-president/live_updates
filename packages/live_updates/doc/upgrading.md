@@ -8,6 +8,57 @@ file and replaces the plugin's own widget files with those of the new
 version. If you skip versions, apply each section from your current version
 upward, oldest first.
 
+## From 0.8.1 to 0.8.2
+
+- **iOS: run `create ios` again.** Run `dart run live_updates:create ios`, with
+  the options you used the first time (see
+  [Upgrading](ios-setup.md#upgrading) in the iOS setup), and release the app
+  with the new widget files, also if you made no other change. The widget
+  itself reads the content of a push and draws the Lock Screen, so without its
+  new files the problems that this version fixes are not fixed on iOS:
+  - Buttons whose `requiresUnlock` or `opensApp` is not a boolean, and buttons
+    with the same `id` as one that asks for the unlock or opens the app, ask
+    for the unlock. Until then the app ignores their presses and logs why,
+    also with the text `"true"` for `requiresUnlock`. Widget files made with
+    live_updates 0.0.1 or 0.0.2 never ask for the unlock, not even for `true`,
+    and the app cannot tell: only the new files help.
+  - A locked device that hides private content shows the title of
+    `publicContent`, and no other text, once the update shows its
+    `endedContent`. Until then the app sends that title in place of its own
+    `endedContent`, also for an unlocked device. A server's push still shows
+    its `endedContent` on a locked device, until the app ends the live update:
+    if it is private, leave it out until your users have the new widget files.
+    So does what your app sent or scheduled before it was updated: with the
+    earlier widget files, update the live updates that are shown and schedule
+    the planned ones again at the first start.
+
+  Until then `LiveUpdates.diagnose()` warns that the widget files are older
+  than the plugin. If you set up the widget in Xcode by hand, also set
+  `LiveUpdatesTemplateVersion` in its `Info.plist` to 10. Your layout file
+  needs no change. If it has Lock Screen views of your own, check that they
+  show `LiveUpdatesPublicLockScreen` while
+  `state.liveUpdatesShowsPublic(redactionReasons)` is true (see [iOS
+  notes](custom-layouts.md#ios-notes)): that now covers `endedContent` too.
+- **Servers that send `requiresUnlock` or `opensApp`:** send a JSON boolean,
+  or leave the key out. `0`, `""`, `"no"` and `"false"` turned these flags off
+  before and ask for the unlock now, and an `opensApp` such as `1` or `"yes"`
+  does not open the app. `"true"` as text still counts as `true`, and `null` as
+  an absent key.
+- **Servers that send `androidLockScreenVisibility`:** send `"private"` or
+  `"secret"`, or leave the key out. `"public"` still counts as `"private"`.
+  Any other value now hides the notification on a secure lock screen.
+- **Buttons with the same `id`:** give each button of a content its own.
+  When one of them asks for the unlock or opens the app, the others ask for the
+  unlock now. On Android, a button whose `id` (or whose `live_updates_id`) has
+  half of a surrogate pair alone, such as an emoji cut in two, is left out.
+- **Android: buttons on a locked device.** A notification that the app posted
+  before the update keeps its old buttons, which may not ask for the unlock
+  although they should. While the device is locked, the app ignores them and
+  logs that. They work again once the live update changes, or once the device
+  is unlocked; a press right after the unlock can still be ignored. A
+  misspelled `androidLockScreenVisibility` hides such a notification only once
+  the live update gets new content.
+
 ## From 0.8.0 to 0.8.1
 
 - **iOS: buttons in the expanded Dynamic Island with a large text size.**

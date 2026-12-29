@@ -90,6 +90,10 @@ differently.
   show the Lock Screen view as a banner for updates with an alert. Buttons do
   nothing in CarPlay, so make sure the content works without them.
   ([source][ios-hig])
+- **Buttons that require unlocking:** for `requiresUnlock`, iOS asks for
+  Face ID or the passcode on a locked iPhone. An Apple Watch or another device
+  of the user on which they are already authenticated counts too: a press there
+  can run while the iPhone is locked ([source][ios-authentication]).
 
 ## Android limits
 
@@ -168,7 +172,15 @@ differently.
   earlier the button starts an activity of the plugin instead, which shows
   nothing and only passes the press on: the system asks for the unlock
   before it starts an activity, and closes the notification shade
-  (`handleRemoteViewClick` in [Android 11][android-11-action-click]).
+  (`handleRemoteViewClick` in [Android 11][android-11-action-click]). The
+  system asks when the user presses the button in its own notification. An app
+  that the user gave notification access gets the notifications
+  ([source][android-notification-listener]) with the intents of their buttons
+  ([source][android-action-intent]) and can send them itself. On Android 12
+  and 16, such a press reached the app on a locked device without the unlock.
+  On Android 11 it did not: the system did not start the activity for that app.
+  (All tried on an emulator.) For an action that must never run on a locked
+  device, use `opensApp` and ask in your app.
 - **Duration:** on Android 8.0 and later, a live update is removed 8 hours
   after it started by default, as on iOS, even if the app is not running; later updates do not
   reset it (`AndroidLiveUpdateOptions.maxDuration`; `null` for no limit).
@@ -208,9 +220,12 @@ differently.
 [android-action-authentication]: https://developer.android.com/reference/android/app/Notification.Action.Builder#setAuthenticationRequired(boolean)
 [android-16-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/app/Notification.java
 [android-15-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/core/java/android/app/Notification.java
+[android-notification-listener]: https://developer.android.com/reference/android/service/notification/NotificationListenerService
+[android-action-intent]: https://developer.android.com/reference/android/app/Notification.Action#actionIntent
 [android-11-action-click]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarRemoteInputCallback.java
 [android-11-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/core/java/android/app/Notification.java
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
+[ios-authentication]: https://developer.apple.com/documentation/appintents/intentauthenticationpolicy/requiresauthentication
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications
 [android-live-update]: https://developer.android.com/develop/ui/views/notifications/live-update

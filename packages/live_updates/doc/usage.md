@@ -456,7 +456,8 @@ Where a press is delivered:
 - `LiveUpdate.actions` receives only that update's presses; presses of other
   updates go to `onAction` or the background handler.
 - Give each button of a content its own `id`, which must not be empty:
-  `check()` reports buttons with the same id.
+  `check()` reports buttons with the same id. When one of them asks for the
+  unlock or opens the app, the others ask for the unlock too.
 - Presses reach the listeners of one Flutter engine. Inside the background
   handler, `onAction` and `LiveUpdate.actions` get no presses (debug builds
   say so), so code the handler shares with the app does not take the
@@ -489,7 +490,14 @@ Where a press is delivered:
   order: iOS asks for Face ID or the passcode first, and Android asks the
   user to unlock. On Android 11 and earlier the notification shade closes
   when such a button is pressed (see
-  [Android limits](platform-limits.md#android-limits)).
+  [Android limits](platform-limits.md#android-limits)). In a push, send a JSON
+  boolean: any other value except `null` asks for the unlock too.
+  - On iOS, a press on another device on which the user is authenticated, such
+    as an Apple Watch, counts too (see
+    [iOS limits](platform-limits.md#ios-limits)).
+  - On Android 12 and later (tried on Android 12 and 16), an app that the user
+    gave notification access can send the press without the unlock (see
+    [Android limits](platform-limits.md#android-limits)).
 - On iOS 16.2 to 16.x no buttons are shown: they use App Intents in Live
   Activities, which need iOS 17 ([source][ios-button-intent]). A tap on the
   activity still opens the app with its `route`.
@@ -623,7 +631,10 @@ The library never hides content on its own; the person's settings decide:
 The public version keeps the icon, the colors, the tap route and, unless you
 pass `keepProgress: false` or `keepTimer: false`, the progress and the
 timer. Images, buttons, metrics, steps, the journey, `extra` values and
-Android's `shortCriticalText` are left out.
+Android's `shortCriticalText` are left out. An `endedContent` is hidden too:
+from `endAt` on, iOS then shows the title of `publicContent` and no other text,
+and Android shows only basic information. Icons are never hidden, also the one
+of `endedContent`.
 
 To always hide the whole notification on a secure Android lock screen,
 whatever the person's setting, use
@@ -643,7 +654,8 @@ In remote payloads, put `publicContent` in the content (`content-state` on
 iOS, `live_updates_content` on Android). It is an object with `title`,
 optional `body`, and `keepProgress` / `keepTimer`, which default to `true`.
 For Android, add `"androidLockScreenVisibility": "secret"` to the content.
-
+A misspelled value hides the notification too (see
+[Push payload format](push-format.md)).
 
 ## Scheduling
 

@@ -108,7 +108,10 @@ class LiveUpdatePreview extends StatelessWidget {
   /// Whether to show the device locked, with the user hiding sensitive
   /// content on the lock screen. [LiveUpdateContent.publicContent] is then
   /// shown when the content has one. Without it, Android shows only
-  /// "Contents hidden" and iOS the full content. With
+  /// "Contents hidden" and iOS the full content. In place of the
+  /// [LiveUpdateContent.endedContent] of an update that is [stale], Android
+  /// always shows "Contents hidden", and iOS shows the title of the public
+  /// content when there is one. With
   /// [AndroidLockScreenVisibility.secret] Android shows nothing on a secure
   /// lock screen, whatever the user's setting.
   final bool hideSensitiveContent;

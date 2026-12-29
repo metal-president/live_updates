@@ -64,7 +64,10 @@ platform ignores the keys it does not use. iOS
 requires `title` (a string), or the activity rejects the content; it leaves
 out any other value of the wrong type, such as a number for `body` (which
 Android shows as text) or an `extra` value that is not a string (skipped on
-both platforms).
+both platforms). Only the keys that protect something on a locked device,
+such as `requiresUnlock` and `publicContent`, are not left out then, but
+count as the value that protects more, on both platforms (see
+[Push payload format](../packages/live_updates/doc/push-format.md)).
 
 Ending at a time: on Android, the update becomes stale at `endAt` and
 shows `endedContent` if it is set; `"removeAtEnd": true` removes it then
@@ -95,8 +98,9 @@ to the platform default (see [Icons](../packages/live_updates/doc/usage.md#icons
 | `actions[].icon`, `actions[].iosIcon`, `actions[].androidIcon` | `LiveUpdateAction.icon`, `iosIcon`, `androidIcon` | as named |
 
 Each action also has `id`, `title` and optionally `opensApp` and
-`requiresUnlock` (booleans; `"true"` as text also counts, and any other
-value is `false`).
+`requiresUnlock`. Send booleans, or leave the key out (`null` is the same). Any
+other value, also `"false"` as text, asks for the unlock, and as `opensApp`
+does not open the app. Only `"true"` as text counts as `true`.
 
 ```json
 {

@@ -853,7 +853,8 @@ final class LiveUpdateActionEvent {
 
   /// [LiveUpdate.key] of the update the button belongs to, as the platform
   /// knew it when the button was pressed, or `null` for an update started
-  /// without a key.
+  /// without a key. On Android it can also be `null` once the update ended;
+  /// [updateId] is the key then.
   final String? key;
 
   /// When the button was pressed.

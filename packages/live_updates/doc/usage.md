@@ -528,18 +528,48 @@ New content is applied:
 
 - **By your app:** once `startOrUpdate`, `update` or `end` returned without an
   exception. Until then the old button may still work, also while the call
-  prepares images, which takes up to about 8 seconds. (A call that fails after
-  that, for example because the notification channel is off, may have stopped it
-  already.)
+  prepares images, which takes up to about 8 seconds. On iOS it can take a moment
+  longer, until the system took the content over, and the system drops content
+  that is too large without telling (see [Older content that is applied
+  last](#older-content-that-is-applied-last)). (On Android, a call that fails
+  after the images are ready, for example because the notification channel is off,
+  may have stopped the button already.)
 - **By a message on Android:** once the plugin stored its
   `live_updates_timestamp`, just before it shows the content (without one:
   once `handleRemotePayload` returned). The old button stops even when the
   content cannot be shown.
 - **By a push on iOS:** once the system shows its content.
 
-A button that the new content no longer has is not stopped on Android: a press
-of it, on a screen that still shows it, counts as that button was drawn. iOS
-ignores such a press.
+New content can also no longer have the button at all. iOS ignores a press of
+such a button (one with `opensApp` still opens the app). Android does not, on a
+screen that still shows the button, also after the end of the live update. There
+the press counts as the button was drawn:
+
+- **drawn without the unlock:** it still works without the unlock. It does
+  nothing once any content applied since asks for the unlock for that button,
+  opens the app with it, or has another button with the same `id` that does.
+- **drawn with `requiresUnlock` or `opensApp`:** it still asks for the unlock, or
+  opens the app.
+
+The change to `endedContent` at `endAt` stops no button, also on iOS.
+
+On Android, a message that is dropped because a newer one or a later change was
+applied (see [Remote updates](remote-updates.md#android)) stops no button. When
+two `update` messages arrive before their `start`, only the newer one is
+applied. The other one does not stop the button that the `start` shows.
+
+The screen can show an earlier notification for longer than a moment: Android
+limits how often a notification can be updated, and can drop updates that come
+too fast, such as many in less than a second ([source][android-update-limit]).
+The earlier notification then stays until a later update is shown or it is
+removed. The plugin does not post the dropped one again. So for an action with
+consequences:
+
+- set `requiresUnlock: true` from the start and in all content of that key, and
+- when a press arrives, check the current state in your app or on your server
+  before you act on it, such as whether the order can still be cancelled. On
+  Android, `event.key` can be `null` once the live update ended;
+  `event.updateId` is that key, when the update had one.
 
 #### Older content that is applied last
 
@@ -566,6 +596,18 @@ happens, or the older content just stays, in these cases. On both platforms:
 - a server sends times (`live_updates_timestamp`, on iOS `timestamp`) that do not
   match the order of its messages, such as two servers whose clocks differ: the
   message with the latest time wins.
+
+On iOS:
+
+- the content of `update`, of `startOrUpdate` for a live update that is running,
+  or of `end` (`finalContent`) is over ActivityKit's 4 KB limit: the system drops
+  it, and the call returns without an exception (seen on iOS 27). After such an
+  `end` the live update still runs, with its buttons.
+  Keep the content small, and let [`check()`](previews.md#check-content-in-tests)
+  report content that is likely too large.
+- your server or the system ended the live update: it keeps its last content with
+  the buttons, and `end` with `finalContent` does not change it any more. Remove it
+  with `LiveUpdates.remove`.
 
 On Android (see [Remote updates](remote-updates.md#android)):
 
@@ -643,8 +685,11 @@ import 'package:live_updates/live_updates.dart';
 @pragma('vm:entry-point')
 Future<void> onBackgroundAction(LiveUpdateActionEvent event) async {
   if (event.actionId == 'cancel') {
-    // The key of the update, such as your order id (null without a key).
-    await api.cancelOrder(event.key, idempotencyKey: event.id);
+    // The key of the update, such as your order id. On Android, event.key can
+    // be null once the update ended, and event.updateId is the key then. The
+    // server checks whether the order can still be cancelled.
+    final orderId = event.key ?? event.updateId;
+    await api.cancelOrder(orderId, idempotencyKey: event.id);
     final updates = await LiveUpdates.active();
     await updates
         .where((u) => u.id == event.updateId)
@@ -960,6 +1005,7 @@ await LiveUpdates.startOrUpdate(
 [ios-stale-date]: https://developer.apple.com/documentation/activitykit/activitycontent/staledate
 [android-alarms]: https://developer.android.com/develop/background-work/services/alarms
 [android-channels]: https://developer.android.com/develop/ui/compose/notifications/channels
+[android-update-limit]: https://developer.android.com/develop/ui/compose/notifications/create-notification#Updating
 [android-timeout-after]: https://developer.android.com/reference/android/app/Notification.Builder#setTimeoutAfter(long)
 [android-chronometer]: https://developer.android.com/reference/android/app/Notification.Builder#setUsesChronometer(boolean)
 [ios-progress-timer]: https://developer.apple.com/documentation/swiftui/progressview/init(timerinterval:countsdown:label:currentvaluelabel:)

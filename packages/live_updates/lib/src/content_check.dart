@@ -71,7 +71,8 @@ enum LiveUpdateIssueCode {
   progressOutOfRange,
 
   /// iOS: the content likely exceeds ActivityKit's 4 KB limit, so starting
-  /// or updating the Live Activity fails.
+  /// the Live Activity fails, and the system drops an update, or an end with
+  /// such content, without an error.
   payloadTooLarge,
 
   /// A [LiveUpdateImage.maxDimension] that is not positive: the call throws.

@@ -9,6 +9,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.AlarmManager;
 import android.app.Application;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -17,11 +18,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.os.Build;
+import android.os.Looper;
 import android.service.notification.StatusBarNotification;
 import java.io.File;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -48,6 +51,9 @@ public class LiveUpdatesOldButtonTest {
   private static final String KEY = "order";
   private static final String PLAIN = "{\"title\":\"A\",\"actions\":[{\"id\":\"a\",\"title\":\"A\"}]}";
   private static final String LOCKED = locked("");
+  private static final String GONE = "{\"title\":\"C\"}";
+  private static final String OTHER =
+      "{\"title\":\"C\",\"actions\":[{\"id\":\"b\",\"title\":\"B\"}]}";
 
   /** Content that needs the unlock for the button, with {@code more} keys. */
   private static String locked(String more) {
@@ -834,5 +840,132 @@ public class LiveUpdatesOldButtonTest {
     PendingIntent now = shown().actions[0].actionIntent;
     assertWorks(now);
     assertStopped(old);
+  }
+
+  /**
+   * Content that asks for the unlock came in between, and what is applied last does not have the
+   * button at all.
+   */
+  @Test
+  public void aButtonThatIsGoneStaysStopped() throws Exception {
+    String opens = "{\"title\":\"B\",\"actions\":[{\"id\":\"a\",\"title\":\"A\",\"opensApp\":true}]}";
+    String shared =
+        "{\"title\":\"B\",\"actions\":[{\"id\":\"a\",\"title\":\"A\"},"
+            + "{\"id\":\"a\",\"title\":\"C\",\"requiresUnlock\":true}]}";
+    long sent = 100;
+    for (String second : new String[] {LOCKED, opens, shared}) {
+      for (String how : new String[] {"app", "push", "restart", "end", "pushed end"}) {
+        LiveUpdatesBridge.endAll(true);
+        PendingIntent old = drawn();
+        if (how.startsWith("push")) {
+          push("update", second, sent++);
+        } else {
+          LiveUpdatesBridge.update(KEY, second);
+        }
+        if (how.equals("restart")) {
+          restart();
+          setUp();
+        }
+        switch (how) {
+          case "push":
+            push("update", GONE, sent++);
+            break;
+          case "pushed end":
+            push("end", GONE, sent++);
+            break;
+          case "end":
+            LiveUpdatesBridge.end(KEY, GONE, 60);
+            break;
+          default:
+            LiveUpdatesBridge.update(KEY, GONE);
+        }
+        assertNull(how, shown().actions);
+        assertStopped(how + " " + second, old);
+      }
+      // The same when another button takes its place.
+      LiveUpdatesBridge.endAll(true);
+      PendingIntent old = drawn();
+      LiveUpdatesBridge.update(KEY, second);
+      LiveUpdatesBridge.update(KEY, OTHER);
+      assertEquals(1, shown().actions.length);
+      assertStopped(second, old);
+    }
+  }
+
+  /**
+   * No content since it was drawn asks for the unlock for it: the press counts as the button was
+   * drawn, as on a screen that shows the new content a moment later.
+   */
+  @Test
+  public void aButtonThatIsGoneWorksWhenNothingAskedForTheUnlockSince() throws Exception {
+    shadowOf((KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE))
+        .setIsDeviceLocked(true);
+    PendingIntent old = drawn();
+    LiveUpdatesBridge.update(KEY, GONE);
+    assertNull(shown().actions);
+    assertEquals(1, presses(old));
+
+    // Nor does it matter what the content before it said.
+    LiveUpdatesBridge.update(KEY, LOCKED);
+    assertStopped(old);
+    LiveUpdatesBridge.update(KEY, PLAIN);
+    PendingIntent later = shown().actions[0].actionIntent;
+    LiveUpdatesBridge.update(KEY, GONE);
+    assertEquals(1, presses(later));
+    // Nor that the live update ended.
+    LiveUpdatesBridge.end(KEY, null, 0);
+    assertNull(shown());
+    assertEquals(1, presses(later));
+  }
+
+  @Test
+  public void aButtonThatIsGoneStillAsksForTheUnlockItWasDrawnWith() throws Exception {
+    String opens = "{\"title\":\"B\",\"actions\":[{\"id\":\"a\",\"title\":\"A\",\"opensApp\":true}]}";
+    for (String content : new String[] {LOCKED, opens}) {
+      LiveUpdatesBridge.startOrUpdate(KEY, content);
+      Notification.Action old = shown().actions[0];
+      LiveUpdatesBridge.update(KEY, content);
+      LiveUpdatesBridge.update(KEY, GONE);
+      assertWorks(old.actionIntent);
+      // The system starts an activity only after the unlock.
+      assertTrue(
+          shadowOf(old.actionIntent).isActivityIntent()
+              || (android.os.Build.VERSION.SDK_INT >= 31 && old.isAuthenticationRequired()));
+    }
+  }
+
+  /** What is shown is the newer message without the button, so the one that asks is not applied. */
+  @Test
+  public void aMessageThatIsNeverAppliedStopsNoButton() throws Exception {
+    push("start", PLAIN, 100L);
+    PendingIntent old = shown().actions[0].actionIntent;
+    push("update", GONE, 200L);
+    push("update", LOCKED, 150L);
+    assertNull(shown().actions);
+    assertEquals(1, presses(old));
+    LiveUpdatesBridge.endAll(true);
+
+    // Both updates wait for their start. Only the newer one is kept.
+    push("update", LOCKED, 1150L);
+    push("update", GONE, 1200L);
+    Screen.posted.clear();
+    push("start", PLAIN, 1100L);
+    assertEquals("a", actionsOf(Screen.posted.get(0)));
+    assertNull(shown().actions);
+    assertEquals(1, presses(Screen.posted.get(0).actions[0].actionIntent));
+  }
+
+  private static String actionsOf(Notification n) {
+    return n.actions == null ? "" : String.valueOf(n.actions[0].title).toLowerCase(Locale.ROOT);
+  }
+
+  /** How many presses arrive from a press of {@code button}. */
+  private int presses(PendingIntent button) throws Exception {
+    button.send();
+    // Only here, whether or not Robolectric delivers it to the receiver in the manifest too.
+    shadowOf(Looper.getMainLooper()).idle();
+    LiveUpdatesBridge.takeQueuedActions();
+    new LiveUpdatesActionReceiver().onReceive(app, shadowOf(button).getSavedIntent());
+    return LiveUpdatesBridge.takeQueuedActions().length;
   }
 }

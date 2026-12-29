@@ -58,11 +58,15 @@ differently.
   timer and timer or stopwatch metrics from it, since they would keep
   running; an `end` sent by push shows what the server sends. Without
   `finalContent` it starts from the content as the app last received it,
-  which can be older than a push update shown a moment ago: if you update
-  by push, pass `finalContent` to `end`.
+  which can be older than an update shown a moment ago: if you update by push,
+  or end a live update right after an `update`, pass `finalContent` to `end`.
 - **Size:** the attributes and the content together must stay under 4 KB,
   for local updates and push payloads alike. Long texts, many buttons and
-  large `extra` maps count toward it. ([source][ios-activitykit])
+  large `extra` maps count toward it. ([source][ios-activitykit]) `start`
+  throws when they are larger. The system drops a larger update without an
+  error (seen on iOS 27): `update`, `startOrUpdate` of a live update that is
+  running, and `end` with such a `finalContent` return normally, and the Live
+  Activity keeps what it showed. After such an `end` it still runs.
 - **Height:** the Lock Screen view is 84 to 160 points high
   ([source][ios-hig-specs]); the system may truncate taller content
   ([source][ios-activitykit]).
@@ -136,6 +140,9 @@ differently.
   removes it at once. Below Android 8.0 the system cannot remove a
   notification later, so only `finalContent` stays there, until the user
   dismisses it ([source][android-timeout-after]).
+- **Frequent updates:** Android can drop updates that come too fast, such as
+  many in less than a second ([source][android-update-limit]). The notification
+  then keeps what it showed until a later update is shown.
 - **Channel name:** the first live update on a channel creates it, named
   `AndroidLiveUpdateOptions.channelName` ("Live updates" when it is not
   given). Pass the name in the user's language: when a later `start`,
@@ -212,6 +219,7 @@ differently.
   and versions.
 
 [ios-activitykit]: https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities
+[android-update-limit]: https://developer.android.com/develop/ui/compose/notifications/create-notification#Updating
 [android-alarms]: https://developer.android.com/develop/background-work/services/alarms
 [android-14-exact-alarms]: https://developer.android.com/about/versions/14/changes/schedule-exact-alarms
 [android-channels]: https://developer.android.com/develop/ui/compose/notifications/channels

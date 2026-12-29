@@ -663,6 +663,49 @@ struct PressRoutingTests {
     }
   }
 
+  /// The screen can show a button for a moment after the content changed.
+  @Test func aPressOfAButtonThatIsGoneIsIgnored() async throws {
+    guard #available(iOS 26.0, *) else { return }
+    try #require(ActivityAuthorizationInfo().areActivitiesEnabled)
+    func content(_ buttons: String) throws -> ActivityContent<LiveUpdatesAttributes.ContentState> {
+      try Payload.decode(#"{"title":"T","actions":[\#(buttons)]}"#).content
+    }
+    let plain = #"{"id":"a","title":"A"}"#
+    let locked = #"{"id":"a","title":"A","requiresUnlock":true}"#
+    let other = #"{"id":"b","title":"B"}"#
+    let activity = try LiveUpdatesBridge.request(
+      try Payload.decode(#"{"title":"T","actions":[\#(plain)]}"#), key: "gone-button")
+    // The content can still be the one before for a moment after an update.
+    func update(_ buttons: String) async throws {
+      let new = try content(buttons)
+      await activity.update(new)
+      for _ in 0..<200 where activity.content.state.actions != new.state.actions {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try #require(activity.content.state.actions == new.state.actions)
+    }
+    LiveUpdatesBridge.pendingActions = []
+    for current in [true, false] {
+      try await LiveUpdatesBridge.$hasCurrentWidgets.withValue(current) {
+        for before in [plain, locked] {
+          try await update(plain)
+          LiveUpdatesBridge.enqueueAction(activity.id, actionId: "a")
+          #expect(queued.count == 1)
+          LiveUpdatesBridge.pendingActions = []
+          try await update(before)
+          for last in ["", other] {
+            try await update(last)
+            LiveUpdatesBridge.enqueueAction(activity.id, actionId: "a")
+            LiveUpdatesBridge.enqueueSecureAction(activity.id, actionId: "a")
+            #expect(queued.isEmpty)
+          }
+        }
+      }
+    }
+    LiveUpdatesBridge.pendingActions = []
+    await activity.end(nil, dismissalPolicy: .immediate)
+  }
+
   @Test func theQueueIsKeptOutOfBackups() throws {
     let x = press("u", "x")
     LiveUpdatesBridge.pendingActions = [x]

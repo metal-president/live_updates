@@ -173,17 +173,176 @@ struct ContentStateDecodingTests {
     // One bad action or extra value does not take the others with it.
     #expect(state.actions.map(\.id) == ["a"])
     #expect(state.extra == ["seat": "12A"])
-    // A flag of the wrong type keeps the button and counts as false, as on
-    // Android; "true" as text counts.
+    // A flag of the wrong type keeps the button, does not open the app and
+    // asks for the unlock, as on Android. "true" as text is true.
     let flags = try decode(
       #"{"title":"T","actions":[{"id":"a","title":"A","opensApp":"yes","requiresUnlock":1},"#
         + #"{"id":"b","title":"B","opensApp":"TRUE","requiresUnlock":"false"},"#
         + #"{"id":"c","title":"C","requiresUnlock":null},{"id":"d","title":"D","requiresUnlock":"True"}]}"#)
     #expect(flags.actions.map(\.opensApp) == [false, true, false, false])
-    #expect(flags.actions.map(\.requiresUnlock) == [false, false, false, true])
+    #expect(flags.actions.map(\.requiresUnlock) == [true, true, false, true])
+    #expect(flags.actions.map(\.flagsReadable) == [false, false, true, false])
     let notLists = try decode(#"{"title":"T","actions":"none","extra":["x"]}"#)
     #expect(notLists.actions.isEmpty)
     #expect(notLists.extra.isEmpty)
+  }
+
+  @Test(arguments: [
+    "true", #""true""#, #""TRUE""#, "1", "0", "1.5", #""1""#, #""0""#, #""yes""#, #""no""#,
+    "\"\"", #"" false""#, "{}", "[]", "[false]",
+    // Only a boolean turns it off: nothing that looks like one does.
+    #""false""#, #""False""#, #""fal\u017Fe""#,
+  ])
+  func aRequiresUnlockThatIsNotABooleanAsksForTheUnlock(_ value: String) throws {
+    let state = try decode(
+      #"{"title":"T","actions":[{"id":"a","title":"A","requiresUnlock":\#(value)}]}"#)
+    #expect(state.actions.map(\.requiresUnlock) == [true])
+  }
+
+  @Test(arguments: ["1", "0", #""1""#, #""yes""#, #""false""#, "{}", "[true]"])
+  func anOpensAppThatIsNotABooleanAsksForTheUnlockAndDoesNotOpenTheApp(_ value: String) throws {
+    for unlock in ["", #","requiresUnlock":false"#] {
+      let state = try decode(
+        #"{"title":"T","actions":[{"id":"a","title":"A","opensApp":\#(value)\#(unlock)}]}"#)
+      #expect(state.actions.map(\.opensApp) == [false])
+      #expect(state.actions.map(\.requiresUnlock) == [true])
+      #expect(state.actions.map(\.flagsReadable) == [false])
+    }
+  }
+
+  @Test(arguments: [#""requiresUnlock":true"#, #""opensApp":1"#, #""opensApp":true"#])
+  func buttonsWithTheSameIdAllAskForTheUnlockWhenOneDoes(_ flag: String) throws {
+    // The app could not tell which of them was pressed.
+    let state = try decode(
+      #"{"title":"T","actions":[{"id":"a","title":"A"},{"id":"b","title":"B"},"#
+        + #"{"id":"a","title":"C",\#(flag)}]}"#)
+    // The system asks for it itself before a button opens the app.
+    #expect(state.actions.map { $0.requiresUnlock || $0.opensApp } == [true, false, true])
+    #expect(state.actions.map(\.requiresUnlock) == [true, false, !state.actions[2].opensApp])
+  }
+
+  @Test(arguments: [
+    #"{"id":"1","requiresUnlock":true}"#, #"{"id":"1","title":5,"requiresUnlock":"no"}"#,
+    #"{"id":"1","opensApp":true}"#,
+  ])
+  func aButtonThatIsLeftOutStillCountsForTheOthersWithItsId(_ other: String) throws {
+    let state = try decode(
+      #"{"title":"T","actions":[{"id":"1","title":"A"},{"id":"b","title":"B"},\#(other)]}"#)
+    #expect(state.actions.map(\.id) == ["1", "b"])
+    #expect(state.actions.map(\.requiresUnlock) == [true, false])
+    // Earlier widget files leave it out too, and draw the first without it.
+    for current in [true, false] {
+      #expect(
+        !LiveUpdatesBridge.mayRunWithoutUnlock([state.actions[0]], currentWidgets: current))
+      #expect(LiveUpdatesBridge.mayRunWithoutUnlock([state.actions[1]], currentWidgets: current))
+    }
+  }
+
+  @Test(arguments: ["1", "1.5", "1e3", "true", "12345678901234567890123", "[1]", "{}"])
+  func aButtonThatIsLeftOutForAnIdThatIsNotTextCountsForAll(_ id: String) throws {
+    let state = try decode(
+      #"{"title":"T","actions":[{"id":"1","title":"A"},{"id":"o","title":"O","opensApp":true},"#
+        + #"{"id":\#(id),"title":"C","requiresUnlock":true}]}"#)
+    #expect(state.actions.map(\.id) == ["1", "o"])
+    #expect(state.actions.map(\.requiresUnlock) == [true, false])
+    #expect(state.actions.map(\.opensApp) == [false, true])
+    for current in [true, false] {
+      #expect(
+        !LiveUpdatesBridge.mayRunWithoutUnlock([state.actions[0]], currentWidgets: current))
+    }
+  }
+
+  @Test func aButtonThatIsLeftOutWithoutTheUnlockOrAnIdChangesNothing() throws {
+    let state = try decode(
+      #"{"title":"T","actions":[{"id":"1","title":"A"},{"id":"1"},{"id":1,"title":"B"},7,"#
+        + #"{"title":"C","requiresUnlock":true},{"id":null,"title":"D","opensApp":true}]}"#)
+    #expect(state.actions.map(\.requiresUnlock) == [false])
+    #expect(LiveUpdatesBridge.mayRunWithoutUnlock(state.actions, currentWidgets: false))
+  }
+
+  @Test func aButtonKeepsItsFlagsWhenEncoded() throws {
+    // The app encodes what the widget decodes.
+    let actions = try decode(
+      #"{"title":"T","actions":[{"id":"a","title":"A","opensApp":1},"#
+        + #"{"id":"b","title":"B","opensApp":true,"icon":{"native":"pin"}},{"id":"c","title":"C"}]}"#
+    ).actions
+    let again = try JSONDecoder().decode(
+      [LiveUpdatesAction].self, from: try JSONEncoder().encode(actions))
+    #expect(again.map(\.id) == ["a", "b", "c"])
+    #expect(again.map(\.opensApp) == [false, true, false])
+    #expect(again.map(\.requiresUnlock) == [true, false, false])
+    #expect(again.map(\.flagsReadable) == [true, true, true])
+    #expect(again[1].icon == LiveUpdatesIcon(native: "pin"))
+  }
+
+  @Test func aPressWithoutTheUnlockRunsOnlyWhenNoButtonOfItsIdAsksForIt() throws {
+    func mayRun(_ buttons: String..., currentWidgets: Bool) throws -> Bool {
+      let json = #"{"title":"T","actions":[\#(buttons.joined(separator: ","))]}"#
+      return LiveUpdatesBridge.mayRunWithoutUnlock(
+        try decode(json).actions, currentWidgets: currentWidgets)
+    }
+    let plain = #"{"id":"a","title":"A"}"#
+    let locked = #"{"id":"a","title":"A","requiresUnlock":true}"#
+    let unreadable = #"{"id":"a","title":"A","requiresUnlock":1}"#
+    // A press after the unlock comes through the other method. So one of a
+    // button that asks for it was drawn by an earlier widget.
+    #expect(try mayRun(plain, currentWidgets: true))
+    #expect(try !mayRun(locked, currentWidgets: true))
+    #expect(try !mayRun(unreadable, currentWidgets: true))
+    #expect(try !mayRun(plain, unreadable, currentWidgets: true))
+    // Earlier widgets have one method for both, and draw the button without
+    // the unlock when they cannot read its flags.
+    #expect(try mayRun(plain, currentWidgets: false))
+    #expect(try mayRun(locked, currentWidgets: false))
+    #expect(try !mayRun(unreadable, currentWidgets: false))
+    #expect(try !mayRun(plain, unreadable, currentWidgets: false))
+    // Nor does anything tell which of several buttons with the same id was
+    // pressed: they draw each with its own flags.
+    #expect(try !mayRun(plain, locked, currentWidgets: false))
+    #expect(try !mayRun(locked, plain, currentWidgets: false))
+    #expect(try !mayRun(locked, locked, currentWidgets: false))
+    #expect(try mayRun(plain, plain, currentWidgets: false))
+    // Files before 0.7.4 reject the content for one as text. The widget may
+    // still show what came before.
+    let text = #"{"id":"a","title":"A","requiresUnlock":"true"}"#
+    #expect(try !mayRun(text, currentWidgets: false))
+    #expect(try !mayRun(text, currentWidgets: true))
+    let opening = #"{"id":"a","title":"A","opensApp":true}"#
+    for current in [true, false] {
+      // A link in all widget files: this press is of an earlier drawing.
+      #expect(try !mayRun(opening, currentWidgets: current))
+      #expect(try !mayRun(plain, opening, currentWidgets: current))
+      #expect(try !mayRun(opening, plain, currentWidgets: current))
+    }
+  }
+
+  @Test(arguments: ["requiresUnlock", "opensApp"])
+  func whatTheAppItselfSendsSharesTheUnlockToo(_ flag: String) throws {
+    // The app may still have it as it made it, not as the widget decodes it.
+    let json =
+      #"{"title":"T","actions":[{"id":"a","title":"A"},{"id":"b","title":"B"},"#
+      + #"{"id":"a","title":"C","\#(flag)":true}]}"#
+    let sent = try Payload.decode(json).content.state
+    let decoded = try decode(json)
+    #expect(sent.actions == decoded.actions)
+    #expect(sent.actions.prefix(2).map(\.requiresUnlock) == [true, false])
+    // Nor does encoding it again change it.
+    let again = try JSONDecoder().decode(
+      LiveUpdatesAttributes.ContentState.self, from: try JSONEncoder().encode(sent))
+    #expect(again.actions == sent.actions)
+    let buttons = sent.actions.filter { $0.id == "a" }
+    for current in [true, false] {
+      #expect(!LiveUpdatesBridge.mayRunWithoutUnlock(buttons, currentWidgets: current))
+    }
+  }
+
+  @Test(arguments: [
+    "", #","requiresUnlock":null"#, #","requiresUnlock":false"#,
+    #","opensApp":false,"requiresUnlock":false"#,
+  ])
+  func onlyAMissingOrClearNoAsksForNoUnlock(_ flag: String) throws {
+    let state = try decode(#"{"title":"T","actions":[{"id":"a","title":"A"\#(flag)}]}"#)
+    #expect(state.actions.map(\.requiresUnlock) == [false])
   }
 
   @Test func iconsDecodePerKey() throws {
@@ -425,6 +584,61 @@ struct PressRoutingTests {
     LiveUpdatesBridge.requeueActions([third])
     LiveUpdatesBridge.requeueActions([first])
     #expect(queued == [first, second, third, later])
+  }
+
+  /// What is logged; other tests may log at the same time.
+  private final class Logged: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    var texts: [String] { lock.withLock { items } }
+    func add(_ text: String) { lock.withLock { items.append(text) } }
+  }
+
+  @Test func eachWayToAPressTellsWhetherTheUnlockCame() async throws {
+    guard #available(iOS 26.0, *) else { return }
+    try #require(ActivityAuthorizationInfo().areActivitiesEnabled)
+    let json = #"""
+      {"title":"T","actions":[{"id":"run","title":"A"},
+      {"id":"locked","title":"B","requiresUnlock":true},
+      {"id":"unreadable","title":"C","requiresUnlock":1},
+      {"id":"two","title":"D"},{"id":"two","title":"E","requiresUnlock":true}]}
+      """#
+    let id = try LiveUpdatesBridge.start(json)
+    LiveUpdatesBridge.pendingActions = []
+    let logged = Logged()
+    let log = LiveUpdatesBridge.log
+    defer { LiveUpdatesBridge.log = log }
+    LiveUpdatesBridge.log = { logged.add($0) }
+    let locked = ["locked", "unreadable", "two"]
+    // Earlier widget files have one method for all presses, and they asked for
+    // the unlock before one that they can read and that has its id alone.
+    for (current, runs) in [(true, 0), (false, 1)] {
+      LiveUpdatesBridge.$hasCurrentWidgets.withValue(current) {
+        let before = logged.texts.count
+        for action in locked { LiveUpdatesBridge.enqueueAction(id, actionId: action) }
+        #expect(queued.count == runs)
+        let ignored = logged.texts.dropFirst(before).filter { $0.contains("press was ignored") }
+        #expect(ignored.count == 3 - runs)
+        for text in [id] + locked { #expect(!ignored.contains { $0.contains(text) }) }
+        LiveUpdatesBridge.pendingActions = []
+        LiveUpdatesBridge.enqueueAction(id, actionId: "run")
+        #expect(queued.count == 1)
+      }
+      if current { LiveUpdatesBridge.pendingActions = [] }
+    }
+    // Any app can open a URL: only for a button that opens the app.
+    for action in ["run"] + locked {
+      let url = try #require(
+        URL(string: "\(LiveUpdatesBridge.tapScheme)://action?activity=\(id)&action=\(action)"))
+      #expect(LiveUpdatesBridge.handleURL(url))
+    }
+    #expect(queued.count == 1)
+    for action in locked { LiveUpdatesBridge.enqueueSecureAction(id, actionId: action) }
+    #expect(queued.count == 4)
+    LiveUpdatesBridge.pendingActions = []
+    for activity in Activity<LiveUpdatesAttributes>.activities where activity.id == id {
+      await activity.end(nil, dismissalPolicy: .immediate)
+    }
   }
 
   @Test func theQueueIsKeptOutOfBackups() throws {
@@ -1008,6 +1222,20 @@ struct RouteTapTests {
   @Test func theyAreKeptWithoutAMarkedWidget() {
     #expect(LiveUpdatesBridge.mayTapWithRouteOnly([]))
     #expect(LiveUpdatesBridge.mayTapWithRouteOnly([widget(marked: false, layout: 3)]))
+  }
+
+  // Widget files before 0.8.2 read a flag of a button that is not a boolean
+  // as false, and so run its press without the unlock.
+  @Test func onlyWidgetsOf082AndLaterAreCurrent() {
+    let current = LiveUpdatesBridge.widgetsAreCurrent(_:)
+    #expect(current([widget(layout: 3, template: 10)]))
+    #expect(current([widget(layout: 3, template: 11), widget(marked: false, layout: nil)]))
+    #expect(!current([widget(layout: 3, template: 9)]))
+    #expect(!current([widget(layout: 3, template: nil)]))
+    #expect(!current([widget(layout: 3, template: 10), widget(layout: 3, template: 9)]))
+    #expect(!current([widget(marked: false, layout: 3, template: 10)]))
+    #expect(!current([]))
+    #expect(current(LiveUpdatesBridge.widgetExtensions))
   }
 
   @Test func theExampleSendsTheId() {
@@ -1664,6 +1892,86 @@ struct LayoutOptionTests {
     #expect(ended.expandedTrailing == "body")
     #expect(ended.expandedLeading == "title")
     #expect(ended.lockScreenTrailing == nil)
+    // Nothing is hidden without a publicContent.
+    #expect(ended.publicContent == nil)
+  }
+
+  @Test func theEndedStateShowsThePublicTitleOnlyWhilePrivateDataIsHidden() throws {
+    let state = try decode(
+      #"{"title":"Order 1234","progress":0.5,"timerEnd":4600,"compactTrailing":"body","#
+        + #""expandedTrailing":"title","actions":[{"id":"a","title":"A"}],"#
+        + #""publicContent":{"title":"Delivery","body":"On the way"},"#
+        + #""endedContent":{"title":"Left with Anna","body":"Door 5","image":"a.png"}}"#)
+    let ended = state.liveUpdatesShown(isStale: true)
+    #expect(ended.title == "Left with Anna")
+    #expect(ended.publicContent?.title == "Delivery")
+    let hidden = ended.liveUpdatesPublicState
+    #expect(hidden.title == "Delivery")
+    // The public body is about the time before the end.
+    #expect(hidden.body == nil)
+    #expect(hidden.image == nil)
+    #expect(hidden.progress == nil)
+    #expect(!hidden.liveUpdatesHasTimer)
+    #expect(hidden.actions.isEmpty)
+    let text = String(decoding: try JSONEncoder().encode(hidden), as: UTF8.self)
+    for part in ["Anna", "Door", "a.png", "1234", "On the way"] { #expect(!text.contains(part)) }
+    // One that cannot be read hides everything here too.
+    let malformed = try decode(
+      #"{"title":"Order 1234","publicContent":5,"endedContent":{"title":"Left with Anna"}}"#)
+    #expect(malformed.liveUpdatesShown(isStale: true).publicContent?.title == "")
+  }
+
+  // Widget files before 0.8.2 show the ended content on a locked device too.
+  @Test func earlierWidgetsGetThePublicTitleInPlaceOfTheEndedContent() throws {
+    let both = try Payload.decode(
+      #"{"title":"Order 1234","publicContent":{"title":"Delivery","body":"On the way"},"#
+        + #""endedContent":{"title":"Left with Anna","body":"Door 5","image":"a.png"}}"#)
+    // Nothing to hide, or nothing to show.
+    let one = try Payload.decode(#"{"title":"T","endedContent":{"title":"E"}}"#)
+    let none = try Payload.decode(#"{"title":"T","publicContent":{"title":"P"}}"#)
+    for (payload, title) in [(both, "Delivery"), (one, "E"), (none, nil)] {
+      func sent(_ current: Bool) -> LiveUpdatesEndedContent? {
+        LiveUpdatesBridge.endedContent(
+          payload.endedContent, publicContent: payload.publicContent, currentWidgets: current)
+      }
+      #expect(sent(true) == payload.endedContent)
+      #expect(sent(false)?.title == title)
+      #expect(sent(false)?.body == nil)
+      #expect(sent(false)?.image == nil)
+    }
+    // What the app sends goes by its own widget.
+    if #available(iOS 16.2, *) {
+      LiveUpdatesBridge.$hasCurrentWidgets.withValue(true) {
+        #expect(both.content.state.endedContent == both.endedContent)
+      }
+      LiveUpdatesBridge.$hasCurrentWidgets.withValue(false) {
+        #expect(both.content.state.endedContent == LiveUpdatesEndedContent(title: "Delivery"))
+      }
+    }
+  }
+
+  // The content that is shown can come from a push or an earlier version.
+  @Test func endSendsThePublicTitleToEarlierWidgetsInPlaceOfTheEndedContentShown() throws {
+    guard #available(iOS 16.2, *) else { return }
+    let now = Date()
+    func ended(_ json: String, current: Bool) throws -> LiveUpdatesEndedContent? {
+      try LiveUpdatesBridge.$hasCurrentWidgets.withValue(current) {
+        let shown = ActivityContent(
+          state: try JSONDecoder().decode(
+            LiveUpdatesAttributes.ContentState.self, from: Data(json.utf8)),
+          staleDate: now.addingTimeInterval(-60))
+        // `nil`: the system keeps what it shows.
+        let sent = LiveUpdatesBridge.endedContent(final: nil, shown: shown, now: now)
+        return (sent ?? shown).state.endedContent
+      }
+    }
+    let json =
+      #"{"title":"Order 1234","publicContent":{"title":"Delivery"},"#
+      + #""endedContent":{"title":"Left with Anna","body":"Door 5"}}"#
+    #expect(try ended(json, current: true)?.title == "Left with Anna")
+    #expect(try ended(json, current: false) == LiveUpdatesEndedContent(title: "Delivery"))
+    let open = #"{"title":"Order","endedContent":{"title":"Delivered"}}"#
+    #expect(try ended(open, current: false)?.title == "Delivered")
   }
 
   @Test func theImageShapeDecodesAndCarriesOver() throws {
@@ -1855,7 +2163,7 @@ struct DiagnosticsTests {
     #expect(widgets.first?["runs"] as? Bool == true)
     #expect(widgets.first?["minimum"] as? String == "16.2")
     // create ios records the version of the files it wrote.
-    #expect(widgets.first?["templateVersion"] as? Int == 9)
+    #expect(widgets.first?["templateVersion"] as? Int == 10)
     // And the version its layout file states.
     #expect(widgets.first?["layoutVersion"] as? Int == 3)
   }

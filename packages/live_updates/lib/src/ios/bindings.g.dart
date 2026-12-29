@@ -339,6 +339,23 @@ extension type LiveUpdatesBridge._(objc.ObjCObject object$)
     return objc.NSNumber.fromPointer($ret, retain: true, release: true);
   }
 
+  /// As <code>enqueueAction</code>, for a press that the system let through only after
+  /// the unlock. Called by <code>LiveUpdatesSecureActionIntent</code>.
+  static objc.NSNumber enqueueSecureAction(
+    objc.NSString activityId, {
+    required objc.NSString actionId,
+  }) {
+    final _$$ref = activityId.ref;
+    final _$$ref$1 = actionId.ref;
+    final $ret = _objc_msgSend_15qeuct(
+      _class_LiveUpdatesBridge,
+      _sel_enqueueSecureAction_actionId_,
+      _$$ref.pointer,
+      _$$ref$1.pointer,
+    );
+    return objc.NSNumber.fromPointer($ret, retain: true, release: true);
+  }
+
   /// Id of the running activity whose key is <code>key</code>.
   static objc.NSString? idForKey(objc.NSString key) {
     final _$$ref = key.ref;
@@ -2243,6 +2260,9 @@ late final _sel_end_json_dismissAfter_completion_ = objc.registerName(
 late final _sel_engineDetached_ = objc.registerName("engineDetached:");
 late final _sel_enqueueAction_actionId_ = objc.registerName(
   "enqueueAction:actionId:",
+);
+late final _sel_enqueueSecureAction_actionId_ = objc.registerName(
+  "enqueueSecureAction:actionId:",
 );
 late final _sel_idForKeyIncludingEnded_ = objc.registerName(
   "idForKeyIncludingEnded:",

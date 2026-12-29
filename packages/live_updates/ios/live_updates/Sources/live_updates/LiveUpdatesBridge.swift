@@ -775,8 +775,10 @@ public final class LiveUpdatesBridge: NSObject {
   /// last as this process knows it) without buttons, the timer and timer or
   /// stopwatch metrics. An `endedContent` that is not shown yet is dropped
   /// with the stale date from `endAt` that would show it, as on Android; one
-  /// that already shows stays. `nil` when nothing needs to change, so the
-  /// system keeps what it shows (which may be newer, after a push).
+  /// that already shows stays, for earlier widget files with the title of
+  /// `publicContent` (`endedContent(_:publicContent:currentWidgets:)`). `nil`
+  /// when nothing needs to change, so the system keeps what it shows (which
+  /// may be newer, after a push).
   @available(iOS 16.2, *)
   static func endedContent(
     final: ActivityContent<LiveUpdatesAttributes.ContentState>?,
@@ -790,10 +792,31 @@ public final class LiveUpdatesBridge: NSObject {
       state.endedContent = nil
       staleDate = nil
     }
+    // It can come from a push, or from before the app was updated.
+    state.endedContent = endedContent(
+      state.endedContent, publicContent: state.publicContent, currentWidgets: hasCurrentWidgets)
     if final == nil && state == base.state && staleDate == base.staleDate { return nil }
     return ActivityContent(
       state: state, staleDate: staleDate, relevanceScore: base.relevanceScore)
   }
+
+  /// `ended`, or the title of `publicContent` in its place for widget files
+  /// before version 10 (see `widgetsAreCurrent(_:)`): they show the ended
+  /// content also while the system hides private data. All content that the
+  /// app sends uses it.
+  static func endedContent(
+    _ ended: LiveUpdatesEndedContent?, publicContent: LiveUpdatesPublicContent?,
+    currentWidgets: Bool
+  ) -> LiveUpdatesEndedContent? {
+    guard let publicContent, ended != nil, !currentWidgets else { return ended }
+    logEndedContentReplaced
+    return LiveUpdatesEndedContent(title: publicContent.title)
+  }
+
+  /// Once per process.
+  private static let logEndedContentReplaced: Void = log(
+    "endedContent shows the title of publicContent: the widget extension is older than "
+      + "live_updates 0.8.2. Run `dart run live_updates:create ios` again.")
 
   /// Directory for images shared with the widget, or `nil` when the
   /// `LiveUpdatesAppGroup` Info.plist key is missing or the App Group is not
@@ -979,6 +1002,14 @@ public final class LiveUpdatesBridge: NSObject {
   @discardableResult
   public static func enqueueAction(_ activityId: String, actionId: String) -> NSNumber {
     queueAction(activityId, actionId: actionId, openApp: false)
+  }
+
+  /// As `enqueueAction`, for a press that the system let through only after
+  /// the unlock. Called by `LiveUpdatesSecureActionIntent`.
+  @objc(enqueueSecureAction:actionId:)
+  @discardableResult
+  public static func enqueueSecureAction(_ activityId: String, actionId: String) -> NSNumber {
+    queueAction(activityId, actionId: actionId, openApp: false, unlocked: true)
   }
 
   /// Removes and returns the queued presses for the background handler.
@@ -1242,7 +1273,10 @@ struct Payload: Decodable {
         compactTrailing: compactTrailing, compactLeading: compactLeading, minimal: minimal,
         tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
         layout: layout, metrics: metrics ?? [], steps: steps, journey: journey,
-        publicContent: publicContent, endedContent: endedContent,
+        publicContent: publicContent,
+        endedContent: LiveUpdatesBridge.endedContent(
+          endedContent, publicContent: publicContent,
+          currentWidgets: LiveUpdatesBridge.hasCurrentWidgets),
         caption: caption.flatMap { $0.isEmpty ? nil : $0 }, secondaryRow: secondaryRow,
         expandedTrailing: expandedTrailing, lockScreenTrailing: lockScreenTrailing,
         showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines.map { max(1, min($0, 3)) },

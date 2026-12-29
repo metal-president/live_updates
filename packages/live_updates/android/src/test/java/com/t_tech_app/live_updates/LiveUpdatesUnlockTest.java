@@ -2,6 +2,7 @@ package com.t_tech_app.live_updates;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -10,8 +11,10 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.Application;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -32,6 +36,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowApplication;
+import org.robolectric.shadows.ShadowLog;
 
 /** Buttons with requiresUnlock below Android 12, which an activity of the plugin handles. */
 @RunWith(RobolectricTestRunner.class)
@@ -169,6 +174,301 @@ public class LiveUpdatesUnlockTest {
     Notification.Action cancel = buttons()[0];
     assertTrue(shadowOf(cancel.actionIntent).isBroadcastIntent());
     assertTrue(cancel.isAuthenticationRequired());
+  }
+
+  /** Whether each button asks for the unlock, after a push with {@code flags} for each. */
+  private List<Boolean> asksForUnlock(String... flags) throws Exception {
+    List<Boolean> out = new ArrayList<>();
+    for (String flag : flags) {
+      String content =
+          "{\"title\":\"A\",\"actions\":[{\"id\":\"a\",\"title\":\"A\"" + flag + "}]}";
+      LiveUpdatesBridge.handleRemotePayload(
+          new JSONObject()
+              .put("live_updates_event", "start")
+              .put("live_updates_id", "push")
+              .put("live_updates_content", content)
+              .toString());
+      Notification.Action button = manager.getActiveNotifications()[0].getNotification().actions[0];
+      if (android.os.Build.VERSION.SDK_INT >= 31) {
+        out.add(button.isAuthenticationRequired());
+      } else {
+        out.add(shadowOf(button.actionIntent).isActivityIntent());
+      }
+    }
+    return out;
+  }
+
+  @Test
+  @Config(sdk = {24, 28, 30, 31, 36})
+  public void aRequiresUnlockThatIsNotABooleanAsksForTheUnlock() throws Exception {
+    for (String value :
+        new String[] {
+          "true", "\"true\"", "\"TRUE\"", "1", "0", "1.5", "\"1\"", "\"0\"", "\"yes\"", "\"no\"",
+          "\"\"", "{}", "[]", "[false]",
+          // Only a boolean turns it off: nothing that looks like one does.
+          "\"false\"", "\"False\"", "\" false\"", "\"fal\u017fe\"",
+        }) {
+      assertEquals(value, Arrays.asList(true), asksForUnlock(",\"requiresUnlock\":" + value));
+    }
+  }
+
+  @Test
+  @Config(sdk = {24, 28, 30, 31, 36})
+  public void onlyAMissingOrClearNoAsksForNoUnlock() throws Exception {
+    assertEquals(
+        Arrays.asList(false, false, false, false),
+        asksForUnlock(
+            "",
+            ",\"requiresUnlock\":null",
+            ",\"requiresUnlock\":false",
+            ",\"opensApp\":false,\"requiresUnlock\":false"));
+  }
+
+  /** The app could not tell which of them was pressed. */
+  @Test
+  @Config(sdk = {24, 28, 30, 31, 36})
+  public void buttonsWithTheSameIdAllAskForTheUnlockWhenOneDoes() throws Exception {
+    // The last button of each comes with the unlock.
+    for (String flag :
+        new String[] {"\"requiresUnlock\":true", "\"opensApp\":1", "\"opensApp\":true"}) {
+      LiveUpdatesBridge.handleRemotePayload(
+          new JSONObject()
+              .put("live_updates_event", "start")
+              .put("live_updates_id", "push")
+              .put(
+                  "live_updates_content",
+                  "{\"title\":\"T\",\"actions\":[{\"id\":\"a\",\"title\":\"A\"},"
+                      + "{\"id\":\"b\",\"title\":\"B\"},{\"id\":\"a\",\"title\":\"C\","
+                      + flag
+                      + "}]}")
+              .toString());
+      Notification shown = manager.getActiveNotifications()[0].getNotification();
+      List<Boolean> asks = new ArrayList<>();
+      for (Notification.Action button : shown.actions) {
+        asks.add(
+            android.os.Build.VERSION.SDK_INT >= 31
+                ? button.isAuthenticationRequired()
+                : shadowOf(button.actionIntent).isActivityIntent());
+      }
+      // The system decides about one that opens the app, as before.
+      boolean last = android.os.Build.VERSION.SDK_INT < 31 || !flag.endsWith("App\":true");
+      assertEquals(flag, Arrays.asList(true, false, last), asks);
+    }
+    // A fourth one is not shown, but counts too.
+    assertEquals(
+        Arrays.asList(true),
+        asksForUnlock(
+            "},{\"id\":\"b\",\"title\":\"B\"},{\"id\":\"c\",\"title\":\"C\"},"
+                + "{\"id\":\"a\",\"title\":\"D\",\"requiresUnlock\":true"));
+  }
+
+  /** It may stand for true, and opening the app asks for the unlock. */
+  @Test
+  @Config(sdk = {24, 28, 30, 31, 36})
+  public void anOpensAppThatIsNotABooleanRunsInTheBackgroundAfterTheUnlock() throws Exception {
+    for (String value : new String[] {"1", "0", "\"1\"", "\"yes\"", "\"false\"", "{}", "[true]"}) {
+      for (String unlock : new String[] {"", ",\"requiresUnlock\":false"}) {
+        String flags = ",\"opensApp\":" + value + unlock;
+        assertEquals(flags, Arrays.asList(true), asksForUnlock(flags));
+        assertFalse(flags, opensApp(flags));
+      }
+    }
+    for (String value : new String[] {"true", "\"true\"", "\"TRUE\""}) {
+      assertTrue(value, opensApp(",\"opensApp\":" + value));
+    }
+    for (String value : new String[] {"null", "false"}) {
+      assertFalse(value, opensApp(",\"opensApp\":" + value));
+    }
+  }
+
+  /** Whether a press of a button with {@code flags} opens the app itself. */
+  private boolean opensApp(String flags) throws Exception {
+    asksForUnlock(flags);
+    org.robolectric.shadows.ShadowPendingIntent press =
+        shadowOf(manager.getActiveNotifications()[0].getNotification().actions[0].actionIntent);
+    ComponentName to = press.getSavedIntent().getComponent();
+    return press.isActivityIntent()
+        && !(to != null && to.getClassName().equals(LiveUpdatesUnlockActivity.class.getName()));
+  }
+
+  @Test
+  @Config(sdk = {24, 30, 36})
+  public void aButtonOfAnEarlierVersionDoesNothingOnALockedDevice() throws Exception {
+    // Its requiresUnlock may be one that the earlier version could not read and took for false.
+    Intent now = new Intent(shadowOf(buttons()[1].actionIntent).getSavedIntent());
+    Intent earlier =
+        new Intent(app, LiveUpdatesActionReceiver.class)
+            .setAction("com.ttechapp.live_updates.ACTION")
+            .putExtra(LiveUpdatesBridge.EXTRA_UPDATE_ID, "order")
+            .putExtra(LiveUpdatesBridge.EXTRA_ACTION_ID, "call")
+            .setData(now.getData());
+    // Else the system would give a button that is still shown the intent of this version.
+    assertFalse(now.filterEquals(earlier));
+    KeyguardManager keyguard = (KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+    shadowOf(keyguard).setIsDeviceLocked(true);
+    ShadowLog.clear();
+    receive(earlier);
+    assertEquals(Collections.emptyList(), queued());
+    assertEquals(1, ShadowLog.getLogsForTag("live_updates").size());
+    assertFalse(ShadowLog.getLogsForTag("live_updates").get(0).msg.contains("call"));
+    // One of this version was checked when it was shown.
+    receive(now);
+    assertEquals(Arrays.asList("call"), queued());
+    shadowOf(keyguard).setIsDeviceLocked(false);
+    receive(earlier);
+    assertEquals(Arrays.asList("call"), queued());
+  }
+
+  /** The screen can still show the notification from before an update. */
+  @Test
+  @Config(sdk = {24, 28, 30, 31, 36})
+  public void aButtonOfAnEarlierDrawingDoesNothingOnceItNeedsTheUnlock() throws Exception {
+    String button = "{\"id\":\"a\",\"title\":\"A\"%s}";
+    String content = "{\"title\":\"A\",\"actions\":[" + button + "]}";
+    String plain = String.format(content, "");
+    for (String flags :
+        new String[] {
+          ",\"requiresUnlock\":true",
+          ",\"requiresUnlock\":1",
+          ",\"opensApp\":true",
+          ",\"opensApp\":1",
+          "}," + String.format(button, ",\"requiresUnlock\":true").replaceAll("}$", ""),
+        }) {
+      String id = LiveUpdatesBridge.startOrUpdate("order", plain);
+      PendingIntent drawn = button();
+      // As long as nothing changes for it, it works.
+      LiveUpdatesBridge.update(id, plain);
+      broadcasts();
+      drawn.send();
+      assertEquals(flags, 1, broadcasts().size());
+      LiveUpdatesBridge.update(id, String.format(content, flags));
+      assertThrows(flags, PendingIntent.CanceledException.class, drawn::send);
+      // Not only while this process remembers the content.
+      LiveUpdatesBridge.update(id, "{\"title\":\"A\"}");
+      assertThrows(flags, PendingIntent.CanceledException.class, drawn::send);
+      LiveUpdatesBridge.end(id, null, 0);
+      LiveUpdatesBridge.forgetPostsInProcess(id);
+      assertThrows(flags, PendingIntent.CanceledException.class, drawn::send);
+      // A new one without the unlock works again, and only that.
+      LiveUpdatesBridge.startOrUpdate("order", plain);
+      assertThrows(flags, PendingIntent.CanceledException.class, drawn::send);
+      broadcasts();
+      button().send();
+      assertEquals(flags, 1, broadcasts().size());
+      LiveUpdatesBridge.end(id, null, 0);
+    }
+  }
+
+  /** Content can ask for the unlock and still draw no buttons. */
+  @Test
+  @Config(sdk = {24, 30, 31, 36})
+  public void contentThatDrawsNoButtonsStillStopsThoseOfAnEarlierDrawing() throws Exception {
+    String plain = "{\"title\":\"A\",\"actions\":[{\"id\":\"a\",\"title\":\"A\"}]}";
+    String locked =
+        "{\"title\":\"A\",\"actions\":[{\"id\":\"a\",\"title\":\"A\",\"requiresUnlock\":true}]";
+    String[][] contents = {
+      {"update", locked + ",\"endAt\":1000,\"endedContent\":{\"title\":\"E\"}}"},
+      {"update", locked + ",\"endAt\":1000}"},
+      {"update", locked + ",\"endAt\":1000,\"removeAtEnd\":true}"},
+      {"start", locked + ",\"endAt\":1000,\"endedContent\":{\"title\":\"E\"}}"},
+      {"end", locked + "}"},
+    };
+    for (String[] content : contents) {
+      for (boolean remote : new boolean[] {true, false}) {
+        String name = Arrays.toString(content) + remote;
+        LiveUpdatesBridge.startOrUpdate("order", plain);
+        PendingIntent drawn = button();
+        if (remote) {
+          LiveUpdatesBridge.handleRemotePayload(
+              new JSONObject()
+                  .put("live_updates_event", content[0])
+                  .put("live_updates_id", "order")
+                  .put("live_updates_content", content[1])
+                  .toString());
+        } else if (content[0].equals("end")) {
+          LiveUpdatesBridge.end("order", content[1], -1);
+        } else {
+          LiveUpdatesBridge.startOrUpdate("order", content[1]);
+        }
+        assertThrows(name, PendingIntent.CanceledException.class, drawn::send);
+        LiveUpdatesBridge.end("order", null, 0);
+      }
+    }
+  }
+
+  /** Content that is not applied changes nothing. */
+  @Test
+  public void aButtonStaysWhenTheNewContentIsNotApplied() throws Exception {
+    LiveUpdatesBridge.startOrUpdate(
+        "order", "{\"title\":\"A\",\"actions\":[{\"id\":\"a\",\"title\":\"A\"}]}");
+    PendingIntent drawn = button();
+    assertThrows(
+        JSONException.class,
+        () -> LiveUpdatesBridge.update("order", "{\"actions\":[{\"id\":\"a\",\"opensApp\":true}]"));
+    LiveUpdatesBridge.startOrUpdate(
+        "another",
+        "{\"title\":\"B\",\"actions\":[{\"id\":\"a\",\"title\":\"A\",\"requiresUnlock\":true}]}");
+    broadcasts();
+    drawn.send();
+    assertEquals(1, broadcasts().size());
+  }
+
+  /** Half of a surrogate pair becomes a "?" in an intent, which can be the id of another. */
+  @Test
+  public void aButtonStaysWhenOnlyAnIdThatIsNotValidTextNeedsTheUnlock() throws Exception {
+    String button = "{\"id\":\"%s\",\"title\":\"A\"%s}";
+    String plain = "{\"title\":\"A\",\"actions\":[" + String.format(button, "?", "") + "]}";
+    LiveUpdatesBridge.startOrUpdate("order?", plain);
+    PendingIntent drawn = button();
+    String unlock = ",\"requiresUnlock\":true";
+    LiveUpdatesBridge.startOrUpdate(
+        "order\ud83d",
+        "{\"title\":\"B\",\"actions\":[" + String.format(button, "?", unlock) + "]}");
+    LiveUpdatesBridge.startOrUpdate(
+        "order?",
+        "{\"title\":\"A\",\"actions\":["
+            + String.format(button, "?", "")
+            + ","
+            + String.format(button, "\\ud83d", unlock)
+            + "]}");
+    broadcasts();
+    drawn.send();
+    assertEquals(1, broadcasts().size());
+  }
+
+  /** The first button of the only notification. */
+  private PendingIntent button() {
+    return manager.getActiveNotifications()[0].getNotification().actions[0].actionIntent;
+  }
+
+  /** The system may still say that it is locked right after the unlock. */
+  @Test
+  @Config(sdk = {24, 30, 31, 36})
+  public void aPressAfterTheUnlockCountsWhateverTheDeviceSays() throws Exception {
+    Notification.Action button = buttons()[0];
+    KeyguardManager keyguard = (KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+    shadowOf(keyguard).setIsDeviceLocked(true);
+    Intent press = new Intent(shadowOf(button.actionIntent).getSavedIntent());
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+      assertTrue(button.isAuthenticationRequired());
+    } else {
+      broadcasts();
+      LiveUpdatesActionReceiver.forward(app, press);
+      press = broadcasts().get(0);
+    }
+    // Not the one of a button without the unlock, which can be cancelled.
+    assertEquals("com.ttechapp.live_updates.UNLOCKED_PRESS", press.getAction());
+    receive(press);
+    assertEquals(Arrays.asList("cancel"), queued());
+  }
+
+  @Test
+  public void aForwardedPressWithoutTheTokenIsIgnored() throws Exception {
+    Intent press = new Intent(shadowOf(buttons()[1].actionIntent).getSavedIntent());
+    press.putExtra("com.ttechapp.live_updates.APP_SHOWN", true);
+    receive(press);
+    receive(new Intent(press).putExtra(LiveUpdatesBridge.EXTRA_TOKEN, "guessed"));
+    assertEquals(Collections.emptyList(), queued());
   }
 
   @Test

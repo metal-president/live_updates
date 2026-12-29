@@ -125,21 +125,26 @@ final class IosPreviewState {
   }
 
   /// The state once the content is stale and has an `endedContent`
-  /// (`liveUpdatesEndedState`), else [IosPreviewState.of].
-  factory IosPreviewState.ended(LiveUpdateContent content) {
+  /// (`liveUpdatesEndedState`), else [IosPreviewState.of]. While private data
+  /// is [hidden], the title of the public content, if any, is its only text.
+  factory IosPreviewState.ended(
+    LiveUpdateContent content, {
+    bool hidden = false,
+  }) {
     final full = IosPreviewState.of(content);
     final e = content.endedContent;
     if (e == null) return full;
+    final public = hidden ? content.publicContent : null;
     String? island(String? choice) =>
         choice == 'title' || choice == 'body' ? choice : null;
     return IosPreviewState._(
-      title: e.title,
-      body: e.body,
+      title: public?.title ?? e.title,
+      body: public == null ? e.body : null,
       icon: e.icon ?? full.icon,
       iosIcon: full.iosIcon,
       islandIcon: full.islandIcon,
       circleImage: full.circleImage,
-      image: e.image,
+      image: public == null ? e.image : null,
       compactLeading: island(full.compactLeading),
       compactTrailing: island(full.compactTrailing),
       minimal: island(full.minimal),

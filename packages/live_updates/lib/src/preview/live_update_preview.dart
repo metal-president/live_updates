@@ -187,7 +187,7 @@ class LiveUpdatePreview extends StatelessWidget {
 
   IosPreviewState _iosState(bool isStale) {
     if (isStale && content.endedContent != null) {
-      return IosPreviewState.ended(content);
+      return IosPreviewState.ended(content, hidden: hideSensitiveContent);
     }
     return hideSensitiveContent
         ? IosPreviewState.public(content)

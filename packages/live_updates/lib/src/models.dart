@@ -476,6 +476,11 @@ final class LiveUpdateContent {
 /// Only [title], [body], the icon, [image], the colors and the tap route are
 /// shown; the caption, progress, the timer, buttons and layout data are left
 /// out.
+///
+/// While the system hides sensitive content on the Lock Screen, iOS shows
+/// [LiveUpdatePublicContent.title] with the icon instead, when the content
+/// has a [LiveUpdateContent.publicContent]. Android shows only basic
+/// information such as the icon.
 @immutable
 final class LiveUpdateEndedContent {
   /// Creates ended content.
@@ -541,6 +546,10 @@ final class LiveUpdateEndedContent {
 /// [keepProgress] and [keepTimer], the progress and the timer are shown.
 /// The caption, images, buttons, metrics, steps, the journey, extra values
 /// and Android's `shortCriticalText` are left out.
+///
+/// From [LiveUpdateContent.endAt] on, when the update has a
+/// [LiveUpdateContent.endedContent], only the [title] is still shown (iOS), or
+/// nothing of it (Android).
 @immutable
 final class LiveUpdatePublicContent {
   /// Creates public content.
@@ -732,7 +741,8 @@ final class LiveUpdateAction {
   /// Identifier delivered with the press. Must not be empty, and should
   /// differ from the ids of the other buttons of the content (see
   /// [LiveUpdateIssueCode.duplicateActionId]). On Android, a remote payload's
-  /// button without an id is left out.
+  /// button without an id is left out, and so is one whose id has half of a
+  /// surrogate pair alone, such as an emoji cut in two.
   final String id;
 
   /// Button label.
@@ -751,9 +761,15 @@ final class LiveUpdateAction {
 
   /// Requires the device to be unlocked before a background press is
   /// handled (Lock Screen presses ask for Face ID / passcode). Use it for
-  /// destructive actions such as cancelling an order. On Android 11 and
-  /// earlier, pressing such a button also closes the notification shade.
+  /// destructive actions such as cancelling an order. On iOS, a press on
+  /// another device on which the user is authenticated, such as an Apple Watch,
+  /// counts too. On Android 11 and earlier, pressing such a button also closes
+  /// the notification shade.
   /// Ignored for [opensApp] buttons, which always open the app.
+  ///
+  /// When one of several buttons with the same [id] requires the unlock or
+  /// opens the app, the others require the unlock too: their presses cannot be
+  /// told apart.
   final bool requiresUnlock;
 
   /// Icon of the button on both platforms. [iosIcon] and [androidIcon]

@@ -139,6 +139,25 @@ public class LiveUpdatesEndTest {
     assertEquals("Delivered", shown("order").extras.getString(Notification.EXTRA_TITLE));
   }
 
+  /** The system shows a private notification without a public version as "Contents hidden". */
+  @Test
+  public void theEndedContentIsHiddenOnALockedDevice() throws Exception {
+    long eta = System.currentTimeMillis() + 20 * MINUTE;
+    String content =
+        "{\"title\":\"Order\",\"publicContent\":{\"title\":\"Delivery\"},\"endAt\":"
+            + seconds(eta)
+            + ",\"endedContent\":{\"title\":\"Left with Anna\"}";
+    LiveUpdatesBridge.startOrUpdate("order", content + "}");
+    assertNotNull(shown("order").publicVersion);
+    fireEndAlarm();
+    assertEquals(Notification.VISIBILITY_PRIVATE, shown("order").visibility);
+    assertNull(shown("order").publicVersion);
+    LiveUpdatesBridge.startOrUpdate(
+        "order", content + ",\"androidLockScreenVisibility\":\"secret\"}");
+    fireEndAlarm();
+    assertEquals(Notification.VISIBILITY_SECRET, shown("order").visibility);
+  }
+
   @Test
   public void theEndedContentHasNoCaption() throws Exception {
     long eta = System.currentTimeMillis() + 20 * MINUTE;

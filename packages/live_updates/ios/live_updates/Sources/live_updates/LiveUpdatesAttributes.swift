@@ -131,7 +131,7 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       self.islandIcon = islandIcon
       self.route = route
       self.image = image
-      self.actions = actions
+      self.actions = LiveUpdatesAction.withSharedUnlock(actions)
       self.extra = extra
       self.extraImages = extraImages
       self.timerStart = timerStart
@@ -180,8 +180,9 @@ public struct LiveUpdatesAttributes: ActivityAttributes {
       image = Self.lenient(c, .image)
       // An action or extra value that does not decode is left out, not the
       // others.
-      let actions: [LiveUpdatesLossy<LiveUpdatesAction>]? = Self.lenient(c, .actions)
-      self.actions = actions?.compactMap(\.value) ?? []
+      let buttons: [LiveUpdatesAction.Entry] = Self.lenient(c, .actions) ?? []
+      actions = LiveUpdatesAction.withSharedUnlock(
+        buttons.compactMap(\.action), leftOut: buttons.compactMap(\.locked))
       let extra: [String: LiveUpdatesLossy<String>]? = Self.lenient(c, .extra)
       self.extra = extra?.compactMapValues(\.value) ?? [:]
       // An image name that does not decode is left out, not the others.
@@ -408,7 +409,8 @@ extension LiveUpdatesAttributes.ContentState {
   /// with this content's platform icons, colors, tap route, `showThumbnail`,
   /// `bodyMaxLines`, `imageShape` and layout-free choices for small areas ("title" and
   /// "body" show the ended text). No caption, progress, timer, buttons,
-  /// layout data or secondary row.
+  /// layout data or secondary row. While private data is hidden, it shows the
+  /// title of `publicContent` only: its other text is about the time before.
   var liveUpdatesEndedState: Self {
     let e = endedContent
     func island(_ choice: String?) -> String? {
@@ -421,6 +423,9 @@ extension LiveUpdatesAttributes.ContentState {
       compactTrailing: island(compactTrailing), compactLeading: island(compactLeading),
       minimal: island(minimal),
       tintArgb: tintArgb, backgroundArgb: backgroundArgb, foregroundArgb: foregroundArgb,
+      publicContent: publicContent.map {
+        LiveUpdatesPublicContent(title: $0.title, keepProgress: false, keepTimer: false)
+      },
       expandedTrailing: island(expandedTrailing), lockScreenTrailing: island(lockScreenTrailing),
       showThumbnail: showThumbnail, bodyMaxLines: bodyMaxLines,
       expandedLeading: island(expandedLeading), imageShape: imageShape)
@@ -724,6 +729,15 @@ public struct LiveUpdatesAction: Codable, Hashable, Identifiable {
   public var opensApp: Bool
   /// Requires the device to be unlocked before the press is handled.
   public var requiresUnlock: Bool
+  /// Whether each flag is missing, null or a boolean, also of one with the same
+  /// id that is left out. Not part of the content: widget files before version
+  /// 10 read only those as this one does. They took another one as `false`, or
+  /// did not show the content.
+  private(set) var flagsReadable = true
+
+  enum CodingKeys: String, CodingKey {
+    case id, title, icon, iosIcon, opensApp, requiresUnlock
+  }
 
   public init(
     id: String, title: String, icon: LiveUpdatesIcon? = nil, iosIcon: LiveUpdatesIcon? = nil,
@@ -743,15 +757,87 @@ public struct LiveUpdatesAction: Codable, Hashable, Identifiable {
     title = try c.decode(String.self, forKey: .title)
     icon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .icon)) ?? nil
     iosIcon = (try? c.decodeIfPresent(LiveUpdatesIcon.self, forKey: .iosIcon)) ?? nil
-    opensApp = Self.flag(c, .opensApp)
-    requiresUnlock = Self.flag(c, .requiresUnlock)
+    let opens = Self.flag(c, .opensApp)
+    let unlock = Self.flag(c, .requiresUnlock)
+    flagsReadable = Self.isBoolean(c, .opensApp) && Self.isBoolean(c, .requiresUnlock)
+    // One that cannot be read, such as a `1` that a server sends for `true`,
+    // does not open the app, but makes the system ask for the unlock. As on
+    // Android.
+    opensApp = opens ?? false
+    requiresUnlock = (unlock ?? true) || opens == nil
   }
 
-  /// A boolean, or "true" in any case as text, like Android's
-  /// `optBoolean`; anything else is `false`.
-  private static func flag<Key: CodingKey>(_ c: KeyedDecodingContainer<Key>, _ key: Key) -> Bool {
+  /// `actions`, in which every button that shares its id with one that comes
+  /// with the unlock asks for it too: their presses cannot be told apart. One
+  /// that opens the app stays as it is, since the system itself asks before
+  /// that. As on Android.
+  ///
+  /// Both initializers of the content use it, for what comes in a push and what
+  /// the app sends.
+  ///
+  /// `leftOut`: those with the unlock that are not in `actions`.
+  static func withSharedUnlock(
+    _ actions: [LiveUpdatesAction], leftOut: [Entry.Locked] = []
+  ) -> [LiveUpdatesAction] {
+    let locked = Set(actions.filter { $0.requiresUnlock || $0.opensApp }.map(\.id))
+    return actions.map {
+      var action = $0
+      let sharesWithLeftOut = leftOut.contains(.id(action.id)) || leftOut.contains(.anyID)
+      if !action.opensApp {
+        action.requiresUnlock = locked.contains(action.id) || sharesWithLeftOut
+      }
+      // Earlier widget files leave out the other one too, so they do not ask.
+      if sharesWithLeftOut { action.flagsReadable = false }
+      return action
+    }
+  }
+
+  /// A button of a push. One that does not decode, such as without a title, is
+  /// left out, but the others with its id still ask for the unlock when it does
+  /// or when it opens the app. As on Android, which shows it.
+  struct Entry: Decodable {
+    /// The id of one that is left out and comes with the unlock.
+    enum Locked: Equatable {
+      case id(String)
+      /// An id that is not text, such as `1`. Android reads it as text, which
+      /// can be the id of any other.
+      case anyID
+    }
+
+    let action: LiveUpdatesAction?
+    let locked: Locked?
+
+    init(from decoder: Decoder) throws {
+      action = try? LiveUpdatesAction(from: decoder)
+      guard action == nil, let c = try? decoder.container(keyedBy: CodingKeys.self),
+        LiveUpdatesAction.flag(c, .opensApp) != false
+          || LiveUpdatesAction.flag(c, .requiresUnlock) != false,
+        c.contains(.id), (try? c.decodeNil(forKey: .id)) != true
+      else {
+        locked = nil
+        return
+      }
+      locked = (try? c.decode(String.self, forKey: .id)).map(Locked.id) ?? .anyID
+    }
+  }
+
+  /// A flag: `false` when the key is missing or null, a boolean, or `true`
+  /// for "true" in any case as text. `nil` when it cannot be read.
+  private static func flag(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Bool? {
+    guard c.contains(key), (try? c.decodeNil(forKey: key)) != true else { return false }
     if let value = try? c.decode(Bool.self, forKey: key) { return value }
-    return (try? c.decode(String.self, forKey: key))?.lowercased() == "true"
+    return (try? c.decode(String.self, forKey: key))?.lowercased() == "true" ? true : nil
+  }
+
+  private static func isBoolean(
+    _ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys
+  ) -> Bool {
+    do {
+      _ = try c.decodeIfPresent(Bool.self, forKey: key)
+      return true
+    } catch {
+      return false
+    }
   }
 }
 

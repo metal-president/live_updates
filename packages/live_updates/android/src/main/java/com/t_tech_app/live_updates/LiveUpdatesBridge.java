@@ -26,9 +26,11 @@ import androidx.annotation.RequiresApi;
 import io.flutter.FlutterInjector;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -391,10 +393,11 @@ public final class LiveUpdatesBridge {
   @NonNull
   public static String start(@NonNull String json) throws JSONException {
     synchronized (stateLock) {
+      String id = UUID.randomUUID().toString();
+      Content content = new Content(requireContext(), id, json);
       nameChannel(requireContext(), json);
       requireShowable(requireContext(), json);
-      String id = UUID.randomUUID().toString();
-      post(id, new JSONObject(json), false, false);
+      post(content, false, false);
       return id;
     }
   }
@@ -408,7 +411,6 @@ public final class LiveUpdatesBridge {
   public static String startOrUpdate(@NonNull String key, @NonNull String json)
       throws JSONException {
     synchronized (stateLock) {
-      nameChannel(requireContext(), json);
       return startOrUpdate(key, json, true);
     }
   }
@@ -422,6 +424,8 @@ public final class LiveUpdatesBridge {
   static String startOrUpdate(String key, String json, boolean strict) throws JSONException {
     synchronized (stateLock) {
       Context c = requireContext();
+      Content content = new Content(c, key, json);
+      if (strict) nameChannel(c, json);
       // A key the user dismissed stays hidden until the app ends it, calls endAll with
       // forgetDismissed or a remote start comes for it.
       if (isDismissed(c, key)) return null;
@@ -436,7 +440,7 @@ public final class LiveUpdatesBridge {
           return key;
         }
       }
-      post(key, new JSONObject(json), false, true);
+      post(content, false, true);
       return key;
     }
   }
@@ -1676,6 +1680,7 @@ public final class LiveUpdatesBridge {
   public static void update(@NonNull String id, @NonNull String json) throws JSONException {
     synchronized (stateLock) {
       Context c = requireContext();
+      Content content = new Content(c, id, json);
       nameChannel(c, json);
       if (isDismissed(c, id)) {
         // Without the id, which is the key of a keyed update (the app's own id, such as an order
@@ -1685,7 +1690,7 @@ public final class LiveUpdatesBridge {
       // Nothing can be shown (the system also stops listing the update).
       requireShowable(c, json);
       if (!isShown(id)) throw new NotRunningException("This live update is not running");
-      post(id, new JSONObject(json));
+      post(content, false, false);
     }
   }
 
@@ -1700,18 +1705,24 @@ public final class LiveUpdatesBridge {
   public static void end(@NonNull String id, @Nullable String json, double dismissAfterSeconds)
       throws JSONException {
     synchronized (stateLock) {
-      if (json != null) nameChannel(requireContext(), json);
+      Context c = requireContext();
+      Content content = json == null ? null : new Content(c, id, json);
+      if (json != null) nameChannel(c, json);
       // Never bring back an update the user dismissed (it already reported
       // dismissed).
-      boolean dismissed = isDismissed(requireContext(), id);
-      end(id, dismissed ? null : json, dismissAfterSeconds, false, !dismissed);
+      boolean dismissed = isDismissed(c, id);
+      end(id, dismissed ? null : content, dismissAfterSeconds, false, !dismissed);
     }
   }
 
   private static void end(
-      String id, @Nullable String json, double dismissAfterSeconds, boolean remote, boolean emit)
+      String id,
+      @Nullable Content content,
+      double dismissAfterSeconds,
+      boolean remote,
+      boolean emit)
       throws JSONException {
-    end(id, json, dismissAfterSeconds, remote, emit, false);
+    end(id, content, dismissAfterSeconds, remote, emit, false);
   }
 
   /**
@@ -1720,15 +1731,14 @@ public final class LiveUpdatesBridge {
    */
   private static void end(
       String id,
-      @Nullable String json,
+      @Nullable Content content,
       double dismissAfterSeconds,
       boolean remote,
       boolean emit,
       boolean keepDismissal)
       throws JSONException {
     Context c = requireContext();
-    // Read first: content that is not JSON changes nothing.
-    JSONObject finalContent = json == null ? null : new JSONObject(json);
+    JSONObject finalContent = content == null ? null : content.json;
     Object[] last;
     synchronized (lastPosted) {
       last = lastPosted.remove(id);
@@ -2127,6 +2137,12 @@ public final class LiveUpdatesBridge {
       Log.i(LOG_TAG, "A remote " + event + " older than the one applied last was dropped");
       return true;
     }
+    // Before it is decided whether it is shown.
+    Content arrived = null;
+    if (content != null) {
+      JSONObject sentContent = new JSONObject(content);
+      arrived = new Content(c, id, event.equals("end") ? sentContent : remoteContent(c, content));
+    }
     switch (event) {
       case "start":
         {
@@ -2143,11 +2159,15 @@ public final class LiveUpdatesBridge {
           }
           // A swipe of what was shown before, reported late, must not remove this one.
           takeRemovalToken(c, id, null);
-          post(id, remoteContent(c, content), true);
-          if (sent != null && early != null && early.optLong("t") > sent) {
-            String later = optString(early, "c");
-            if (later != null && notShowableReason(c, later, true) == null) {
-              post(id, remoteContent(c, later), true);
+          boolean newer = sent != null && early != null && early.optLong("t") > sent;
+          String later = newer ? optString(early, "c") : null;
+          JSONObject next = later == null ? null : remoteContent(c, later);
+          if (next != null) askForTheUnlockOf(next, arrived.json);
+          post(arrived, true, true);
+          if (next != null) {
+            Content update = new Content(c, id, next);
+            if (notShowableReason(c, later, true) == null) {
+              post(update, true, true);
               pushApplied(c, id, early.optLong("t"));
             }
           }
@@ -2158,7 +2178,7 @@ public final class LiveUpdatesBridge {
         // nothing does not count: a start sent before it may still come, and then this one
         // (see keepEarlyUpdate).
         if (!isDismissed(c, id) && isShown(id)) {
-          post(id, remoteContent(c, content), true);
+          post(arrived, true, true);
           if (sent != null) pushApplied(c, id, sent);
         } else if (sent != null) {
           keepEarlyUpdate(c, id, sent, content);
@@ -2173,7 +2193,7 @@ public final class LiveUpdatesBridge {
           boolean visible = isShown(id) && !dismissed;
           end(
               id,
-              visible ? content : null,
+              visible ? arrived : null,
               // Missing or not a number: the default (NaN keeps it the longest).
               data.has("live_updates_dismiss_after")
                   ? data.optDouble("live_updates_dismiss_after", Double.NaN)
@@ -2645,9 +2665,13 @@ public final class LiveUpdatesBridge {
    * A schedule for a time that has passed shows its update now: it fails as startOrUpdate does
    * (not for a key the user dismissed, which startOrUpdate leaves alone).
    */
-  private static void requireShowableNow(String key, @Nullable String json, long atMillis) {
+  private static void requireShowableNow(String key, @Nullable String json, long atMillis)
+      throws JSONException {
     Context c = requireContext();
-    if (json == null || atMillis > System.currentTimeMillis() || isDismissed(c, key)) return;
+    if (json == null || atMillis > System.currentTimeMillis()) return;
+    // It arrives now, also when it is then refused.
+    new Content(c, key, json);
+    if (isDismissed(c, key)) return;
     requireShowable(c, json);
   }
 
@@ -2968,26 +2992,19 @@ public final class LiveUpdatesBridge {
     return null;
   }
 
-  private static void post(String id, JSONObject content) {
-    post(id, content, false, false);
-  }
-
-  private static void post(String id, JSONObject content, boolean remote) {
-    post(id, content, remote, remote);
-  }
-
   /** {@code keyed}: the id is a key (startOrUpdate, remote payloads). */
-  private static void post(String id, JSONObject content, boolean remote, boolean keyed) {
-    post(id, content, remote, keyed, false);
+  private static void post(Content content, boolean remote, boolean keyed) {
+    post(content, remote, keyed, false);
   }
 
   /**
    * {@code stale}: {@code content} is the ended content shown from endAt on, as a regular
    * notification that still counts as running (see {@link #EXTRA_STALE}).
    */
-  private static void post(
-      String id, JSONObject content, boolean remote, boolean keyed, boolean stale) {
+  private static void post(Content arrived, boolean remote, boolean keyed, boolean stale) {
     Context c = requireContext();
+    String id = arrived.id;
+    JSONObject content = arrived.json;
     if (!remote) changedOnDevice(c, id);
     // Survives process restarts: a notification already shown is not new.
     boolean wasShown = isShown(id);
@@ -3021,7 +3038,7 @@ public final class LiveUpdatesBridge {
         // Already over: shown as stale right away.
         LiveUpdatesScheduler.cancelEnd(c, id);
         if (staleContent != null) {
-          post(id, staleContent, remote, keyed, true);
+          post(new Content(c, id, staleContent), remote, keyed, true);
           markStale(id);
           return;
         }
@@ -3293,7 +3310,7 @@ public final class LiveUpdatesBridge {
     if (!isShown(id) || isDismissed(c, id)) return;
     if (!json.isEmpty()) {
       try {
-        post(id, new JSONObject(json), remote, keyForId(id) != null, true);
+        post(new Content(c, id, json), remote, keyForId(id) != null, true);
       } catch (JSONException e) {
         Log.w(LOG_TAG, "endedContent: " + e.getClass().getName());
         return;
@@ -3568,10 +3585,12 @@ public final class LiveUpdatesBridge {
   }
 
   /**
-   * Visibility on a secure lock screen while the user hides sensitive content there: {@code
-   * androidLockScreenVisibility} {@code secret} hides the notification; otherwise it is private,
-   * with a public version made from {@code publicContent} when present (without it the system
-   * shows only basic information without the content).
+   * Visibility on a secure lock screen while the user hides sensitive content there: without {@code
+   * androidLockScreenVisibility}, or with {@code private}, it is private, with a public version made
+   * from {@code publicContent} when present (without it the system shows only basic information
+   * without the content). So it is with {@code public}, which would show the content: the plugin has
+   * no such setting. {@code secret} hides the notification, and so does any other value, such as a
+   * misspelled {@code secret} that a server sends.
    */
   private static void lockScreen(
       Context c,
@@ -3580,7 +3599,11 @@ public final class LiveUpdatesBridge {
       boolean remote,
       boolean ended,
       @Nullable PendingIntent tap) {
-    boolean secret = "secret".equals(optString(content, "androidLockScreenVisibility"));
+    Object visibility =
+        present(content, "androidLockScreenVisibility")
+            ? content.opt("androidLockScreenVisibility")
+            : "private";
+    boolean secret = !"private".equals(visibility) && !"public".equals(visibility);
     b.setVisibility(secret ? Notification.VISIBILITY_SECRET : Notification.VISIBILITY_PRIVATE);
     JSONObject pub = secret ? null : content.optJSONObject("publicContent");
     if (pub == null || optString(pub, "title") == null) return;
@@ -4008,11 +4031,121 @@ public final class LiveUpdatesBridge {
     return style.setProgress((int) Math.round(clamped * total));
   }
 
+  /**
+   * A flag of a button: off when {@code key} is missing or null, a boolean, or on for "true" in any
+   * case as text. {@code null} when it cannot be read, such as a {@code 1} that a server sends for
+   * {@code true}.
+   */
+  @Nullable
+  private static Boolean flag(JSONObject action, String key) {
+    if (!present(action, key)) return false;
+    Object value = action.opt(key);
+    if (value instanceof Boolean) return (Boolean) value;
+    return "true".equalsIgnoreCase(String.valueOf(value)) ? true : null;
+  }
+
+  /** Which buttons of a content come with the unlock, by their ids. */
+  private static final class UnlockIds {
+    /**
+     * Of those that ask for the unlock. Presses of buttons with the same id cannot be told apart,
+     * so all of them do when one does.
+     */
+    final Set<String> asking = new HashSet<>();
+
+    /**
+     * Of those that open the app, for which the system asks for the unlock itself: they stay as
+     * they are, and the others with the same id ask.
+     */
+    final Set<String> opening = new HashSet<>();
+
+    UnlockIds(JSONObject content) {
+      org.json.JSONArray actions = content.optJSONArray("actions");
+      if (actions == null) return;
+      for (int i = 0; i < actions.length(); i++) {
+        JSONObject a = actions.optJSONObject(i);
+        String id = a == null ? null : optString(a, "id");
+        if (id == null) continue;
+        Boolean opens = flag(a, "opensApp");
+        // A flag that cannot be read does not open the app, but makes the system ask for the
+        // unlock.
+        if (opens == null || !Boolean.FALSE.equals(flag(a, "requiresUnlock"))) asking.add(id);
+        if (Boolean.TRUE.equals(opens)) opening.add(id);
+      }
+    }
+
+    /** Of those of which one asks for the unlock or opens the app. */
+    Set<String> all() {
+      Set<String> all = new HashSet<>(asking);
+      all.addAll(opening);
+      return all;
+    }
+  }
+
+  /**
+   * Content that arrived for the update {@code id}. post() and end() take nothing else, so all
+   * content passes here first, wherever it comes from.
+   *
+   * <p>Making one stops the buttons without the unlock that the screen may still show for {@code
+   * id}, when this content needs the unlock for them. So that comes before any of it is shown, and
+   * also when it is not: it can be over already, end the update, or be refused, such as with
+   * notifications off.
+   */
+  private static final class Content {
+    final String id;
+    final JSONObject json;
+
+    /** Throws for text that is not a JSON object, which changes nothing. */
+    Content(Context c, String id, String json) throws JSONException {
+      this(c, id, new JSONObject(json));
+    }
+
+    Content(Context c, String id, JSONObject json) {
+      this.id = id;
+      this.json = json;
+      stopButtonsWithoutUnlock(c, id, json);
+    }
+  }
+
+  /**
+   * Makes the buttons without the unlock that the screen may still show for {@code id} do nothing
+   * when {@code content} asks for the unlock for them, opens the app with them, or shares their id
+   * with one that does. For {@link Content} only.
+   *
+   * <p>The system holds this, not the app: there is nothing to store that could fail or be lost
+   * with the process. If the process ends right after, the old button stays without effect.
+   */
+  private static void stopButtonsWithoutUnlock(Context c, String id, JSONObject content) {
+    if (!isValidText(id)) return;
+    for (String actionId : new UnlockIds(content).all()) {
+      if (isValidText(actionId)) LiveUpdatesActionReceiver.cancelWithoutUnlock(c, id, actionId);
+    }
+  }
+
+  /**
+   * Makes the buttons of {@code content} ask for the unlock that {@code next} needs for them, which
+   * is shown right after it: the process can end in between, or {@code next} be refused.
+   */
+  private static void askForTheUnlockOf(JSONObject next, JSONObject content) throws JSONException {
+    org.json.JSONArray actions = content.optJSONArray("actions");
+    if (actions == null) return;
+    Set<String> ids = new UnlockIds(next).all();
+    for (int i = 0; i < actions.length(); i++) {
+      JSONObject a = actions.optJSONObject(i);
+      if (a != null && ids.contains(optString(a, "id"))) a.put("requiresUnlock", true);
+    }
+  }
+
+  /** Whether {@code s} has no half of a surrogate pair alone, which UTF-8 cannot hold. */
+  private static boolean isValidText(String s) {
+    return StandardCharsets.UTF_8.newEncoder().canEncode(s);
+  }
+
   /** Adds {@code actions} (at most three are shown by the system). */
   private static void addActions(
       Context c, Notification.Builder b, String id, JSONObject content) {
     org.json.JSONArray actions = content.optJSONArray("actions");
     if (actions == null) return;
+    UnlockIds unlock = new UnlockIds(content);
     for (int i = 0; i < actions.length(); i++) {
       JSONObject a = actions.optJSONObject(i);
       if (a == null) continue;
@@ -4023,9 +4156,23 @@ public final class LiveUpdatesBridge {
         Log.w(LOG_TAG, "A button without an id was left out");
         continue;
       }
-      boolean requiresUnlock = a.optBoolean("requiresUnlock", false);
+      // Nor these: the intent of a press and the files get a "?" for what is not valid text.
+      if (!isValidText(actionId) || !isValidText(id)) {
+        Log.w(LOG_TAG, "A button was left out: its id or that of its update is not valid text");
+        continue;
+      }
+      for (String key : new String[] {"opensApp", "requiresUnlock"}) {
+        if (flag(a, key) == null && isDebuggable(c)) {
+          Log.w(
+              LOG_TAG,
+              "\"" + key + "\" of a button is not true or false: its press asks for the unlock");
+        }
+      }
+      boolean opensApp = Boolean.TRUE.equals(flag(a, "opensApp"));
+      boolean requiresUnlock =
+          unlock.asking.contains(actionId) || (!opensApp && unlock.opening.contains(actionId));
       PendingIntent pi;
-      if (a.optBoolean("opensApp", false)) {
+      if (opensApp) {
         Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
         if (launch == null) continue;
         // Added to the launch intent's flags, which start a new task.
@@ -4041,7 +4188,7 @@ public final class LiveUpdatesBridge {
       } else if (requiresUnlock && Build.VERSION.SDK_INT < 31) {
         pi = LiveUpdatesUnlockActivity.intent(c, id, actionId);
       } else {
-        pi = LiveUpdatesActionReceiver.intent(c, id, actionId);
+        pi = LiveUpdatesActionReceiver.intent(c, id, actionId, requiresUnlock);
       }
       Notification.Action.Builder action =
           new Notification.Action.Builder(actionIcon(c, a), a.optString("title"), pi);

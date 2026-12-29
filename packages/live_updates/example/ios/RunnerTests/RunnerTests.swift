@@ -611,8 +611,9 @@ struct PressRoutingTests {
     LiveUpdatesBridge.log = { logged.add($0) }
     let locked = ["locked", "unreadable", "two"]
     // Earlier widget files have one method for all presses, and they asked for
-    // the unlock before one that they can read and that has its id alone.
-    for (current, runs) in [(true, 0), (false, 1)] {
+    // the unlock before one that they can read and that has its id alone. The
+    // app writes the flag that it could not read as `true`, so they can.
+    for (current, runs) in [(true, 0), (false, 2)] {
       LiveUpdatesBridge.$hasCurrentWidgets.withValue(current) {
         let before = logged.texts.count
         for action in locked { LiveUpdatesBridge.enqueueAction(id, actionId: action) }
@@ -639,6 +640,69 @@ struct PressRoutingTests {
     for activity in Activity<LiveUpdatesAttributes>.activities where activity.id == id {
       await activity.end(nil, dismissalPolicy: .immediate)
     }
+  }
+
+  /// Content as a push brings it: the system keeps what the server sent, and
+  /// the app and its widget decode it by themselves. It finds the activities of
+  /// the app by the name of this type, without the name around it.
+  private enum Pushed {
+    struct LiveUpdatesAttributes: ActivityAttributes {
+      struct ContentState: Codable, Hashable {
+        struct Action: Codable, Hashable {
+          let id: String
+          let title: String
+          var requiresUnlock: Int?
+          var opensApp: String?
+        }
+        let title: String
+        let actions: [Action]
+      }
+      let key: String
+    }
+  }
+
+  @Test func aPushedFlagThatIsNotABooleanNeedsThePressAfterTheUnlock() async throws {
+    guard #available(iOS 26.0, *) else { return }
+    try #require(ActivityAuthorizationInfo().areActivitiesEnabled)
+    let pushed = try Activity.request(
+      attributes: Pushed.LiveUpdatesAttributes(key: "pushed-flag"),
+      content: ActivityContent(
+        state: .init(
+          title: "T",
+          actions: [
+            .init(id: "run", title: "A"), .init(id: "unlock", title: "B", requiresUnlock: 1),
+            .init(id: "opens", title: "C", opensApp: "yes"),
+          ]), staleDate: nil))
+    let id = pushed.id
+    var found: Activity<LiveUpdatesAttributes>?
+    for _ in 0..<200 where found == nil {
+      found = Activity<LiveUpdatesAttributes>.activities.first { $0.id == id }
+      if found == nil { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+    if found == nil { await pushed.end(nil, dismissalPolicy: .immediate) }
+    let activity = try #require(found)
+    #expect(activity.attributes.key == "pushed-flag")
+    #expect(activity.content.state.actions.map(\.requiresUnlock) == [false, true, true])
+    #expect(activity.content.state.actions.map(\.opensApp) == [false, false, false])
+    // Earlier widget files took both flags as `false`, so they did not ask, or
+    // did not show the content.
+    for current in [true, false] {
+      LiveUpdatesBridge.$hasCurrentWidgets.withValue(current) {
+        LiveUpdatesBridge.pendingActions = []
+        for action in ["unlock", "opens"] {
+          LiveUpdatesBridge.enqueueAction(id, actionId: action)
+        }
+        #expect(queued.isEmpty)
+        LiveUpdatesBridge.enqueueAction(id, actionId: "run")
+        #expect(queued.count == 1)
+        for action in ["unlock", "opens"] {
+          LiveUpdatesBridge.enqueueSecureAction(id, actionId: action)
+        }
+        #expect(queued.count == 3)
+      }
+    }
+    LiveUpdatesBridge.pendingActions = []
+    await activity.end(nil, dismissalPolicy: .immediate)
   }
 
   @Test func eachOfTwoActivitiesWithOneKeyGoesByItsOwnContent() async throws {

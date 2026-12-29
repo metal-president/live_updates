@@ -36,7 +36,18 @@ LiveUpdates.tokens.listen(
 
 A token is not repeated while it stays the same, so your server can keep
 the latest one per device, type and key (`updateId` for an update started
-without a key), and drop the token of an update once it ends.
+without a key), and drop the token of an update once it has ended.
+
+`LiveUpdate.end` can return although the live update still runs: this happens
+with a `finalContent` over ActivityKit's 4 KB limit (see
+[iOS limits](platform-limits.md#ios-limits)). So keep `finalContent` small, and
+do not drop the token just because `end` returned. Let your app tell the server
+to drop it when `LiveUpdate.states` gives `ended` or `dismissed`, or when
+`LiveUpdates.active()` no longer lists the live update (check this at each app
+start too, for the ids your app stored). Store each token's `updateId` too, send
+`LiveUpdate.id` with that message, and drop only the token with that id: a live
+update shown again with the same key has a new token. Without the token, your
+server cannot update or end a live update that still runs.
 
 Send pushes with `apns-push-type: liveactivity` and topic
 `<bundle id>.push-type.liveactivity`. `content-state` uses the keys of

@@ -68,9 +68,11 @@ differently.
   error (seen on iOS 27): `update`, `startOrUpdate` of a live update that is
   running, and `end` with such a `finalContent` return normally, and the Live
   Activity keeps what it showed. After such an `end`, a running one still runs,
-  also with `dismissAfter: Duration.zero`, while the plugin reports its push
-  token as gone. Call `end` again, without `finalContent` or with a smaller one.
-  To avoid this:
+  also with `dismissAfter: Duration.zero`, but `LiveUpdates.tokens` gives new
+  listeners no push token for it, and reports no new one, until the app
+  restarts. Call `end` again, without `finalContent` or with a smaller one. Your
+  server should keep the token until the live update has ended (see
+  [Remote updates](remote-updates.md#ios-apns)). To avoid this:
   - Let [`check()`](previews.md#check-content-in-tests) report content that is
     likely too large.
   - Keep `finalContent` small, such as a title and a body. When it can still be

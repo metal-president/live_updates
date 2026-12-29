@@ -21,7 +21,9 @@ upward, oldest first.
     for the unlock. Until then the app ignores their presses and logs why,
     also with the text `"true"` for `requiresUnlock`. Widget files made with
     live_updates 0.0.1 or 0.0.2 never ask for the unlock, not even for `true`,
-    and the app cannot tell: only the new files help.
+    and the app cannot tell: only the new files help. (On a locked iPhone, the
+    system can ask for every button by itself: see
+    [iOS limits](platform-limits.md#ios-limits).)
   - A button from before the content changed does nothing once the button asks
     for the unlock. Until then the app cannot tell a press of the old one when
     the new one has `requiresUnlock: true` and an `id` of its own, so the press
@@ -29,10 +31,10 @@ upward, oldest first.
   - A locked device that hides private content shows the title of
     `publicContent`, and no other text, once the update shows its
     `endedContent`. Until then the app sends that title in place of its own
-    `endedContent`, also for an unlocked device. A server's push still shows
+    `endedContent`, also for an unlocked device. A server's push can still show
     its `endedContent` on a locked device, until the app ends the live update:
     if it is private, leave it out until your users have the new widget files.
-    So does what your app sent or scheduled before it was updated: with the
+    So can what your app sent or scheduled before it was updated: with the
     earlier widget files, update the live updates that are shown and schedule
     the planned ones again at the first start.
 

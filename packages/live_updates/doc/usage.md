@@ -485,11 +485,14 @@ Where a press is delivered:
     them listens any more. Presses made while the app is in the background
     go to the background handler; the run they start also takes the presses
     that were waiting.
-- Presses work on the Lock Screen without unlocking the device. Set
-  `requiresUnlock: true` on buttons with consequences, such as cancelling an
-  order: iOS asks for Face ID or the passcode first, and Android asks the
-  user to unlock. On Android 11 and earlier the notification shade closes
-  when such a button is pressed (see
+- On Android, presses work on the lock screen without unlocking the device. A
+  locked iPhone can ask for the unlock for every button, as it did in a test on
+  iOS 27.3.1, but do not rely on it (see
+  [iOS limits](platform-limits.md#ios-limits)). Set `requiresUnlock: true` on
+  buttons with consequences, such as cancelling an order: Android then asks the
+  user to unlock, and on iOS the button asks for Face ID or the passcode by
+  itself. On Android 11 and earlier the notification shade closes when such a
+  button is pressed (see
   [Android limits](platform-limits.md#android-limits)). In a push, send a JSON
   boolean: any other value except `null` asks for the unlock too. Set it from
   the start and in all content of that key (see [When a button starts to ask for
@@ -671,8 +674,9 @@ These stay, also when all content has it:
   the press without the unlock (see
   [Android limits](platform-limits.md#android-limits)). For an action that must
   never run on a locked device, use `opensApp` and ask in your app.
-- On iOS, widget files made with live_updates 0.0.1 or 0.0.2 never ask for the
-  unlock. Run `dart run live_updates:create ios` again (see
+- On iOS, the buttons of widget files made with live_updates 0.0.1 or 0.0.2
+  never ask for the unlock by themselves. Run
+  `dart run live_updates:create ios` again (see
   [Upgrading](upgrading.md#from-081-to-082)).
 - On iOS, a press on another device on which the user is authenticated, such as
   an Apple Watch, runs also while the iPhone is locked (see

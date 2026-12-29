@@ -10,12 +10,14 @@
   See
   [Upgrading](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md).
 - **Security fix:** a button whose `requiresUnlock` in a push or data message
-  was not a boolean but, for example, `1` or `"yes"` worked on the lock screen
-  without unlocking the device. On Android and iOS such a value now asks for
-  the unlock, and so does an `opensApp` that is not a boolean, which does not
-  open the app. `null` and `"true"` count as before. Until the app has the new
-  iOS widget files, it ignores presses of such buttons, also with the text
-  `"true"` for `requiresUnlock`.
+  was not a boolean but, for example, `1` or `"yes"` counted as one without it,
+  so it could work on a locked device without the unlock. On iOS 27.3.1, the
+  only version tested on a locked iPhone, the system asked for the unlock for
+  every button; other versions may not. On Android and iOS such a value now
+  asks for the unlock, and so does an `opensApp` that is not a boolean, which
+  does not open the app. `null` and `"true"` count as before. Until the app has
+  the new iOS widget files, it ignores presses of such buttons, also with the
+  text `"true"` for `requiresUnlock`.
 - **Security fix:** on Android and iOS, when one of several buttons with the
   same id asks for the unlock or opens the app, the others ask for the unlock
   too. Before, a press of one that did not ask could pass for a press of the
@@ -24,12 +26,13 @@
   widget files, it ignores presses of such buttons. Android leaves out a
   button whose id has half of a surrogate pair alone, such as an emoji cut in
   two: the system could take it for another.
-- **Security fix:** on iOS, a locked device that hides private content showed
-  `endedContent` from `endAt` on, also when the live update has a
-  `publicContent`. Now it shows the title of `publicContent` and no other
+- **Security fix:** on iOS, a locked device that hides private content could
+  show `endedContent` from `endAt` on, also when the live update has a
+  `publicContent`. (On iOS 27.3.1, the only version tested on an iPhone, the
+  system hid the text.) Now it shows the title of `publicContent` and no other
   text. Until the app has the new widget files, it sends that title in place
   of its own `endedContent`, also for an unlocked device; the `endedContent` of
-  a push is still shown, until the app ends the live update.
+  a push can still be shown, until the app ends the live update.
   `LiveUpdatePreview` shows the same title.
 - **Security fix:** on Android, an unknown `androidLockScreenVisibility` in a
   remote payload, such as a misspelled `"secret"`, hides the notification on a

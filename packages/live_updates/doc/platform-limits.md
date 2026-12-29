@@ -108,10 +108,18 @@ differently.
   show the Lock Screen view as a banner for updates with an alert. Buttons do
   nothing in CarPlay, so make sure the content works without them.
   ([source][ios-hig])
-- **Buttons that require unlocking:** for `requiresUnlock`, iOS asks for
-  Face ID or the passcode on a locked iPhone. An Apple Watch or another device
-  of the user on which they are already authenticated counts too: a press there
-  can run while the iPhone is locked ([source][ios-authentication]).
+- **Buttons on a locked iPhone:** Apple says that buttons do nothing on a
+  locked device until the person unlocks it ([source][ios-interactivity]). It
+  also says that an app intent, which such a button runs, can by default run
+  while the device is locked ([source][ios-authentication-policy]). In a test
+  on an iPhone with iOS 27.3.1, the system asked for the unlock for every
+  button that was pressed, also without `requiresUnlock`. Other versions were
+  not tested, so set `requiresUnlock` on each button that needs the unlock.
+- **Buttons that require unlocking:** a button with `requiresUnlock` asks for
+  Face ID or the passcode by itself, so it does not depend on the rule above.
+  An Apple Watch or another device of the user on which they are already
+  authenticated counts too: a press there can run while the iPhone is locked
+  ([source][ios-authentication]).
 
 ## Android limits
 
@@ -248,6 +256,8 @@ differently.
 [android-11-action-click]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarRemoteInputCallback.java
 [android-11-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/core/java/android/app/Notification.java
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
+[ios-interactivity]: https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities
+[ios-authentication-policy]: https://developer.apple.com/documentation/appintents/appintent/authenticationpolicy
 [ios-authentication]: https://developer.apple.com/documentation/appintents/intentauthenticationpolicy/requiresauthentication
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications

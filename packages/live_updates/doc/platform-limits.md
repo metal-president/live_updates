@@ -58,11 +58,29 @@ differently.
   timer and timer or stopwatch metrics from it, since they would keep
   running; an `end` sent by push shows what the server sends. Without
   `finalContent` it starts from the content as the app last received it,
-  which can be older than a push update shown a moment ago: if you update
-  by push, pass `finalContent` to `end`.
+  which can be older than an update shown a moment ago, and buttons that only
+  the newer content has can stay: if you update by push, or end a live update
+  right after an `update`, pass a small `finalContent` to `end`.
 - **Size:** the attributes and the content together must stay under 4 KB,
   for local updates and push payloads alike. Long texts, many buttons and
-  large `extra` maps count toward it. ([source][ios-activitykit])
+  large `extra` maps count toward it. ([source][ios-activitykit]) `start`
+  throws when they are larger. The system drops a larger update without an
+  error (seen on iOS 27): `update`, `startOrUpdate` of a live update that is
+  running, and `end` with such a `finalContent` return normally, and the Live
+  Activity keeps what it showed. After such an `end`, a running one still runs,
+  also with `dismissAfter: Duration.zero`, but `LiveUpdates.tokens` gives new
+  listeners no push token for it, and reports no new one, until the app
+  restarts. Call `end` again, without `finalContent` or with a smaller one. Your
+  server should keep the token until the live update has ended (see
+  [Remote updates](remote-updates.md#ios-apns)). To avoid this:
+  - Let [`check()`](previews.md#check-content-in-tests) report content that is
+    likely too large.
+  - Keep `finalContent` small, such as a title and a body. When it can still be
+    large, call `end` without it. What stays can then be older than the last
+    update, or keep its buttons, right after an `update` or a push (see
+    **After `end`** above).
+  - For buttons, see [When a button starts to ask for the
+    unlock](usage.md#when-a-button-starts-to-ask-for-the-unlock).
 - **Height:** the Lock Screen view is 84 to 160 points high
   ([source][ios-hig-specs]); the system may truncate taller content
   ([source][ios-activitykit]).
@@ -90,6 +108,18 @@ differently.
   show the Lock Screen view as a banner for updates with an alert. Buttons do
   nothing in CarPlay, so make sure the content works without them.
   ([source][ios-hig])
+- **Buttons on a locked iPhone:** Apple says that buttons do nothing on a
+  locked device until the person unlocks it ([source][ios-interactivity]). It
+  also says that an app intent, which such a button runs, can by default run
+  while the device is locked ([source][ios-authentication-policy]). In a test
+  on an iPhone with iOS 27.3.1, the system asked for the unlock for every
+  button that was pressed, also without `requiresUnlock`. Other versions were
+  not tested, so set `requiresUnlock` on each button that needs the unlock.
+- **Buttons that require unlocking:** a button with `requiresUnlock` asks for
+  Face ID or the passcode by itself, so it does not depend on the rule above.
+  An Apple Watch or another device of the user on which they are already
+  authenticated counts too: a press there can run while the iPhone is locked
+  ([source][ios-authentication]).
 
 ## Android limits
 
@@ -132,6 +162,9 @@ differently.
   removes it at once. Below Android 8.0 the system cannot remove a
   notification later, so only `finalContent` stays there, until the user
   dismisses it ([source][android-timeout-after]).
+- **Frequent updates:** Android can drop updates that come too fast, such as
+  many in less than a second ([source][android-update-limit]). The notification
+  then keeps what it showed until a later update is shown.
 - **Channel name:** the first live update on a channel creates it, named
   `AndroidLiveUpdateOptions.channelName` ("Live updates" when it is not
   given). Pass the name in the user's language: when a later `start`,
@@ -162,13 +195,22 @@ differently.
   the title. (`Notification.Builder.applyStandardTemplate` in
   [Android 16][android-16-notification], [15][android-15-notification] and
   [11][android-11-notification])
-- **Buttons that require unlocking:** `requiresUnlock` asks Android to send
-  the press only on an unlocked device, a setting that Android 12 (API 31)
-  added ([source][android-action-authentication]). On Android 11 and
+- **Buttons that require unlocking:** from Android 12 (API 31) on, for
+  `requiresUnlock` the system asks for the unlock when the user presses the
+  button on the screen of a locked device
+  ([source][android-action-authentication]). On Android 11 and
   earlier the button starts an activity of the plugin instead, which shows
   nothing and only passes the press on: the system asks for the unlock
   before it starts an activity, and closes the notification shade
-  (`handleRemoteViewClick` in [Android 11][android-11-action-click]).
+  (`handleRemoteViewClick` in [Android 11][android-11-action-click]). An app
+  that the user gave notification access gets the notifications
+  ([source][android-notification-listener]) with the intents of their buttons
+  ([source][android-action-intent]) and can send them itself. Expect that such
+  a press reaches your app on a locked device without the unlock on every version
+  from Android 12 on: it did on Android 12 and 16, the two that were tried. On
+  Android 11 it did not: the system did not start the activity for that app.
+  (All on an emulator.) For an action that must never run on a locked
+  device, use `opensApp` and ask in your app.
 - **Duration:** on Android 8.0 and later, a live update is removed 8 hours
   after it started by default, as on iOS, even if the app is not running; later updates do not
   reset it (`AndroidLiveUpdateOptions.maxDuration`; `null` for no limit).
@@ -199,6 +241,7 @@ differently.
   and versions.
 
 [ios-activitykit]: https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities
+[android-update-limit]: https://developer.android.com/develop/ui/compose/notifications/create-notification#Updating
 [android-alarms]: https://developer.android.com/develop/background-work/services/alarms
 [android-14-exact-alarms]: https://developer.android.com/about/versions/14/changes/schedule-exact-alarms
 [android-channels]: https://developer.android.com/develop/ui/compose/notifications/channels
@@ -208,9 +251,14 @@ differently.
 [android-action-authentication]: https://developer.android.com/reference/android/app/Notification.Action.Builder#setAuthenticationRequired(boolean)
 [android-16-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/app/Notification.java
 [android-15-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android15-release/core/java/android/app/Notification.java
+[android-notification-listener]: https://developer.android.com/reference/android/service/notification/NotificationListenerService
+[android-action-intent]: https://developer.android.com/reference/android/app/Notification.Action#actionIntent
 [android-11-action-click]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarRemoteInputCallback.java
 [android-11-notification]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/core/java/android/app/Notification.java
 [ios-push]: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
+[ios-interactivity]: https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities
+[ios-authentication-policy]: https://developer.apple.com/documentation/appintents/appintent/authenticationpolicy
+[ios-authentication]: https://developer.apple.com/documentation/appintents/intentauthenticationpolicy/requiresauthentication
 [ios-hig]: https://developer.apple.com/design/human-interface-guidelines/live-activities
 [ios-hig-specs]: https://developer.apple.com/design/human-interface-guidelines/live-activities#Specifications
 [android-live-update]: https://developer.android.com/develop/ui/views/notifications/live-update

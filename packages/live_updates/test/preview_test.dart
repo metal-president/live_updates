@@ -169,7 +169,11 @@ void main() {
           title: 'Order',
           keepTimer: false,
         ),
-        endedContent: const LiveUpdateEndedContent(title: 'Delivered'),
+        endedContent: LiveUpdateEndedContent(
+          title: 'Delivered',
+          body: 'To Sam',
+          image: LiveUpdateImage.memory(Uint8List.fromList([1])),
+        ),
         ios: const IosLiveUpdateOptions(
           compactTrailing: IosIslandContent.extra('k'),
           minimal: IosIslandContent.title,
@@ -183,9 +187,14 @@ void main() {
       expect(public.compactTrailing, isNull);
       final ended = IosPreviewState.ended(content);
       expect(ended.title, 'Delivered');
+      expect(ended.image, isNotNull);
       expect(ended.progress, isNull);
       expect(ended.minimal, 'title');
       expect(ended.compactTrailing, isNull);
+      final hidden = IosPreviewState.ended(content, hidden: true);
+      expect(hidden.title, 'Order');
+      expect(hidden.body, isNull);
+      expect(hidden.image, isNull);
     });
   });
 
@@ -682,6 +691,15 @@ void main() {
         stale: true,
       );
       expect(find.text('Delivered'), findsOneWidget);
+      await _pump(
+        tester,
+        content,
+        LiveUpdatePreviewSurface.iosLockScreen,
+        stale: true,
+        hide: true,
+      );
+      expect(find.text('Your order'), findsOneWidget);
+      expect(find.text('Delivered'), findsNothing);
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,

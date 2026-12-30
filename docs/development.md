@@ -235,17 +235,44 @@ public content that the app gives instead of the full content.**
 
 | Place and situation | Held by |
 | --- | --- |
-| Android: private by default, with a public version only when the app gives one, and hidden with `secret` | `LiveUpdatesBridgeTest.java`: `visibilityIsPrivateWithoutPublicVersionByDefault`, `publicContentBecomesThePublicVersion`, `secretVisibilityHidesTheNotification` |
-| Android: the same for remote payloads | `LiveUpdatesBridgeTest.java`: `remotePayloadsUseThePublicContentKeys` |
+| Android: private by default, with a public version only when the app gives one, and hidden with `secret` or a value it does not know | `LiveUpdatesBridgeTest.java`: `visibilityIsPrivateWithoutPublicVersionByDefault`, `publicContentBecomesThePublicVersion`, `secretVisibilityHidesTheNotification`, `anUnknownVisibilityHidesTheNotification` |
+| Android: the same for remote payloads, also with malformed public content | `LiveUpdatesBridgeTest.java`: `remotePayloadsUseThePublicContentKeys`, `malformedPublicContentShowsNothingOfTheFullContent`, `keepFlagsThatAreNotBooleansHideProgressAndTimer` |
 | iOS: malformed public content is read as public content without details | `RunnerTests.swift`: `aMalformedPublicContentStillHidesTheFullContent`, `keepFlagsThatAreNotBooleansHideProgressAndTimer` |
 | iOS: the views of the widget template | `widget_template_test.dart`: "the building blocks show publicContent while private data is hidden", and `liveUpdatesShowsPublic` in `Views.swift.tmpl` |
+| iOS: from `endAt` on, the title of the public content instead of the ended content | `RunnerTests.swift`: `theEndedStateShowsThePublicTitleOnlyWhilePrivateDataIsHidden`; the same in `preview_test.dart`: "public and ended states" |
+| iOS: the same in an app whose widget files are older than this rule: the app sends the title of the public content as the ended content, also when it ends an activity that shows the one of a push. For what a push sends, only the new widget files help | `RunnerTests.swift`: `earlierWidgetsGetThePublicTitleInPlaceOfTheEndedContent`, `endSendsThePublicTitleToEarlierWidgetsInPlaceOfTheEndedContentShown` |
+| Android: from `endAt` on, no public version: the system shows only basic information | `LiveUpdatesEndTest.java`: `theEndedContentIsHiddenOnALockedDevice` |
 
-**On Android, a button with `requiresUnlock` acts only after the unlock.**
+**A button with `requiresUnlock` acts only after the unlock. So does one whose
+`requiresUnlock` or `opensApp` has a value that is not a boolean (`null` is no
+value).** The system asks for the unlock when the user presses the button on the
+screen. What it leaves open is in
+`packages/live_updates/doc/platform-limits.md`: on iOS, another device on which
+the user is authenticated counts too, and on Android, an app with notification
+access can send the press itself. The content applied last to a live update (on
+iOS, to each Live Activity) decides which buttons ask. Which content is applied
+last is a matter of order and not of this promise: "When a button starts to ask
+for the unlock" in `packages/live_updates/doc/usage.md` lists when that can be an
+older one.
 
 | Place and situation | Held by |
 | --- | --- |
+| Android: a button that a version before this rule showed: ignored on a locked device, until the update is posted again | `LiveUpdatesUnlockTest.java`: `aButtonOfAnEarlierVersionDoesNothingOnALockedDevice` |
+| Android: the screen can still show the notification from before an update, also after the end of the process or the update: a button without the unlock does nothing once content is applied in which it asks for it, opens the app, or shares its id with one that does, also when that content draws no buttons, is refused, or cannot be stored. It is applied once the call of the app returned without an exception, or once the time of a message is on disk, which comes before it is shown. All content that arrives passes the class `Content` in `LiveUpdatesBridge.java`, which stops such buttons before any of the content is shown; `post()` and `end()` take nothing else | `LiveUpdatesOldButtonTest.java`, with one test for each way that content arrives; `LiveUpdatesUnlockTest.java`: `aButtonOfAnEarlierDrawingDoesNothingOnceItNeedsTheUnlock`, `contentThatDrawsNoButtonsStillStopsThoseOfAnEarlierDrawing`, `aButtonStaysWhenTheNewContentIsNotApplied`, `aPressAfterTheUnlockCountsWhateverTheDeviceSays` |
+| Android: a message whose content could not be shown, or before which the process ended, still counts for the order: one sent before it does not bring the button without the unlock back, and the same one is shown when it comes again | `LiveUpdatesOldButtonTest.java`: `anOlderPushAfterOneThatCouldNotBeShown`, `anOlderPushAfterAnEndThatCouldNotBeShown`, `theProcessEndsBeforeAPushIsShown`, `theProcessEndsBeforeAPushedEndIsShown`, `anOlderStartAfterOneThatCouldNotBeShownIsDropped`, `anUpdateThatCameBeforeItsStartWaitsWhileTheStartFails`, `theTimeOfAPushIsOnDiskOnceItReturns`, `theTimeOfAPushCannotBeStored` |
+| Android: a button drawn without the unlock that the content applied last does not have: it stays stopped when any content applied since it was drawn asks for the unlock for it, opens the app with it, or has another button with the same id that does. Not part of the promise: when none does, a press of it still counts as it was drawn, as `packages/live_updates/doc/usage.md` tells. The change to `endedContent` at `endAt` is no new content | `LiveUpdatesOldButtonTest.java`: `aButtonThatIsGoneStaysStopped`, `aButtonThatIsGoneWorksWhenNothingAskedForTheUnlockSince`, `aButtonThatIsGoneStillAsksForTheUnlockItWasDrawnWith`, `aMessageThatIsNeverAppliedStopsNoButton`, `theEndedContentAtEndAtStopsNoButton` |
+| iOS: a press of a button that the content does not have is ignored. The change to `endedContent` at `endAt` is no new content: a press of a button from before it counts as it was drawn | `RunnerTests.swift`: `aPressOfAButtonThatIsGoneIsIgnored`, `theEndedContentAtEndAtStopsNoButton` |
+| Order, not part of the promise: older content that is applied last brings its buttons with it, as "Older content that is applied last" in `packages/live_updates/doc/usage.md` tells. Held here: a call that fails for its image, messages without a time or of the same second, an `update` too long before its `start`, a schedule made before the change, and changes of both the app and the server | `unreadable_image_test.dart`; `LiveUpdatesOldButtonTest.java`: `anOlderPushWithoutATimestampBringsItBack`, `anOlderPushOfTheSameSecondBringsItBack`, `anUpdateThatCameTooLongBeforeItsStartIsForgotten`, `anUpdateIsForgottenWhenManyOthersComeBeforeTheirStart`, `anOlderPushAfterAChangeOfTheAppBringsItBack`, `aScheduleFromBeforeTheChangeBringsItBack` |
 | Android 12 and later: the system asks for the unlock | `LiveUpdatesUnlockTest.java`: `fromAndroid12TheSystemAsksForTheUnlock`; `LiveUpdatesBridgeTest.java`: `actionButtonsAreAddedWithUnlockRequirement` |
 | Android before 12: the button starts an activity, for which the system asks for the unlock first | `LiveUpdatesUnlockTest.java`: `onlyRequiresUnlockButtonsUseTheActivity` |
+| iOS: the button runs an App Intent that needs authentication | `widget_template_test.dart`: "requiresUnlock buttons run the intent that asks for the unlock" |
+| Android and iOS: a `requiresUnlock` of the wrong type in a push, such as `1` or `"false"` | `LiveUpdatesUnlockTest.java` and `RunnerTests.swift`: `aRequiresUnlockThatIsNotABooleanAsksForTheUnlock`, `onlyAMissingOrClearNoAsksForNoUnlock` |
+| Android: ids that the system and the files cannot tell apart: a button whose id, or that of its update, has half of a surrogate pair alone is left out | `LiveUpdatesBridgeTest.java`: `buttonsWhoseIdIsNotValidTextAreLeftOut` |
+| Android and iOS: an `opensApp` of the wrong type | `LiveUpdatesUnlockTest.java`: `anOpensAppThatIsNotABooleanRunsInTheBackgroundAfterTheUnlock`; `RunnerTests.swift`: `anOpensAppThatIsNotABooleanAsksForTheUnlockAndDoesNotOpenTheApp` |
+| Android and iOS: buttons with the same id, one of which asks for the unlock or opens the app: all of them come with the unlock (on iOS with widget files of version 10 and later) | `LiveUpdatesUnlockTest.java` and `RunnerTests.swift`: `buttonsWithTheSameIdAllAskForTheUnlockWhenOneDoes`; for what the iOS app itself sends, `whatTheAppItselfSendsSharesTheUnlockToo`; for one that iOS leaves out, such as without a title, `aButtonThatIsLeftOutStillCountsForTheOthersWithItsId`, and for all when its id is not text, `aButtonThatIsLeftOutForAnIdThatIsNotTextCountsForAll` |
+| iOS: with widget files of version 10 (0.8.2) and later, the app runs a press that did not come after an unlock only when no button with its id asks for one or opens the app | `RunnerTests.swift`: `aPressWithoutTheUnlockRunsOnlyWhenNoButtonOfItsIdAsksForIt`, `eachWayToAPressTellsWhetherTheUnlockCame`; `widget_template_test.dart`: "requiresUnlock buttons run the intent that asks for the unlock" |
+| iOS: of two Live Activities with one key, each goes by its own content | `RunnerTests.swift`: `eachOfTwoActivitiesWithOneKeyGoesByItsOwnContent` |
+| iOS: earlier widget files ask for the unlock when `requiresUnlock` is `true` (from 0.0.3 on; those of 0.0.1 and 0.0.2 do not have it, and only running `create ios` again helps), but do not tell the app. A press is ignored when, for the content that is shown now, they may have drawn its button without the unlock: one with a flag that is not a boolean, one that opens the app, or one of several with the same id of which one asks for the unlock or opens the app. Not told apart, so it runs: a press of a button drawn before the content changed, when the button now has a `requiresUnlock` of `true` and an id of its own | `RunnerTests.swift`: `aPressWithoutTheUnlockRunsOnlyWhenNoButtonOfItsIdAsksForIt`, `onlyWidgetsOf082AndLaterAreCurrent`, `aPushedFlagThatIsNotABooleanNeedsThePressAfterTheUnlock` |
 
 **A tap or press that another app makes up, without the token or the id of a
 live update that is shown, is ignored.** On iOS, a tap with only the route of
@@ -254,10 +281,11 @@ a live update that is shown is still taken while the widget may send one
 
 | Place and situation | Held by |
 | --- | --- |
-| Android: an intent for the unlock activity without the token, or with a guessed one | `LiveUpdatesUnlockTest.java`: `intentsWithoutTheTokenAreIgnored` |
+| Android: an intent for the unlock activity, or a press that this activity passes on to the receiver, without the token or with a guessed one | `LiveUpdatesUnlockTest.java`: `intentsWithoutTheTokenAreIgnored`, `aForwardedPressWithoutTheTokenIsIgnored` |
 | Android: the same for the app's launch activity | `LiveUpdatesBridgeTest.java`: `tapRoutesNeedTheIntentToken` |
-| Android: activities and receivers in the manifest | `android:exported="false"` on each one |
+| Android: activities and receivers in the manifest, which also keeps other apps from sending the receiver a press they made up (one with notification access can send the intent of the button itself, see `packages/live_updates/doc/platform-limits.md`) | `android:exported="false"` on each one |
 | iOS: a URL of the plugin's scheme | `RunnerTests.swift`: `aPressForAnUnknownActivityIsDropped`, `aTapNoActivityMatchesIsNotDelivered`, `everyURLOfThePluginSchemeIsHandled`, `onlyWhileAWidgetMaySendNoId` |
+| iOS: a URL for a button that is shown but does not open the app | `RunnerTests.swift`: `eachWayToAPressTellsWhetherTheUnlockCame` |
 
 **In release builds, `live_updates` logs the type of an error it catches and
 not its text. Errors about images leave out the query of a URL.**
@@ -265,8 +293,9 @@ not its text. Errors about images leave out the query of a URL.**
 | Place and situation | Held by |
 | --- | --- |
 | Errors caught in Java and Dart | `LiveUpdatesLogTest.java`: `anErrorIsLoggedByTypeOnlyInReleaseBuilds`; `log_error_test.dart` |
-| Android: names of icons that fail the check are not logged | `LiveUpdatesLogTest.java`: `anIconNameThatFailsTheCheckIsNotLogged` |
-| Android: the error for a malformed remote payload does not quote it | `LiveUpdatesBridgeTest.java`: `malformedRemoteContentIsNotQuotedInTheError` |
+| Android: the name of an icon that fails the check, or in release builds of an asset that is not found, is not logged | `LiveUpdatesLogTest.java`: `anIconNameThatFailsTheCheckIsNotLogged`, `aTextInPlaceOfAnAssetIsNotLoggedInReleaseBuilds` |
+| The names of assets and extra images in the logs of Dart | `log_error_test.dart` |
+| The error for malformed content or a malformed remote payload does not quote it | `LiveUpdatesBridgeTest.java`: `malformedContentIsNotQuotedInTheErrors`, `malformedRemoteContentIsNotQuotedInTheError`, `aMalformedRemotePayloadIsNotQuotedInTheError`; `RunnerTests.swift`: `errorsAboutMalformedContentDoNotQuoteIt` |
 | Image downloads that fail or are redirected | `image_download_test.dart`: "leaves the query of a URL out of errors" and "a rejected redirect names the URL of the app and the reason, not the target" |
 | `toString` of push tokens, and of the handle of a schedule | `packages/live_updates_fcm/test/tokens_test.dart`: "toString does not reveal the token"; `schedule_test.dart`: "handles compare by key and time and keep the key out of logs" |
 

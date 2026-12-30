@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import '../icon_checks.dart';
 import '../icon_store.dart';
 import '../image_store.dart';
+import '../log_id.dart';
 import '../models.dart';
 import '../serialization.dart';
 
@@ -126,7 +127,8 @@ mixin ContentEncoder {
       }
       if (imageDirectory == null) {
         debugPrint(
-          'live_updates: extra images ${images.keys.join(', ')} left out: '
+          'live_updates: extra images '
+          '${images.keys.map(logName).join(', ')} left out: '
           '$missingImageDirectoryHint',
         );
       } else {
@@ -148,7 +150,9 @@ mixin ContentEncoder {
               why = ': ${e.message}';
               return true;
             }());
-            debugPrint('live_updates: extra image "$key" left out$why');
+            debugPrint(
+              'live_updates: extra image ${logName(key)} left out$why',
+            );
           }
         }
         if (names.isNotEmpty) json['extraImages'] = names;
@@ -232,13 +236,13 @@ mixin ContentEncoder {
           break;
         case IconStoreResult.notLoaded:
           debugPrint(
-            'live_updates: icon asset "$asset" could not be loaded; the '
-            'default icon is shown instead. Check the name and the assets '
-            'list in pubspec.yaml.',
+            'live_updates: icon asset ${logName(asset)} could not be '
+            'loaded; the default icon is shown instead. Check the name and '
+            'the assets list in pubspec.yaml.',
           );
         case IconStoreResult.tooManyPixels:
           debugPrint(
-            'live_updates: icon asset "$asset" has too many pixels to '
+            'live_updates: icon asset ${logName(asset)} has too many pixels to '
             'decode; the default icon is shown instead. Use a smaller image '
             '(icons are shown at most ${LiveUpdateIcon.maxDimension} pixels '
             'wide and high).',
@@ -266,7 +270,7 @@ mixin ContentEncoder {
           if (a.startsWith(folder) && _imageExtension.hasMatch(a)) a,
       ];
       if (found.isEmpty) {
-        debugPrint('live_updates: no image assets under "$folder".');
+        debugPrint('live_updates: no image assets under ${logName(folder)}.');
       }
       result.addAll(found);
     }

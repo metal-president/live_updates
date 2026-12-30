@@ -59,7 +59,8 @@ struct LiveUpdatesSecureActionIntent: LiveActivityIntent {
   }
 
   func perform() async throws -> some IntentResult {
-    await LiveUpdatesActionRunner.run(activityId: activityId, actionId: actionId)
+    await LiveUpdatesActionRunner.run(
+      activityId: activityId, actionId: actionId, unlocked: true)
     return .result()
   }
 }
@@ -71,8 +72,9 @@ enum LiveUpdatesActionRunner {
   /// Hands the press to the live_updates plugin (looked up by name, so this
   /// file also compiles in the widget extension) and, when the Dart
   /// background handler runs it, waits until a run that took it finished (at
-  /// most 30 seconds).
-  static func run(activityId: String, actionId: String) async {
+  /// most 30 seconds). `unlocked`: the system asked for the unlock first. The
+  /// plugin ignores other presses of a button with `requiresUnlock`.
+  static func run(activityId: String, actionId: String, unlocked: Bool = false) async {
     // Observe before enqueueing, and keep what arrives before the wait
     // starts, so a quick "done" is not missed. Only runs that end after the
     // press is handed over count: `armed` is set on the main thread, where
@@ -92,9 +94,13 @@ enum LiveUpdatesActionRunner {
     // 0: nothing to wait for; else the run count that covers this press.
     let takes = await MainActor.run { () -> Int in
       armed.withLock { $0 = true }
-      guard let bridge = NSClassFromString("LiveUpdatesBridge") as AnyObject?,
-        let result = bridge.perform(
-          NSSelectorFromString("enqueueAction:actionId:"), with: activityId, with: actionId)
+      guard let bridge = NSClassFromString("LiveUpdatesBridge") as AnyObject? else { return 0 }
+      let secure = NSSelectorFromString("enqueueSecureAction:actionId:")
+      // Plugin versions before 0.8.2 have one method for all presses.
+      let enqueue =
+        unlocked && bridge.responds(to: secure)
+        ? secure : NSSelectorFromString("enqueueAction:actionId:")
+      guard let result = bridge.perform(enqueue, with: activityId, with: actionId)
       else { return 0 }
       return (result.takeUnretainedValue() as? NSNumber)?.intValue ?? 0
     }

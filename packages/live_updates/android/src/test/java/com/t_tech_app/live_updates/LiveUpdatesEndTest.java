@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -106,6 +107,31 @@ public class LiveUpdatesEndTest {
     new LiveUpdatesScheduleReceiver().onReceive(app, intent);
   }
 
+  /** The system refuses the final content: the update goes on, and has not ended. */
+  @Test
+  @Config(shadows = LiveUpdatesOldButtonTest.Screen.class)
+  public void anEndThatCouldNotBeShownIsReportedOnceItEnded() throws Exception {
+    LiveUpdatesBridge.startOrUpdate("refused", "{\"title\":\"A\"}");
+    LiveUpdatesOldButtonTest.Screen.beforePost =
+        () -> {
+          throw new IllegalArgumentException("refused");
+        };
+    try {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> LiveUpdatesBridge.end("refused", "{\"title\":\"B\"}", -1));
+    } finally {
+      LiveUpdatesOldButtonTest.Screen.beforePost = null;
+    }
+    assertEquals(Arrays.asList("started:refused"), events);
+    assertEquals("active", LiveUpdatesBridge.stateOf("refused"));
+    LiveUpdatesBridge.end("refused", "{\"title\":\"B\"}", -1);
+    LiveUpdatesBridge.end("refused", "{\"title\":\"B\"}", -1);
+    assertEquals(Arrays.asList("started:refused", "ended:refused"), events);
+    assertEquals("ended", LiveUpdatesBridge.stateOf("refused"));
+    assertEquals("B", shown("refused").extras.getString(Notification.EXTRA_TITLE));
+  }
+
   @Test
   public void liveUpdatesAreRemovedAfterEightHoursByDefault() throws Exception {
     LiveUpdatesBridge.startOrUpdate("order", "{\"title\":\"Order\"}");
@@ -137,6 +163,25 @@ public class LiveUpdatesEndTest {
     assertAbout(30 * MINUTE, shown("order").getTimeoutAfter());
     fireEndAlarm();
     assertEquals("Delivered", shown("order").extras.getString(Notification.EXTRA_TITLE));
+  }
+
+  /** The system shows a private notification without a public version as "Contents hidden". */
+  @Test
+  public void theEndedContentIsHiddenOnALockedDevice() throws Exception {
+    long eta = System.currentTimeMillis() + 20 * MINUTE;
+    String content =
+        "{\"title\":\"Order\",\"publicContent\":{\"title\":\"Delivery\"},\"endAt\":"
+            + seconds(eta)
+            + ",\"endedContent\":{\"title\":\"Left with Anna\"}";
+    LiveUpdatesBridge.startOrUpdate("order", content + "}");
+    assertNotNull(shown("order").publicVersion);
+    fireEndAlarm();
+    assertEquals(Notification.VISIBILITY_PRIVATE, shown("order").visibility);
+    assertNull(shown("order").publicVersion);
+    LiveUpdatesBridge.startOrUpdate(
+        "order", content + ",\"androidLockScreenVisibility\":\"secret\"}");
+    fireEndAlarm();
+    assertEquals(Notification.VISIBILITY_SECRET, shown("order").visibility);
   }
 
   @Test

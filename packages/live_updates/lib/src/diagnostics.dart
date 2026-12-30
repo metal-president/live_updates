@@ -282,6 +282,13 @@ void _openAppPresses(
   }
 }
 
+/// What changes with widget files before version 10 (0.8.2).
+const _beforeVersion10 =
+    'It also shows a pushed endedContent on a locked device that hides private '
+    'content, and the app ignores presses that may need an unlock the widget '
+    'does not ask for, but not those of a button drawn before the content '
+    'changed to ask for it.';
+
 /// Diagnostics from the facts the iOS bridge reports
 /// (`LiveUpdatesBridge.diagnosticsJson`).
 LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
@@ -354,6 +361,13 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
         _ => true,
       },
     );
+    // Before version 10 (0.8.2).
+    final olderUnlock = marked.any(
+      (w) => switch (w['templateVersion']) {
+        final int v => v < 10,
+        _ => true,
+      },
+    );
     // The layout file is yours, so create ios keeps it and records its
     // layout version.
     final layoutVersions = [
@@ -386,7 +400,7 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
                       'live_updates (or their Info.plist has no '
                       'LiveUpdatesTemplateVersion), so the widget may ignore '
                       'newer content options or show them as an older '
-                      'version did.',
+                      'version did.${olderUnlock ? ' $_beforeVersion10' : ''}',
                   'Run `dart run live_updates:create ios` again.',
                 )
               : oldLayout
@@ -423,7 +437,10 @@ LiveUpdateDiagnostics iosDiagnostics(Map<String, Object?> facts) {
             LiveUpdateDiagnosticCheck.widgetExtension,
             _warning,
             'Found a widget extension without the LiveUpdatesWidget marker '
-                'that create ios adds since live_updates 0.4.0.',
+                'that create ios adds since live_updates 0.4.0. If it draws '
+                'the live updates, its files are older than this version of '
+                'live_updates. $_beforeVersion10 Files made before 0.0.3 '
+                'never ask for the unlock.',
             'Run `dart run live_updates:create ios` again.',
           )
         : add(

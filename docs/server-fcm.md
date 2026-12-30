@@ -64,7 +64,10 @@ platform ignores the keys it does not use. iOS
 requires `title` (a string), or the activity rejects the content; it leaves
 out any other value of the wrong type, such as a number for `body` (which
 Android shows as text) or an `extra` value that is not a string (skipped on
-both platforms).
+both platforms). Only the keys that protect something on a locked device,
+such as `requiresUnlock` and `publicContent`, are not left out then, but
+count as the value that protects more, on both platforms (see
+[Push payload format](../packages/live_updates/doc/push-format.md)).
 
 Ending at a time: on Android, the update becomes stale at `endAt` and
 shows `endedContent` if it is set; `"removeAtEnd": true` removes it then
@@ -95,8 +98,9 @@ to the platform default (see [Icons](../packages/live_updates/doc/usage.md#icons
 | `actions[].icon`, `actions[].iosIcon`, `actions[].androidIcon` | `LiveUpdateAction.icon`, `iosIcon`, `androidIcon` | as named |
 
 Each action also has `id`, `title` and optionally `opensApp` and
-`requiresUnlock` (booleans; `"true"` as text also counts, and any other
-value is `false`).
+`requiresUnlock`. Send booleans, or leave the key out (`null` is the same). Any
+other value, also `"false"` as text, asks for the unlock, and as `opensApp`
+does not open the app. Only `"true"` as text counts as `true`.
 
 ```json
 {
@@ -104,7 +108,9 @@ value is `false`).
   "icon": {"asset": "assets/icons/parcel.png"},
   "islandIcon": {"symbol": "shippingbox.fill"},
   "androidSmallIcon": {"native": "ic_stat_parcel"},
-  "actions": [{"id": "cancel", "title": "Cancel", "icon": {"symbol": "xmark"}}]
+  "actions": [
+    {"id": "cancel", "title": "Cancel", "requiresUnlock": true, "icon": {"symbol": "xmark"}}
+  ]
 }
 ```
 
@@ -152,12 +158,16 @@ JSON encoded once more.
   the user dismissed just ends it, and a repeated `end` leaves the ended
   notification as it is.
 - An `update` for an update that is not shown (ended, or dismissed by the
-  user) is ignored; send `start` to show it again.
+  user) is ignored; send `start` to show it again. One that arrives before its
+  `start` can wait for it (see
+  [Remote updates](../packages/live_updates/doc/remote-updates.md#android)).
 - `live_updates_timestamp` is the current time in seconds (not
   milliseconds), as `timestamp` on iOS. Messages can arrive late or out of
   order: the plugin drops one sent before the message it applied last for
   that id, and, once the app or the user changed the update since, one
-  sent in the same second too. Without it, messages apply as they arrive.
+  sent in the same second too. Without it, messages apply as they arrive, so
+  an older one can bring back its content and buttons: always send it.
+  Messages of the same second apply in the order they arrive too.
   A late `start` still shows an update that the app ended or the user
   dismissed if no message with a timestamp was applied to it before, so
   also send an `end` from your server when the update is over.
@@ -197,7 +207,9 @@ activity token for that key (or the push-to-start token to start one).
   (also a UNIX time), `relevance-score` and
   `alert` go next to `content-state`, not inside it. The content of an
   `end` stays on the Lock Screen: leave out `actions`, `timerStart` and
-  `timerEnd` (and timer or stopwatch metrics), as `LiveUpdate.end` does.
+  `timerEnd` (and timer or stopwatch metrics), as `LiveUpdate.end` does. Without
+  a `content-state`, the last content stays, with its buttons: send one, or a
+  `dismissal-date` in the past, which removes the activity at once.
 - A push replaces the whole content state: send every field that should stay,
   including `extra`, `caption`, `layout`, `secondaryRow`, `metrics`,
   `steps`, `journey`, `publicContent`, `endedContent`, `imageShape`,

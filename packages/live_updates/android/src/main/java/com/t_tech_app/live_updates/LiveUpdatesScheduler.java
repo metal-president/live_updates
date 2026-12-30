@@ -92,7 +92,8 @@ final class LiveUpdatesScheduler {
   static void schedule(
       Context c, String key, String json, long atMillis, boolean exact, long windowMillis)
       throws JSONException {
-    new JSONObject(json); // Reject malformed content now rather than when the alarm fires.
+    // Reject malformed content now rather than when the alarm fires.
+    LiveUpdatesBridge.parse(json, "The content");
     JSONObject entry =
         new JSONObject()
             .put("at", atMillis)
@@ -120,7 +121,7 @@ final class LiveUpdatesScheduler {
     if (entry.optInt("v", 1) >= CONTENT_VERSION) return json;
     // Before 0.8.0, androidAlert said whether Android alerts; an alert object
     // alone was the iOS alert.
-    JSONObject content = new JSONObject(json);
+    JSONObject content = LiveUpdatesBridge.parse(json, "The stored content");
     boolean alerts = content.optBoolean("androidAlert", false);
     content.remove("androidAlert");
     if (!alerts) {
@@ -154,11 +155,12 @@ final class LiveUpdatesScheduler {
         throw new IllegalStateException("No live update is scheduled with this key");
       }
       if (json != null) {
-        new JSONObject(json);
+        LiveUpdatesBridge.parse(json, "The content");
         entry.put("json", json).put("v", CONTENT_VERSION);
       } else {
         // Unchanged content: its images must now last until the new time.
-        keepImages(c, new JSONObject(entry.optString("json", "{}")), atMillis);
+        String stored = entry.optString("json", "{}");
+        keepImages(c, LiveUpdatesBridge.parse(stored, "The stored content"), atMillis);
       }
       entry.put("at", atMillis);
       write(c, all);

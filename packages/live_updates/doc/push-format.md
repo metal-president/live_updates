@@ -15,9 +15,15 @@ promise about this format is in [Stability](stability.md#push-payload-format).
 - **Required:** `title`, a string. Every other key is optional.
 - **Wrong or unknown values are left out:** a value of the wrong type, or
   an unknown name (such as `"imageShape": "round"`), is ignored as if the
-  key were absent. An object in a list (a button, a metric) that does not
-  decode is left out alone; `steps`, `journey` and `endedContent` are left
-  out as a whole. Keys the installed version does not know are ignored.
+  key were absent. The exceptions are the keys that decide what a locked
+  device shows and allows. Of these, a value that is present but wrong does
+  not count as absent, but as the one that protects more, as their tables say:
+  `requiresUnlock`, `opensApp`, `publicContent` with `keepProgress` and
+  `keepTimer`, and `androidLockScreenVisibility`. A `null` protects nothing:
+  it counts as an absent key, also for these. An object in a list (a button, a
+  metric) that does not decode is left out alone; `steps`, `journey` and
+  `endedContent` are left out as a whole. Keys the installed version does not
+  know are ignored.
 - **Times** are seconds since 1970 (numbers; fractions allowed), except
   where the key or the table says milliseconds: `whenEpochMillis`,
   `timeoutAfterMillis`, `maxDurationMillis` and the `value` of a timer or
@@ -133,7 +139,7 @@ The defaults in this table are short: the Dart documentation of
 | `showChronometer` | boolean | `false` | 0.1.0 |
 | `androidMode` | `"liveUpdate"`, `"ongoing"` or `"classic"` | `"liveUpdate"` | 0.1.0 |
 | `androidSeparator` | string, 1 to 10 UTF-16 code units | `" · "` | 0.8.0 |
-| `androidLockScreenVisibility` | `"private"` or `"secret"` | `"private"` | 0.2.1 |
+| `androidLockScreenVisibility` | `"private"` or `"secret"`; `"public"` counts as `"private"`, any other value except `null` as `"secret"` | `"private"` | 0.2.1 |
 | `criticalMetric` | index in `metrics` (experimental) | `0` | 0.1.0 |
 | `bodySemanticStyle` | [semantic style](#semantic-style) (experimental) | none | 0.1.0 |
 | `progressSemanticStyle` | [semantic style](#semantic-style) (experimental) | none | 0.1.0 |
@@ -166,10 +172,10 @@ Exactly one of these keys; with several, the first in this order is used.
 
 | Key | Value |
 | --- | --- |
-| `id` | string, required: delivered with the press |
+| `id` | string, required: delivered with the press. When one of several buttons with the same `id` asks for the unlock or opens the app, the others ask for the unlock. Android leaves out a button without one, or whose id (or `live_updates_id`) has half of a surrogate pair alone, such as an emoji cut in two |
 | `title` | string, required |
-| `opensApp` | boolean, `false` when absent |
-| `requiresUnlock` | boolean, `false` when absent |
+| `opensApp` | boolean, `false` when absent; `"true"` as text counts as `true`. With any other value except `null`, such as `1`, the press does not open the app and asks for the unlock |
+| `requiresUnlock` | boolean, `false` when absent; any other value except `null`, such as `1` or `"false"`, counts as `true` |
 | `icon` | [icon](#icon) |
 | `iosIcon` | [icon](#icon), used instead of `icon` on iOS |
 | `androidIcon` | [icon](#icon), used instead of `icon` on Android |
@@ -219,14 +225,16 @@ Metrics and these keys are stable. Their `semanticStyle` and how Android
 
 What a locked device shows while it hides sensitive content (see
 [Hiding content on the Lock Screen](usage.md#hiding-content-on-the-lock-screen)).
-A `publicContent` that does not decode still hides the full content.
+A `publicContent` that does not decode still hides the full content. With an
+`endedContent`, from `endAt` on (on iOS from `stale-date`), an iOS device shows
+only the `title` of `publicContent`, and Android shows only basic information.
 
 | Key | Value |
 | --- | --- |
 | `title` | string, required |
 | `body` | string |
-| `keepProgress` | boolean, `true` when absent |
-| `keepTimer` | boolean, `true` when absent |
+| `keepProgress` | boolean, `true` when absent; any other value except `null` counts as `false` |
+| `keepTimer` | boolean, `true` when absent; any other value except `null` counts as `false` |
 
 ### Ended content
 

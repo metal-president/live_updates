@@ -14,11 +14,20 @@ void main() {
     expect(logError(error), contains('order-1234'));
   });
 
-  test('library logs of caught errors go through logError', () {
+  test('logName gives only the length in release builds', () {
+    expect(logName('Gate code 4321', withText: false), '(14 characters)');
+    expect(logName('Gate code 4321', withText: true), '"Gate code 4321"');
+    expect(logName('icon.png'), '"icon.png"');
+  });
+
+  test('library logs of caught errors and names hide them in release', () {
     // A debugPrint outside an assert that interpolates a caught error
-    // directly would print its text in release builds too.
+    // directly would print its text in release builds too; so would a name in
+    // quotes without logName.
     final offending = <String>[];
-    final pattern = RegExp(r'debugPrint\([^;]*\$\{?(error|e)\b(?!\.)');
+    final pattern = RegExp(
+      r'debugPrint\([^;]*(\$\{?(error|e)\b(?!\.)|"\$|\.keys\.join)',
+    );
     final files = Directory('lib')
         .listSync(recursive: true)
         .whereType<File>()

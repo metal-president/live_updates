@@ -80,13 +80,30 @@ void main() {
         .readAsStringSync();
     expect(views, contains('struct LiveUpdatesPublicLockScreen'));
     expect(views, contains('struct LiveUpdatesExpandedCenter'));
-    expect(views, contains('func liveUpdatesShowsPublic('));
     // The system uses either reason while it hides private data.
-    expect(views, contains('reasons.contains(.privacy)'));
-    expect(views, contains('reasons.contains(.placeholder)'));
+    expect(
+      views,
+      contains(
+        '  func liveUpdatesShowsPublic(_ reasons: RedactionReasons) -> Bool {\n'
+        '    (reasons.contains(.privacy) || reasons.contains(.placeholder)) '
+        '&& publicContent != nil\n'
+        '  }\n',
+      ),
+    );
+    String code(String block) {
+      final start = views.indexOf('struct $block: View {');
+      expect(start, isNot(-1), reason: block);
+      final end = views.indexOf('\n}\n', start);
+      return views
+          .substring(start, end)
+          .replaceAll(RegExp(r'^ *//.*\n', multiLine: true), '');
+    }
+
+    // Each block of the island first takes the state to show. All that
+    // follows uses that one; only the colors come from the full content.
+    const body = '  var body: some View {\n';
     for (final block in [
-      'LiveUpdatesLockScreen',
-      'LiveUpdatesExpandedCenter',
+      'LiveUpdatesExpandedLeading',
       'LiveUpdatesExpandedTrailing',
       'LiveUpdatesExpandedBottom',
       'LiveUpdatesCompactLeading',
@@ -94,15 +111,56 @@ void main() {
       'LiveUpdatesMinimal',
       'LiveUpdatesIslandIcon',
     ]) {
-      final start = views.indexOf('struct $block: View {');
-      expect(start, isNot(-1), reason: block);
-      final end = views.indexOf('\n}\n', start);
+      final [before, after] = code(block).split(body);
+      const shown =
+          '    let isPublic = '
+          'self.state.liveUpdatesShowsPublic(redactionReasons)\n'
+          '    let state = '
+          'isPublic ? self.state.liveUpdatesPublicState : self.state\n';
+      expect(after, startsWith(shown), reason: block);
       expect(
-        views.substring(start, end),
-        contains('liveUpdatesShowsPublic(redactionReasons)'),
+        after.substring(shown.length),
+        isNot(contains('self.state')),
+        reason: block,
+      );
+      expect(
+        before
+            .replaceFirst('  let state: LiveUpdatesAttributes', '')
+            .replaceFirst('LiveUpdatesPalette(state, ', ''),
+        isNot(matches(RegExp(r'\bstate\b'))),
         reason: block,
       );
     }
+    final center = code('LiveUpdatesExpandedCenter').split(body).last;
+    expect(
+      center,
+      startsWith(
+        '    let isPublic = self.state.liveUpdatesShowsPublic(redactionReasons)\n'
+        '    Text(isPublic ? state.liveUpdatesPublicState.title : state.title)\n',
+      ),
+    );
+    expect(RegExp(r'\bstate\b').allMatches(center), hasLength(3));
+    // The Lock Screen shows another view.
+    expect(
+      code('LiveUpdatesLockScreen').split(body).last,
+      startsWith(
+        '    if state.liveUpdatesShowsPublic(redactionReasons) {\n'
+        '      LiveUpdatesPublicLockScreen(state: state)\n'
+        '    } else {\n',
+      ),
+    );
+    final lockScreen = code('LiveUpdatesPublicLockScreen').split(body).last;
+    expect(
+      lockScreen,
+      startsWith('    let shown = state.liveUpdatesPublicState\n'),
+    );
+    expect(lockScreen, contains('LiveUpdatesStandardRow(state: shown, '));
+    // The state above, the label of the row, and the last line.
+    expect(RegExp(r'\bstate\b').allMatches(lockScreen), hasLength(3));
+    expect(
+      lockScreen,
+      contains('.liveUpdatesUnredacted(state.publicContent != nil)'),
+    );
     final layout = File('lib/src/cli/ios_widget/LiveActivityWidget.swift.tmpl')
         .readAsStringSync();
     expect(layout, contains('LiveUpdatesExpandedCenter(state: state)'));
@@ -153,6 +211,74 @@ void main() {
         reason: call,
       );
     }
+  });
+
+  test('requiresUnlock buttons run the intent that asks for the unlock', () {
+    final views = File('lib/src/cli/ios_widget/Views.swift.tmpl')
+        .readAsStringSync();
+    // One that opens the app is a link.
+    expect(
+      views,
+      contains(
+        '        if action.opensApp, '
+        'let url = action.liveUpdatesURL(activityID: activityID) {\n'
+        '          Link(',
+      ),
+    );
+    // The only buttons that run in the background: without the unlock only in
+    // the else of requiresUnlock.
+    expect(
+      RegExp(r'LiveUpdates\w*ActionIntent\(').allMatches(views),
+      hasLength(2),
+    );
+    expect(
+      RegExp(
+        r'if action\.requiresUnlock \{\s*Button\(\s*'
+        r'intent: LiveUpdatesSecureActionIntent\([^}]*\}[^}]*'
+        r'\} else \{\s*Button\(intent: LiveUpdatesActionIntent\(',
+      ).hasMatch(views),
+      isTrue,
+    );
+    final intents = File('lib/src/cli/ios_widget/ActionIntent.swift.tmpl')
+        .readAsStringSync();
+    expect(
+      RegExp(
+        r'struct LiveUpdatesSecureActionIntent: LiveActivityIntent \{[^}]*'
+        r'static let authenticationPolicy: IntentAuthenticationPolicy = '
+        r'\.requiresAuthentication\n',
+      ).hasMatch(intents),
+      isTrue,
+    );
+    // Only that one tells the plugin that the press came after the unlock, by
+    // the plugin's method for such presses.
+    expect(
+      RegExp(
+        r'let secure = NSSelectorFromString\("enqueueSecureAction:actionId:"\)\n'
+        r'(?: *//.*\n)*'
+        r' *let enqueue =\n'
+        r' *unlocked && bridge\.responds\(to: secure\)\n'
+        r' *\? secure : NSSelectorFromString\("enqueueAction:actionId:"\)\n'
+        r' *guard let result = bridge\.perform\(enqueue, with: activityId, ',
+      ).hasMatch(intents),
+      isTrue,
+    );
+    expect('NSSelectorFromString'.allMatches(intents), hasLength(2));
+    final bridge = File(
+      'ios/live_updates/Sources/live_updates/LiveUpdatesBridge.swift',
+    ).readAsStringSync();
+    expect(bridge, contains('@objc(enqueueSecureAction:actionId:)'));
+    expect(bridge, contains('@objc(enqueueAction:actionId:)'));
+    expect('unlocked: true'.allMatches(intents), hasLength(1));
+    expect(
+      intents.indexOf('unlocked: true'),
+      greaterThan(intents.indexOf('LiveUpdatesSecureActionIntent: ')),
+    );
+    expect(intents, contains('unlocked: Bool = false'));
+    expect(
+      File('ios/live_updates/Sources/live_updates/LiveUpdatesBridge.swift')
+          .readAsStringSync(),
+      contains('@objc(enqueueSecureAction:actionId:)'),
+    );
   });
 
   test('the action intents build with Swift 6 and miss no quick result', () {

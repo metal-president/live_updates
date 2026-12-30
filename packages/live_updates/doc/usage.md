@@ -456,7 +456,8 @@ Where a press is delivered:
 - `LiveUpdate.actions` receives only that update's presses; presses of other
   updates go to `onAction` or the background handler.
 - Give each button of a content its own `id`, which must not be empty:
-  `check()` reports buttons with the same id.
+  `check()` reports buttons with the same id. When one of them asks for the
+  unlock or opens the app, the others ask for the unlock too.
 - Presses reach the listeners of one Flutter engine. Inside the background
   handler, `onAction` and `LiveUpdate.actions` get no presses (debug builds
   say so), so code the handler shares with the app does not take the
@@ -476,25 +477,210 @@ Where a press is delivered:
     press that may be out of date. A handler that throws has handled its
     press.
   - A press handed to an `onAction` or `LiveUpdate.actions` listener is
-    delivered: it does not come again, also when the app is stopped right
-    after.
+    delivered: it normally does not come again, also when the app is stopped
+    right after.
   - While the only listeners of a press are paused, such as an `await for`
     loop busy with the previous press, they do not take it: it waits until
     one of them resumes, and goes to the background handler once none of
     them listens any more. Presses made while the app is in the background
     go to the background handler; the run they start also takes the presses
     that were waiting.
-- Presses work on the Lock Screen without unlocking the device. Set
-  `requiresUnlock: true` on buttons with consequences, such as cancelling an
-  order: iOS asks for Face ID or the passcode first, and Android asks the
-  user to unlock. On Android 11 and earlier the notification shade closes
-  when such a button is pressed (see
-  [Android limits](platform-limits.md#android-limits)).
+- On Android, presses work on the lock screen without unlocking the device. A
+  locked iPhone can ask for the unlock for every button, as it did in a test on
+  iOS 27.3.1, but do not rely on it (see
+  [iOS limits](platform-limits.md#ios-limits)). Set `requiresUnlock: true` on
+  buttons with consequences, such as cancelling an order: Android then asks the
+  user to unlock, and on iOS the button asks for Face ID or the passcode by
+  itself. On Android 11 and earlier the notification shade closes when such a
+  button is pressed (see
+  [Android limits](platform-limits.md#android-limits)). In a push, send a JSON
+  boolean: any other value except `null` asks for the unlock too. Set it from
+  the start and in all content of that key (see [When a button starts to ask for
+  the unlock](#when-a-button-starts-to-ask-for-the-unlock)).
+  - On iOS, a press on another device on which the user is authenticated, such
+    as an Apple Watch, counts too (see
+    [iOS limits](platform-limits.md#ios-limits)).
+  - On Android 12 and later the system asks when the user presses the button on
+    the screen. An app that the user gave notification access can send the press
+    without the unlock (see
+    [Android limits](platform-limits.md#android-limits)).
 - On iOS 16.2 to 16.x no buttons are shown: they use App Intents in Live
   Activities, which need iOS 17 ([source][ios-button-intent]). A tap on the
   activity still opens the app with its `route`.
 - Android shows up to three actions. On iOS keep labels short: the whole
   content must stay under ActivityKit's 4 KB limit.
+
+### When a button starts to ask for the unlock
+
+**For a button with consequences, set `requiresUnlock: true` from the start and
+in all content of that key:** what your app and your server send, what you
+schedule, and what shows the update again after its `endedContent`. Then no
+content of it has the button without the unlock, whichever is shown.
+
+If you set it only in later content, this is what holds: the content applied
+last to a live update decides whether its buttons ask for the unlock. The
+screen can still show a button from before. When the new content asks for the
+unlock for that button, opens the app with it, or has another button with the
+same `id` that does, a press of the old one does nothing: it came without the
+unlock. On iOS this goes by Live Activity, not by key (see [Two Live
+Activities with one key](#two-live-activities-with-one-key)), and needs the
+widget files of live_updates 0.8.2 or later (see
+[Upgrading](upgrading.md#from-081-to-082)).
+
+New content is applied:
+
+- **By your app:** once `startOrUpdate`, `update` or `end` returned without an
+  exception. Until then the old button may still work, also while the call
+  prepares images, which takes up to about 8 seconds. On iOS it can take a moment
+  longer, until the system took the content over, and the system drops content
+  that is too large without telling (see [Older content that is applied
+  last](#older-content-that-is-applied-last)). (On Android, a call that fails
+  after the images are ready, for example because the notification channel is off,
+  may have stopped the button already.)
+- **By a message on Android:** once the plugin stored its
+  `live_updates_timestamp`, just before it shows the content (without one:
+  once `handleRemotePayload` returned). The old button stops even when the
+  content cannot be shown.
+- **By a push on iOS:** once the system shows its content.
+
+New content can also no longer have the button at all. iOS ignores a press of
+such a button (one with `opensApp` still opens the app). Android does not, on a
+screen that still shows the button, also after the end of the live update. There
+the press counts as the button was drawn:
+
+- **drawn without the unlock:** it still works without the unlock. It does
+  nothing once any content applied since asks for the unlock for that button,
+  opens the app with it, or has another button with the same `id` that does.
+- **drawn with `requiresUnlock` or `opensApp`:** it still asks for the unlock, or
+  opens the app.
+
+The change to `endedContent` at `endAt` stops no button, also on iOS.
+
+On Android, a message that is dropped because a newer one or a later change was
+applied (see [Remote updates](remote-updates.md#android)) stops no button. When
+two `update` messages arrive before their `start`, only the newer one is
+applied. The other one does not stop the button that the `start` shows.
+
+The screen can show an earlier notification for longer than a moment: Android
+limits how often a notification can be updated, and can drop updates that come
+too fast, such as many in less than a second ([source][android-update-limit]).
+The earlier notification then stays until a later update is shown or it is
+removed. The plugin does not post the dropped one again. So for an action with
+consequences:
+
+- set `requiresUnlock: true` from the start and in all content of that key, and
+- when a press arrives, check the current state in your app or on your server
+  before you act on it, such as whether the order can still be cancelled. On
+  Android, `event.key` can be `null` once the live update ended;
+  `event.updateId` is that key, when the update had one.
+
+#### Older content that is applied last
+
+An older content brings its buttons with it, so they work as it says. That
+happens, or the older content just stays, in these cases. On both platforms:
+
+- `startOrUpdate` or `update` fails, for example because an image cannot be read
+  or downloaded: the screen keeps what it showed. Call it again, without the
+  image, or end the live update.
+- `schedule` or `reschedule` fails: the earlier schedule stays, and shows its own
+  content once its time comes. Cancel it.
+- a live update scheduled before the change comes due: it shows the content that
+  it was scheduled with.
+- one call takes more than 10 seconds, for example because the storage is slow
+  to read an icon: later calls no longer wait for it, so it can be applied after
+  them (see [Calls in order](#calls-in-order)).
+- your app and the background handler, or two processes of your app, change the
+  update: the calls of one do not wait for those of the other, and a process does
+  not see the times of the messages that another one applied.
+- your app and your server both change it (see
+  [Remote updates](remote-updates.md#when-the-app-and-your-server-change-the-same-update)).
+- a message with newer content never arrives, or its content is not valid (such
+  as no `title` for iOS, or more than ActivityKit's 4 KB).
+- a server sends times (`live_updates_timestamp`, on iOS `timestamp`) that do not
+  match the order of its messages, such as two servers whose clocks differ: the
+  message with the latest time wins.
+
+On iOS:
+
+- the content of `update`, of `startOrUpdate` for a live update that is running,
+  or of `end` (`finalContent`) is over ActivityKit's 4 KB limit: the system drops
+  it, and the call returns without an exception (seen on iOS 27). The live update
+  keeps its content and buttons, and still runs after such an `end`. So:
+  - set `requiresUnlock: true` from the start and in all content of that key,
+  - keep the content small, and let
+    [`check()`](previews.md#check-content-in-tests) report content that is likely
+    too large,
+  - keep `finalContent` small, or call `end` without it when it can be large (see
+    [iOS limits](platform-limits.md#ios-limits)), and
+  - when a press arrives, check the current state in your app or on your server
+    before you act on it.
+- your server or the system ended the live update: it keeps its last content with
+  the buttons, and `end` with `finalContent` does not change it any more. Remove it
+  with `LiveUpdates.remove`.
+
+On Android (see [Remote updates](remote-updates.md#android)):
+
+- messages without `live_updates_timestamp`, or sent in the same second, apply in
+  the order they arrive. After a change by the app or the user, one of the same
+  second as the message before is dropped. (For iOS, Apple does not say what
+  happens to pushes with the same `timestamp`.)
+- an `update` that arrives before its `start` waits only with a timestamp later
+  than that of the `start`, for 60 seconds, and among the latest 16. It is lost
+  when the clock of the device changes meanwhile, or when the device cannot store
+  it and the process ends. While it waits, a message sent before it can still be
+  applied, and so can what the app shows by itself. When the `start` cannot be
+  shown, or the process ends right after it, the update may not follow.
+- an `update` arrives while the live update is not shown, for example because the
+  user turned notifications off: it waits as one that comes before its `start`.
+- the plugin no longer knows the time of the last message: it keeps those of 200
+  ids, also of updates that are still shown, and drops one 30 days after the last
+  message, or after the first change by the app or the user that followed it, once
+  the update is no longer shown. When the device cannot store them, they are gone
+  when the process ends. Clearing the data of the app removes them, and so can
+  setting the clock forward by more than 30 days. Those of two ids that differ
+  only in half of an emoji (a surrogate without its pair) can be mixed up.
+
+#### Two Live Activities with one key
+
+On iOS, each of the two goes by its own content. A button of the first works as
+the first one says, also when the second one asks for the unlock. Two are shown
+at the same time when:
+
+- your server sends a push-to-start for a key that is running: iOS adds a second
+  one. Update the running one with its own push token instead, and send a
+  push-to-start only for a key that is not running.
+- your server sends a push-to-start while the app itself starts the key: neither
+  knows of the other. Let one of the two start a key.
+- your server ended the first one, or the system did at its eight-hour limit, and
+  it is still on the Lock Screen (for up to four hours) when the second one
+  starts, by a push-to-start or, until the app runs, by a schedule. It keeps the
+  buttons of the content that the `end` push brought, or the last ones when it
+  brought none. Send the `end` before the eight hours are over, with a
+  `content-state` without `actions` or with a `dismissal-date` in the past.
+  (`LiveUpdate.end` leaves the buttons out by itself.) The first one also stays
+  when `startOrUpdate` shows nothing, because the user dismissed the second one.
+- a schedule comes due while an update with its key is running: the system shows
+  both until the app runs, and the plugin then ends the older one. Schedule
+  only a key that will not be running then: end the running one before that time,
+  or change it with `update` instead of scheduling.
+
+`LiveUpdates.remove` removes all live updates with a key.
+
+#### What `requiresUnlock` cannot prevent
+
+These stay, also when all content has it:
+
+- On Android 12 and later, an app that the user gave notification access can send
+  the press without the unlock (see
+  [Android limits](platform-limits.md#android-limits)). For an action that must
+  never run on a locked device, use `opensApp` and ask in your app.
+- On iOS, the buttons of widget files made with live_updates 0.0.1 or 0.0.2
+  never ask for the unlock by themselves. Run
+  `dart run live_updates:create ios` again (see
+  [Upgrading](upgrading.md#from-081-to-082)).
+- On iOS, a press on another device on which the user is authenticated, such as
+  an Apple Watch, runs also while the iPhone is locked (see
+  [iOS limits](platform-limits.md#ios-limits)).
 
 ### Handling presses while the app is not running
 
@@ -509,8 +695,11 @@ import 'package:live_updates/live_updates.dart';
 @pragma('vm:entry-point')
 Future<void> onBackgroundAction(LiveUpdateActionEvent event) async {
   if (event.actionId == 'cancel') {
-    // The key of the update, such as your order id (null without a key).
-    await api.cancelOrder(event.key, idempotencyKey: event.id);
+    // The key of the update, such as your order id. On Android, event.key can
+    // be null once the update ended, and event.updateId is the key then. The
+    // server checks whether the order can still be cancelled.
+    final orderId = event.key ?? event.updateId;
+    await api.cancelOrder(orderId, idempotencyKey: event.id);
     final updates = await LiveUpdates.active();
     await updates
         .where((u) => u.id == event.updateId)
@@ -623,7 +812,10 @@ The library never hides content on its own; the person's settings decide:
 The public version keeps the icon, the colors, the tap route and, unless you
 pass `keepProgress: false` or `keepTimer: false`, the progress and the
 timer. Images, buttons, metrics, steps, the journey, `extra` values and
-Android's `shortCriticalText` are left out.
+Android's `shortCriticalText` are left out. An `endedContent` is hidden too:
+from `endAt` on, iOS then shows the title of `publicContent` and no other text,
+and Android shows only basic information. Icons are never hidden, also the one
+of `endedContent`.
 
 To always hide the whole notification on a secure Android lock screen,
 whatever the person's setting, use
@@ -643,7 +835,8 @@ In remote payloads, put `publicContent` in the content (`content-state` on
 iOS, `live_updates_content` on Android). It is an object with `title`,
 optional `body`, and `keepProgress` / `keepTimer`, which default to `true`.
 For Android, add `"androidLockScreenVisibility": "secret"` to the content.
-
+A misspelled value hides the notification too (see
+[Push payload format](push-format.md)).
 
 ## Scheduling
 
@@ -822,6 +1015,7 @@ await LiveUpdates.startOrUpdate(
 [ios-stale-date]: https://developer.apple.com/documentation/activitykit/activitycontent/staledate
 [android-alarms]: https://developer.android.com/develop/background-work/services/alarms
 [android-channels]: https://developer.android.com/develop/ui/compose/notifications/channels
+[android-update-limit]: https://developer.android.com/develop/ui/compose/notifications/create-notification#Updating
 [android-timeout-after]: https://developer.android.com/reference/android/app/Notification.Builder#setTimeoutAfter(long)
 [android-chronometer]: https://developer.android.com/reference/android/app/Notification.Builder#setUsesChronometer(boolean)
 [ios-progress-timer]: https://developer.apple.com/documentation/swiftui/progressview/init(timerinterval:countsdown:label:currentvaluelabel:)

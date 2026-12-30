@@ -33,8 +33,11 @@ abstract final class LiveUpdatesFcm {
   ///
   /// On Android, throws a [LiveUpdateException] for a live_updates message
   /// it cannot apply (such as an unknown event, a missing id or content that
-  /// is not a JSON object), which changes nothing (see
-  /// [LiveUpdates.handleRemotePayload]).
+  /// is not a JSON object), which changes nothing. It also throws when the
+  /// system rejects the notification itself; that message still counts for the
+  /// order, so older ones are dropped, and it can be handled again (see
+  /// [LiveUpdates.handleRemotePayload]). When the user turned off notifications
+  /// or the channel, it does not throw: it returns `true`, and nothing is shown.
   static Future<bool> handleMessage(RemoteMessage message) =>
       handleData(message.data);
 
@@ -95,7 +98,8 @@ abstract final class LiveUpdatesFcm {
 
   /// Handles foreground FCM messages until the subscription is cancelled.
   ///
-  /// A live_updates message that cannot be applied (malformed content) is
+  /// A live_updates message that cannot be applied (malformed content, or
+  /// a notification that the system rejects) is
   /// reported to [onError] instead of becoming an uncaught error; without
   /// [onError] it is printed in debug builds.
   static StreamSubscription<RemoteMessage> listen({

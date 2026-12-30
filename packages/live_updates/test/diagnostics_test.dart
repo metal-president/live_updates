@@ -270,6 +270,9 @@ void main() {
         )[_C.widgetExtension]!;
         expect(item.status, _S.warning, reason: '$version');
         expect(item.message, contains('older'));
+        // All of these are before version 10.
+        expect(item.message, contains('endedContent on a locked device'));
+        expect(item.message, contains('ignores presses'));
         expect(item.hint, contains('dart run live_updates:create ios'));
       }
       // Newer files (an app that downgraded the plugin) are not reported.
@@ -289,17 +292,26 @@ void main() {
         )[_C.widgetExtension]!.status,
         _S.ok,
       );
-      // Only extensions with the marker: others are reported as unmarked.
+      // Others are reported as unmarked. Those of live_updates are from before
+      // 0.4.0.
+      final unmarked = iosDiagnostics(
+        _ios(
+          widgets: const [
+            {'marked': false, 'minimum': '16.2', 'runs': true},
+          ],
+        ),
+      )[_C.widgetExtension]!;
+      expect(unmarked.status, _S.warning);
       expect(
-        iosDiagnostics(
-          _ios(
-            widgets: const [
-              {'marked': false, 'minimum': '16.2', 'runs': true},
-            ],
-          ),
-        )[_C.widgetExtension]!.message,
-        contains('without the LiveUpdatesWidget marker'),
+        unmarked.message,
+        allOf(
+          contains('without the LiveUpdatesWidget marker'),
+          contains('endedContent on a locked device'),
+          contains('ignores presses'),
+          contains('never ask for the unlock'),
+        ),
       );
+      expect(unmarked.hint, contains('dart run live_updates:create ios'));
       // A widget that cannot run is the problem to report first.
       expect(
         iosDiagnostics(

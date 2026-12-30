@@ -52,8 +52,10 @@ With `--no-xcode` only the widget sources are written. Then, in Xcode:
 5. In the widget's `Info.plist`, add `LiveUpdatesWidget` as a Boolean set to
    YES, so the plugin checks that this extension supports the running iOS,
    `LiveUpdatesTemplateVersion` as a Number (the value in the generated
-   `ios/LiveUpdatesWidget/Info.plist`), so `LiveUpdates.diagnose()` can tell
-   whether the widget files match the plugin, and `LiveUpdatesLayoutVersion`
+   `ios/LiveUpdatesWidget/Info.plist`), so the plugin and
+   `LiveUpdates.diagnose()` can tell whether the widget files match the plugin
+   (without these two, the plugin takes the files for older ones, and may
+   ignore a button press or send less content), and `LiveUpdatesLayoutVersion`
    as a Number: the version in the `// live_updates layout version:` line of
    your layout file. A file written by `create ios` 0.8.0 or later is
    version 3 (every `.widgetURL` passes
@@ -94,6 +96,11 @@ After any update, also generate the widget again:
 ```bash
 dart run live_updates:create ios
 ```
+
+Pass the options you used the first time: `--name`, `--ios-dir`,
+`--app-group`, `--no-app-group` or `--no-xcode`. Without its `--name`, the
+command makes a second widget and leaves yours as it is; without
+`--app-group`, it sets the default group again.
 
 This replaces the plugin-owned Swift files (`LiveUpdatesAttributes.swift`,
 `LiveUpdatesViews.swift`, `LiveUpdatesActionIntent.swift`), which brings new

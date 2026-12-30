@@ -63,6 +63,9 @@ extension LiveUpdatesBridge {
     return String(data: data, encoding: .utf8)
   }
 
+  /// Logs `message`, which has no content of the app. (Replaced by tests.)
+  static var log: (String) -> Void = { NSLog("%@", "live_updates: " + $0) }
+
   // MARK: - Watching from launch
 
   private static var watching = false
@@ -733,15 +736,35 @@ extension LiveUpdatesBridge {
 
   /// Queues a press. Presses of buttons that open the app (`openApp`) wait
   /// for the app's Dart listener, however long it takes to start; they
-  /// never run the background handler.
+  /// never run the background handler. `unlocked`: the system asked for the
+  /// unlock first.
   @discardableResult
-  static func queueAction(_ activityId: String, actionId: String, openApp: Bool) -> NSNumber {
+  static func queueAction(
+    _ activityId: String, actionId: String, openApp: Bool, unlocked: Bool = false
+  ) -> NSNumber {
     // Only accept presses of buttons the activity actually shows.
     guard #available(iOS 16.2, *),
       let activity = find(activityId), !isPending(activity),
-      case let state = activity.content.state,
-      state.actions.contains(where: { $0.id == actionId })
+      case let buttons = activity.content.state.actions.filter({ $0.id == actionId }),
+      !buttons.isEmpty
     else { return 0 }
+    // One that opens the app comes with the unlock in any case.
+    guard
+      openApp || unlocked
+        || mayRunWithoutUnlock(buttons, currentWidgets: hasCurrentWidgets)
+    else {
+      log(
+        hasCurrentWidgets
+          ? "A button press was ignored: its button asks for the unlock or opens the app, and the "
+            + "press came without the unlock, such as from a live update that has not changed "
+            + "since the app was updated."
+          : "A button press was ignored: it may need the unlock, and the widget extension is older "
+            + "than live_updates 0.8.2 and may not have asked for it. Either \"requiresUnlock\" or "
+            + "\"opensApp\" of the button is not true or false, or the button opens the app by now, "
+            + "or several buttons have the same id and one of them needs the unlock. Run "
+            + "`dart run live_updates:create ios` again.")
+      return 0
+    }
     let id = UUID().uuidString
     var fields: [String: Any] = [
       "id": id, "update": activityId, "action": actionId,
@@ -774,6 +797,42 @@ extension LiveUpdatesBridge {
       return 0
     }
     return NSNumber(value: takes)
+  }
+
+  /// Whether a press may run that did not come through
+  /// `enqueueSecureAction`; `buttons` are all that the activity shows with
+  /// its action id.
+  ///
+  /// With `currentWidgets` (see `widgetsAreCurrent(_:)`), not when one of them
+  /// asks for the unlock: a press after the unlock comes through the other
+  /// method. An earlier widget may have drawn that button without it, before
+  /// the app was updated or before the content changed. Nor when one of them
+  /// opens the app: it is a link, so this press is of an earlier drawing too.
+  ///
+  /// Earlier widget files have one method for both, so not when such a widget
+  /// may have drawn one of them without the unlock: one whose flags it could
+  /// not read, one that opens the app, or one of several with the same id,
+  /// since nothing tells which of them was pressed.
+  static func mayRunWithoutUnlock(
+    _ buttons: [LiveUpdatesAction], currentWidgets: Bool
+  ) -> Bool {
+    if buttons.contains(where: \.opensApp) { return false }
+    let asks = buttons.contains(where: \.requiresUnlock)
+    if currentWidgets { return !asks }
+    return buttons.allSatisfy(\.flagsReadable) && (buttons.count == 1 || !asks)
+  }
+
+  /// Whether the app's own widget has current files (see
+  /// `widgetsAreCurrent(_:)`). (Task-local for tests, which try both.)
+  @TaskLocal static var hasCurrentWidgets = widgetsAreCurrent(widgetExtensions)
+
+  /// Whether all of `widgets` have files of version 10 (0.8.2) or later. The
+  /// widget reads the content of a push itself, and earlier ones took a
+  /// button flag that is not a boolean as `false`. Not without a marked
+  /// widget: nothing tells how it reads them.
+  static func widgetsAreCurrent(_ widgets: [LiveUpdatesWidgetExtension]) -> Bool {
+    let marked = widgets.filter(\.marked)
+    return !marked.isEmpty && marked.allSatisfy { ($0.templateVersion ?? 1) >= 10 }
   }
 
   /// An intent that waits for a run of the background handler to take its

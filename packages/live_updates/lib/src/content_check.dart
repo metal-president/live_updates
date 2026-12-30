@@ -70,8 +70,9 @@ enum LiveUpdateIssueCode {
   /// number (left out).
   progressOutOfRange,
 
-  /// iOS: the content likely exceeds ActivityKit's 4 KB limit, so starting
-  /// or updating the Live Activity fails.
+  /// iOS: the content likely exceeds ActivityKit's 4 KB limit. Starting with
+  /// it throws. An update, or an end with it, does not: the system drops the
+  /// content without an error, and the Live Activity stays as it was.
   payloadTooLarge,
 
   /// A [LiveUpdateImage.maxDimension] that is not positive: the call throws.
@@ -605,7 +606,9 @@ List<LiveUpdateIssue> checkContent(
       _ios,
       'The content takes about $size bytes on iOS; ActivityKit allows '
       '$iosPayloadLimit bytes for the attributes and the content together. '
-      'Shorten texts, extra values or buttons.',
+      'Shorten texts, extra values or buttons. A start with it throws; an '
+      'update, or an end with it, does not, and the Live Activity stays as it '
+      'was.',
     );
   }
 

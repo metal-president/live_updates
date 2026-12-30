@@ -147,7 +147,7 @@ final samples = <Sample>[
           icon: LiveUpdateIcon.symbol('phone'),
           opensApp: true,
         ),
-        LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+        LiveUpdateAction(id: 'cancel', title: 'Cancel', requiresUnlock: true),
       ],
       ios: const IosLiveUpdateOptions(
         secondaryRow: IosLiveUpdateRow.metrics,
@@ -174,7 +174,7 @@ final samples = <Sample>[
           icon: LiveUpdateIcon.symbol('phone'),
           opensApp: true,
         ),
-        LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+        LiveUpdateAction(id: 'cancel', title: 'Cancel', requiresUnlock: true),
       ],
       ios: const IosLiveUpdateOptions(
         buttonBackgroundColor: Color(0xFFD32F2F),
@@ -199,7 +199,7 @@ final samples = <Sample>[
           icon: LiveUpdateIcon.symbol('phone'),
           opensApp: true,
         ),
-        LiveUpdateAction(id: 'cancel', title: 'Cancel'),
+        LiveUpdateAction(id: 'cancel', title: 'Cancel', requiresUnlock: true),
       ],
       ios: const IosLiveUpdateOptions(
         buttonBackgroundColor: Color(0x00000000),

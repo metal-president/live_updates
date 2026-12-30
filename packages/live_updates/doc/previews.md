@@ -253,8 +253,10 @@ limits, for example:
 - `endedContent` that is never shown (no `endAt`, or on iOS no `staleDate`
   either; on Android `removeAtEnd`, an `endAt` after the end of the
   countdown, or beyond `maxDuration`);
-- content that likely exceeds ActivityKit's 4 KB limit (an estimate; see
-  [Platform limits](platform-limits.md)).
+- content that likely exceeds ActivityKit's 4 KB limit (an estimate). Starting
+  with it throws, but an update, or an end with it, returns without an exception
+  and the Live Activity stays as it was (see
+  [iOS limits](platform-limits.md#ios-limits)).
 
 Pass `remote: true` for content your server sends or replaces: it also
 reports pictures (a push cannot add them), asset icons that need

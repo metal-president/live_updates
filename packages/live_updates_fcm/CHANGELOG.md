@@ -1,3 +1,11 @@
+## 0.8.1
+
+- Requires live_updates 0.8.2, which fixes security problems of earlier
+  versions. On iOS, run `dart run live_updates:create ios` again, with the
+  options you used before. See the
+  [changelog of live_updates](https://pub.dev/packages/live_updates/changelog).
+  No changes to this package's API.
+
 ## 0.8.0
 
 - Requires live_updates 0.8.0.

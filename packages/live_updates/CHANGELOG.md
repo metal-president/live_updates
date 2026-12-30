@@ -1,3 +1,85 @@
+## 0.8.2
+
+- **iOS: updating the package is not enough.** Run
+  `dart run live_updates:create ios` again, with the options you used before
+  (such as `--name`), and release the app with the new widget files. The widget
+  reads the content of a push and draws the Lock Screen with its own copy of
+  the plugin's files, so without the new ones the problems below are not fixed
+  on iOS, and the app can only limit them. `LiveUpdates.diagnose()` warns while
+  the widget files are older than the plugin. Your layout file stays as it is.
+  See
+  [Upgrading](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/upgrading.md).
+- **Security fix:** a button whose `requiresUnlock` in a push or data message
+  was not a boolean but, for example, `1` or `"yes"` counted as one without it,
+  so it could work on a locked device without the unlock. On iOS 27.3.1, the
+  only version tested on a locked iPhone, the system asked for the unlock for
+  every button; other versions may not. On Android and iOS such a value now
+  asks for the unlock, and so does an `opensApp` that is not a boolean, which
+  does not open the app. `null` and `"true"` count as before. Until the app has
+  the new iOS widget files, it ignores presses of such buttons, also with the
+  text `"true"` for `requiresUnlock`.
+- **Security fix:** on Android and iOS, when one of several buttons with the
+  same id asks for the unlock or opens the app, the others ask for the unlock
+  too. Before, a press of one that did not ask could pass for a press of the
+  other. On iOS this counts a button that is not shown, such as one without a
+  title; when its id is not text, all others ask. Until the app has the new iOS
+  widget files, it ignores presses of such buttons. Android leaves out a
+  button whose id has half of a surrogate pair alone, such as an emoji cut in
+  two: the system could take it for another.
+- **Security fix:** on iOS, a locked device that hides private content could
+  show `endedContent` from `endAt` on, also when the live update has a
+  `publicContent`. (On iOS 27.3.1, the only version tested on an iPhone, the
+  system hid the text.) Now it shows the title of `publicContent` and no other
+  text. Until the app has the new widget files, it sends that title in place
+  of its own `endedContent`, also for an unlocked device; the `endedContent` of
+  a push can still be shown, until the app ends the live update.
+  `LiveUpdatePreview` shows the same title.
+- **Security fix:** on Android, an unknown `androidLockScreenVisibility` in a
+  remote payload, such as a misspelled `"secret"`, hides the notification on a
+  secure lock screen instead of counting as `"private"`.
+- **Behavior change:** the content applied last to a live update (on iOS, to
+  each Live Activity) decides whether its buttons ask for the unlock. The screen
+  can still show a button from before. Once content is applied in which that
+  button asks for the unlock or opens the app, a press of the old one, which came
+  without the unlock, does nothing. For a call of the app that is once it
+  returned without an exception (one that fails, such as with the notification
+  channel off, may stop the button too), and for a message on Android once its
+  time is stored. On iOS this needs the new widget files, can take a moment
+  longer, and does not happen for content over ActivityKit's 4 KB limit (see
+  below). Older content can be
+  the one applied last, for example with messages without
+  `live_updates_timestamp`, and its buttons work as it says. So set
+  `requiresUnlock` from the start and in all content of a key:
+  [When a button starts to ask for the unlock](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/usage.md#when-a-button-starts-to-ask-for-the-unlock)
+  tells more.
+- Docs: on iOS the system drops content over ActivityKit's 4 KB limit without an
+  error (seen on iOS 27). `start` throws, but `update`, and `startOrUpdate` or
+  `end` of a running live update, return normally and the Live Activity stays as
+  it was. How to avoid it, for example with `check()` and a small `finalContent`:
+  [Platform limits](https://github.com/metal-president/live_updates/blob/main/packages/live_updates/doc/platform-limits.md#ios-limits).
+- **Behavior change:** on Android, a button that an earlier version of the app
+  showed does nothing while the device is locked, until the live update is
+  posted again.
+- **Behavior change:** on Android, the `live_updates_timestamp` of an `update`
+  or `end` message is stored before its content is shown, not after, as that of
+  a `start` was. When the content cannot be
+  shown, an older message that arrives later is still dropped, so nothing new
+  may be shown until the same message or a newer one arrives. An `update` that
+  waits for its `start` also waits for the next one when that `start` cannot be
+  shown.
+- Android: when the final content of an `end` cannot be shown, the same `end`
+  also works when it comes again within three seconds, and the live update is
+  reported ended only once it has ended.
+- The log tells when a button press is ignored for the unlock, and why, without
+  its content. On Android, a press of a button from before the live update
+  changed is not logged: the system drops it.
+- Android: when native code passes text that is not a JSON object to
+  `LiveUpdatesBridge`, the error does not quote it.
+- Release builds no longer log these names, only their length, since an app can
+  build them from its data: a Flutter asset that is not found (Android), an
+  icon asset that cannot be shown, and a key of `extraImages` whose picture
+  cannot be stored. Debug builds still log the names.
+
 ## 0.8.1
 
 - **Behavior change:** an image with more than 52 million pixels (width x

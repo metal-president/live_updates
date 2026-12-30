@@ -36,6 +36,9 @@ final class LiveUpdate {
   /// are turned off for the app or for its channel
   /// ([LiveUpdateFailure.disabled]).
   ///
+  /// On iOS the system drops content over ActivityKit's 4 KB limit without an
+  /// error: this returns normally, and the old content and its buttons stay.
+  ///
   /// Calls to one update run in the order they are made, also when they are
   /// not awaited (see [LiveUpdates]).
   Future<void> update(LiveUpdateContent content) =>
@@ -52,6 +55,11 @@ final class LiveUpdate {
   /// removal is not reported as [LiveUpdateState.dismissed]. Below Android
   /// 8.0 the system cannot remove it later: there only [finalContent] stays,
   /// until the user dismisses it.
+  ///
+  /// On iOS the system drops a [finalContent] over ActivityKit's 4 KB limit
+  /// without an error: this returns normally, but the update does not end and
+  /// keeps its buttons. Keep [finalContent] small, or leave it out; calling
+  /// this again that way ends it.
   Future<void> end({LiveUpdateContent? finalContent, Duration? dismissAfter}) =>
       _CallOrder.current.run(
         _queue,
@@ -414,6 +422,10 @@ abstract final class LiveUpdates {
   /// notifications are turned off for the app or for its channel (as
   /// [LiveUpdate.update]). See [LiveUpdateException.reason].
   ///
+  /// On iOS the system drops content over ActivityKit's 4 KB limit without an
+  /// error when the live update is running: this returns normally, and the old
+  /// content and its buttons stay.
+  ///
   /// [push] (see [start]) only applies when a new activity is started: an
   /// existing activity keeps the push setting it was started with.
   ///
@@ -489,13 +501,14 @@ abstract final class LiveUpdates {
   /// to the background action handler: they wait until the app listens,
   /// however long it takes to start.
   ///
-  /// A press handed to a listener does not come again, also when the app is
-  /// stopped right after. While the only subscriptions that want a press are
-  /// paused, such as an `await for` loop busy with the previous press, they
-  /// do not take it: it waits until one of them resumes, and goes to the
-  /// background action handler once none of them listens any more. Presses
-  /// made while the app is in the background go to the background action
-  /// handler; the run they start also takes the presses that were waiting.
+  /// A press handed to a listener normally does not come again, also when
+  /// the app is stopped right after. While the only subscriptions that want
+  /// a press are paused, such as an `await for` loop busy with the previous
+  /// press, they do not take it: it waits until one of them resumes, and goes
+  /// to the background action handler once none of them listens any more.
+  /// Presses made while the app is in the background go to the background
+  /// action handler; the run they start also takes the presses that were
+  /// waiting.
   ///
   /// Presses reach the listeners of one Flutter engine: the app's. Inside
   /// the background action handler, which gets each press as its argument,
@@ -1017,13 +1030,19 @@ abstract final class LiveUpdates {
   /// the server sent them: one sent before the message applied last for the
   /// same id is dropped, and so is one sent in the same second or before
   /// once the app or the user changed the update since. Only the server's
-  /// times are compared. A dropped message still returns `true`.
+  /// times are compared. A dropped message still returns `true`. Send it with
+  /// every message: without it, messages apply as they arrive, so an older one
+  /// can bring back its content and buttons.
   ///
   /// A payload without `live_updates_event` is not a live_updates message.
   /// On Android, a live_updates message that cannot be applied throws a
   /// [LiveUpdateException] and changes nothing: an event other than `start`,
   /// `update` or `end`, no `live_updates_id`, `start` or `update` without
-  /// `live_updates_content`, or content that is not a JSON object.
+  /// `live_updates_content`, or content that is not a JSON object. It also
+  /// throws when the system rejects the notification itself. The message counts
+  /// then: older ones are dropped, and the same one can be applied again. When
+  /// the user turned off notifications or the channel, it does not throw: it
+  /// returns `true`, and nothing is shown.
   static Future<bool> handleRemotePayload(Map<String, Object?> data) =>
       _platform.handleRemotePayload(data);
 }
